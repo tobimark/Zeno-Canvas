@@ -75,10 +75,25 @@ const json = (res, status, value) => {
   res.end(JSON.stringify(value));
 };
 
+function modelLimits(raw, providers) {
+  if (!raw?.trim()) return null;
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw Error('ZENO_MODEL_CALL_LIMITS 必须是模型 ID 到累计次数的 JSON 对象');
+  }
+  const limits = Object.entries(parsed);
+  if (!limits.length || !limits.every(([id, limit]) =>
+    Object.hasOwn(providers, id) && Number.isInteger(limit) && limit >= 1 && limit <= 100)) {
+    throw Error('ZENO_MODEL_CALL_LIMITS 包含无效模型或次数');
+  }
+  return new Map(limits);
+}
+
 export function createGateway({directory, env = process.env, upstream, timeoutMs = 150_000}) {
   const providers = paidProviders(env);
   const maxCalls = Number(env.ZENO_MAX_PAID_CALLS);
   const selectedModel = env.ZENO_ONLY_MODEL?.trim();
+  const limits = modelLimits(env.ZENO_MODEL_CALL_LIMITS, providers);
   const enabled = Number.isInteger(maxCalls) && maxCalls > 0 && maxCalls <= 100;
   const jobs = new Map();
   const running = new Map();
@@ -86,7 +101,15 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
   let initialized;
   let queue = Promise.resolve();
   let assetBytes = 0;
-  const ready = (id, provider) => !!(enabled && provider?.key && provider?.reserve && (!selectedModel || selectedModel === id));
+  const allowed = id => (!selectedModel || selectedModel === id) && (!limits || limits.has(id));
+  const ready = (id, provider) => !!(enabled && provider?.key && provider?.reserve && allowed(id));
+  function remaining(id) {
+    const global = Math.max(0, maxCalls - jobs.size);
+    if (!limits) return global;
+    let used = 0;
+    for (const job of jobs.values()) if (job.model === id) used++;
+    return Math.max(0, Math.min(global, (limits.get(id) || 0) - used));
+  }
 
   async function record(job) {
     const target = join(directory, job.id + '.json');
@@ -154,7 +177,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
     requireValue(model && ready(model.id, provider), '当前模型尚未启用或缺少预算配置', 503);
     requireValue(request.approved === true, '该请求需要费用授权', 403);
     validate(request, model);
-    requireValue(jobs.size < maxCalls, '网关授权调用次数已用完', 429);
+    requireValue(remaining(model.id) > 0, '当前模型的网关授权调用次数已用完', 429);
     const getAsset = key => {
       const asset = assets.get(key);
       requireValue(asset && asset.expires > Date.now(), '上传的图像资产已失效，请重新执行', 409);
@@ -187,8 +210,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         return json(res,200,MODELS.map(item => {
           const provider = providers[item.id];
           return provider ? {...item,ready:ready(item.id,provider),configured:!!provider.key,
-            excluded:!!selectedModel && selectedModel !== item.id,priceSource:provider.priceSource,
-            reserve:provider.reserve,remaining:ready(item.id,provider) ? Math.max(0, maxCalls - jobs.size) : 0} : item;
+            excluded:!allowed(item.id),priceSource:provider.priceSource,
+            reserve:provider.reserve,remaining:ready(item.id,provider) ? remaining(item.id) : 0} : item;
         }));
       }
       if (req.method === 'POST' && path === '/api/assets') {

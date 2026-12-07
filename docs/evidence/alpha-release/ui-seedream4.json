@@ -1,0 +1,97 @@
+{
+  "case": "ui",
+  "model": "seedream-4",
+  "job": {
+    "id": "job_07109f3c-8f6a-447b-bf18-55d9821c186e",
+    "createdAt": 1796623275688,
+    "request": {
+      "version": 1,
+      "id": "req_9a869734-6abe-4d79-81ac-f56640a6800d",
+      "operation": "image.edit",
+      "model": "seedream-4",
+      "prompt": "把右下「确认交付」按钮的荧绿色底色改为鲜明珊瑚橙。保持原尺寸、圆角、黑色文字及其它组件。",
+      "context": [
+        {
+          "id": "source",
+          "kind": "image",
+          "title": "交付审批设计稿",
+          "assetId": "source",
+          "pixelWidth": 1280,
+          "pixelHeight": 720
+        }
+      ],
+      "sourceId": "source",
+      "annotations": [
+        {
+          "id": "approve",
+          "type": "rect",
+          "role": "edit",
+          "intent": "仅把右下绿色确认交付按钮的底色替换成珊瑚橙色，保留轮廓和黑色文字。",
+          "x": 0.646094,
+          "y": 0.684722,
+          "w": 0.217188,
+          "h": 0.094444
+        },
+        {
+          "id": "text",
+          "type": "rect",
+          "role": "protect",
+          "intent": "",
+          "x": 0.719531,
+          "y": 0.713194,
+          "w": 0.070312,
+          "h": 0.0375
+        }
+      ],
+      "referenceIds": [],
+      "constraints": {
+        "preserveOutsideSelection": true
+      },
+      "output": {
+        "ratio": "auto",
+        "count": 1
+      },
+      "createdAt": 1796623275681
+    },
+    "status": "success",
+    "fit": {
+      "x": 0,
+      "y": 0,
+      "width": 2048,
+      "height": 1152,
+      "canvasWidth": 2048,
+      "canvasHeight": 1152
+    },
+    "billing": {
+      "estimated": 0.2,
+      "actual": null,
+      "currency": "CNY",
+      "source": "published-price"
+    },
+    "resultId": "img_59be706e-5dcf-419a-abfa-610f27b14e25",
+    "precision": {
+      "changed": 16384,
+      "protectedPixels": 905216,
+      "protectedChanges": 0,
+      "editablePixels": 16384
+    },
+    "providerRequestId": "021796623276186d4be1129d6d4d98edebd93c59b039a069939a6",
+    "durationMs": 14768
+  },
+  "bindings": [
+    {
+      "kind": "bbox",
+      "region": [
+        0.64609,
+        0.68472,
+        0.21719,
+        0.09444
+      ],
+      "intent": "仅把右下绿色确认交付按钮的底色替换成珊瑚橙色，保留轮廓和黑色文字。"
+    }
+  ],
+  "dimensions": [
+    1280,
+    720
+  ]
+}

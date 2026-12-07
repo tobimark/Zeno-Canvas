@@ -167,3 +167,33 @@ test('single-model acceptance mode blocks other externally configured models', a
   assert.equal(registry.find(m=>m.id==='seedream-4').remaining,2);
   assert.equal((await request(gateway,'POST','/api/jobs',base)).status,503);
 });
+
+test('model ceilings independently reserve and recover authorized calls', async t => {
+  const root = fileURLToPath(new URL('../test-results/', import.meta.url));
+  await mkdir(root,{recursive:true});
+  const directory = await mkdtemp(join(root,'zeno-model-limits-'));
+  t.after(() => rm(directory,{force:true,recursive:true}));
+  const limitedEnv = {...env,ZENO_MODEL_CALL_LIMITS:'{"seedream":1,"seedream-4":2}'};
+  const upstream = async () => Response.json({data:[{b64_json:png.toString('base64')}]});
+  const gateway = createGateway({directory,env:limitedEnv,upstream});
+  assert.throws(() => createGateway({directory,env:{...env,ZENO_MODEL_CALL_LIMITS:'{"missing":1}'}}),
+    /ZENO_MODEL_CALL_LIMITS/);
+  const registry = (await request(gateway,'GET','/api/models')).body;
+  assert.deepEqual(registry.filter(m=>m.ready&&m.id!=='mock').map(m=>[m.id,m.remaining]).sort(),
+    [['seedream',1],['seedream-4',2]]);
+  const concurrent = await Promise.all([
+    request(gateway,'POST','/api/jobs',base),
+    request(gateway,'POST','/api/jobs',{...base,id:'req_other-flash'}),
+  ]);
+  assert.deepEqual(concurrent.map(r=>r.status).sort(),[202,429]);
+  const flash = concurrent.find(r=>r.status===202).body;
+  assert.equal((await waitJob(gateway,flash.id)).status,'success');
+  const reopened = createGateway({directory,env:limitedEnv,upstream});
+  assert.equal((await request(reopened,'POST','/api/jobs',{...base,id:'req_reopened-flash'})).status,429);
+  for (const id of ['req_seedream-four-one','req_seedream-four-two']) {
+    assert.equal((await request(reopened,'POST','/api/jobs',{...base,id,model:'seedream-4'})).status,202);
+    assert.equal((await waitJob(reopened,id)).status,'success');
+  }
+  const finalRegistry = (await request(reopened,'GET','/api/models')).body;
+  assert.ok(finalRegistry.filter(m=>m.ready&&m.id!=='mock').every(m=>m.remaining===0));
+});

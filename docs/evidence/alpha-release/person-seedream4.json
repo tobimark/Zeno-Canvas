@@ -1,0 +1,196 @@
+{
+  "case": "person",
+  "model": "seedream-4",
+  "job": {
+    "id": "job_6d622550-8de4-4fce-9894-f223ca060d47",
+    "createdAt": 1796623294869,
+    "request": {
+      "version": 1,
+      "id": "req_06284393-40f8-46a0-9c43-3e2a05cd2cc8",
+      "operation": "image.edit",
+      "model": "seedream-4",
+      "prompt": "按各区域和各自参考图更改肩甲与前臂护板材质和颜色。保护脸、手、其他服装、姿势、背景与画中游戏道具。",
+      "context": [
+        {
+          "id": "source",
+          "kind": "image",
+          "title": "雨棚侦察员",
+          "assetId": "source",
+          "pixelWidth": 2048,
+          "pixelHeight": 1152
+        },
+        {
+          "id": "copper",
+          "kind": "image",
+          "title": "暗铜色参考",
+          "assetId": "copper",
+          "pixelWidth": 256,
+          "pixelHeight": 144
+        },
+        {
+          "id": "teal",
+          "kind": "image",
+          "title": "深青蓝参考",
+          "assetId": "teal",
+          "pixelWidth": 256,
+          "pixelHeight": 144
+        }
+      ],
+      "sourceId": "source",
+      "annotations": [
+        {
+          "id": "shoulder",
+          "type": "lasso",
+          "role": "edit",
+          "intent": "将左侧肩部的深灰护甲面板改为暗铜色金属，沿用参考色和原有几何。",
+          "referenceIds": [
+            "copper"
+          ],
+          "points": [
+            [
+              0.226562,
+              0.485243
+            ],
+            [
+              0.244141,
+              0.466146
+            ],
+            [
+              0.276367,
+              0.460938
+            ],
+            [
+              0.298828,
+              0.477431
+            ],
+            [
+              0.307617,
+              0.506944
+            ],
+            [
+              0.300293,
+              0.541667
+            ],
+            [
+              0.284668,
+              0.56684
+            ],
+            [
+              0.251465,
+              0.581597
+            ],
+            [
+              0.234375,
+              0.560764
+            ]
+          ]
+        },
+        {
+          "id": "forearm",
+          "type": "lasso",
+          "role": "edit",
+          "intent": "将前臂护板涂成低饱和深青蓝色，沿用参考色和原有几何。",
+          "referenceIds": [
+            "teal"
+          ],
+          "points": [
+            [
+              0.473633,
+              0.493056
+            ],
+            [
+              0.499512,
+              0.47309
+            ],
+            [
+              0.543945,
+              0.473958
+            ],
+            [
+              0.560547,
+              0.486979
+            ],
+            [
+              0.553711,
+              0.525174
+            ],
+            [
+              0.535156,
+              0.543403
+            ],
+            [
+              0.490234,
+              0.552951
+            ],
+            [
+              0.477051,
+              0.53559
+            ]
+          ]
+        }
+      ],
+      "referenceIds": [
+        "copper",
+        "teal"
+      ],
+      "constraints": {
+        "preserveOutsideSelection": true
+      },
+      "output": {
+        "ratio": "auto",
+        "count": 1
+      },
+      "createdAt": 1796623294847
+    },
+    "status": "success",
+    "fit": {
+      "x": 0,
+      "y": 0,
+      "width": 2048,
+      "height": 1152,
+      "canvasWidth": 2048,
+      "canvasHeight": 1152
+    },
+    "billing": {
+      "estimated": 0.2,
+      "actual": null,
+      "currency": "CNY",
+      "source": "published-price"
+    },
+    "resultId": "img_709df168-eadb-479f-9a9d-de08f04dab54",
+    "precision": {
+      "changed": 30239,
+      "protectedPixels": 2328957,
+      "protectedChanges": 0,
+      "editablePixels": 30339
+    },
+    "providerRequestId": "021796623295863a74db14f970067a2e49e99d172164f6cff71b7",
+    "durationMs": 36190
+  },
+  "bindings": [
+    {
+      "kind": "bbox",
+      "region": [
+        0.22656,
+        0.46094,
+        0.08105,
+        0.12066
+      ],
+      "intent": "将左侧肩部的深灰护甲面板改为暗铜色金属，沿用参考色和原有几何。，参考图 2"
+    },
+    {
+      "kind": "bbox",
+      "region": [
+        0.47363,
+        0.47309,
+        0.08691,
+        0.07986
+      ],
+      "intent": "将前臂护板涂成低饱和深青蓝色，沿用参考色和原有几何。，参考图 3"
+    }
+  ],
+  "dimensions": [
+    2048,
+    1152
+  ]
+}

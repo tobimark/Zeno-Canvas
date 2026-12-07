@@ -1,6 +1,9 @@
 import {validateProject} from './model.js';
 
 let legacySourceId;
+const assetCache = new Map();
+const assetCacheLimit = 64 * 1024 * 1024;
+let cachedAssetBytes = 0;
 
 // Keep the original database name so existing projects migrate in place.
 function openDB() {
@@ -42,6 +45,31 @@ function asDataURL(blob) {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
   });
+}
+
+async function encodeAsset(src) {
+  const cached = assetCache.get(src);
+  if (cached) {
+    assetCache.delete(src);
+    assetCache.set(src, cached);
+    return cached;
+  }
+  const blob = await (await fetch(src)).blob();
+  const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  const key = blob.type + ':' + [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  const size = blob.size + src.length * 2;
+  const encoded = {key, blob, size};
+  if (assetCache.has(src)) return assetCache.get(src);
+  if (size <= assetCacheLimit) {
+    while (cachedAssetBytes + size > assetCacheLimit) {
+      const oldestSource = assetCache.keys().next().value;
+      cachedAssetBytes -= assetCache.get(oldestSource).size;
+      assetCache.delete(oldestSource);
+    }
+    assetCache.set(src, encoded);
+    cachedAssetBytes += size;
+  }
+  return encoded;
 }
 
 export async function loadProject(id) {
@@ -92,9 +120,7 @@ export async function saveProject(snapshot) {
   for (const object of projectImages(project)) {
     if (!object.src?.startsWith('data:')) continue;
     if (!bySource.has(object.src)) {
-      const blob = await (await fetch(object.src)).blob();
-      const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-      const key = blob.type + ':' + [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      const {key,blob} = await encodeAsset(object.src);
       bySource.set(object.src, key);
       assets.set(key, blob);
     }

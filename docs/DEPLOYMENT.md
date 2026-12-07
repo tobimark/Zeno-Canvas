@@ -38,6 +38,8 @@ npm start
 
 `ZENO_MAX_PAID_CALLS` 接受 1–100，适用于同一账本内所有供应商的提交总数。失败、取消和超时仍占用授权次数，因为服务端可能已开始执行。网关不会自动重试付费请求。保存到 `local-data/gateway/` 的任务账本在重启后继续生效。请在账本相同的前提下依据新授权提高累计次数。Alpha 网关按单个 Node 进程运行，同一个账本目录只启动一个实例。
 
+同时验收多个模型时，可用 `ZENO_MODEL_CALL_LIMITS` 配置分模型累计上限，例如 `{"seedream-4":10,"seedream":1}`。配置只启用 JSON 对象内列出的模型。每项接受 1–100，提交同时受该模型和全局上限约束。若同时设置 `ZENO_ONLY_MODEL`，启用范围取两者交集。旧配置可继续使用原有的单模型开关。
+
 密钥由终端环境传给后端。优先使用密码管理器或当前终端的临时环境变量；项目文件、截图和交付记录只保存公共参数。通过临时变量配置时，停止服务后可运行 `Remove-Item Env:ARK_API_KEY` 或 `Remove-Item Env:OPENAI_API_KEY`。图像上传暂存在进程内，供应商返回的图片和任务账本写入本机私有目录。带有私有素材的项目备份和网关结果也需按本机文件的方式保管。
 
 ## 运行实际验收
@@ -45,3 +47,5 @@ npm start
 先用项目自带示例做一张纯文生图和一次带编辑区及保护区的局部编辑。保存供应商请求 ID、源图、选区、结果、对比截图、运行时间及账单可用性。测试矩阵和案例记录模板见 [Alpha 里程碑](ALPHA_ACCEPTANCE.md)。
 
 多轮与合并验收需要 Seedream 4.0 至少三张可用于在线 API 的免费额度。首轮两次已记录在同一个账本时，将 `ZENO_MAX_PAID_CALLS` 设为 `5` 并重启。运行 `tests/browser_evolution.py` 时使用 `ZENO_EVOLUTION_ACCEPTANCE=seedream-4-three-approved`，脚本只在该模型独占网关且正好剩三次授权时执行。每次编辑成功后写入项目备份，最后的合并与刷新恢复在本机完成。网关计数与免费资源包余额可分别在 Zeno 和方舟查看。
+
+产品图、UI 和人物案例使用 `tests/browser_release.py`。使用 `ZENO_RELEASE_ACCEPTANCE=fixture` 和本地 fixture 服务器可验证四条路径，调用费用为零。真实模式需要事先确认账号额度和授权，且需要首轮杯子与游戏人物 PNG。模式 `three-free` 要求 4.0 恰好剩三次，`three-free-one-flash` 另要求 Flash 恰好剩一次。脚本只向本机端点提交，拒绝误用 fixture 或超出测试范围的供应商配置。项目与像素证据输出到 `local-data/live-alpha-release`。

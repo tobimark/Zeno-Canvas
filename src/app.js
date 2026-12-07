@@ -28,6 +28,8 @@ app.innerHTML=`
 `;
 const vp=$('#viewport'), world=$('#world');
 let coveragePreview;
+let objectNodes=new Map();
+let lineageLinks;
 function getObject(id){return project.objects.find(o=>o.id===id);}
 function getSelected(){return project.objects.filter(o=>selection.has(o.id));}
 function contexts(){
@@ -45,7 +47,7 @@ function rememberWorkspace(){
 }
 function setActiveSource(id,pinned=false){activeSource=id;targetPinned=pinned;}
 function showComposer(value=true){expanded=value;renderComposer();if(value)$('#prompt').focus();}
-function persist(snapshot=clone(project)){
+function persist(snapshot=structuredClone(project)){
  const generation=++saveGeneration;
  $('#save-state').innerHTML='<span class="status-dot pending"></span>保存中';
  saveChain=saveChain.catch(()=>{}).then(()=>saveProject(snapshot)).then(()=>{
@@ -124,11 +126,21 @@ function objectHTML(o,isDraft=false){
  return `<div ${common}><svg viewBox="0 0 ${o.w} ${o.h}" overflow="visible"><polyline points="${pts}" fill="none" stroke="transparent" stroke-width="14"/><polyline points="${pts}" fill="none" stroke="#a3aaa1" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>${arrow}</svg></div>`;}
  return `<div ${common}><div class="shape-content">${esc(o.text||'')}</div>${handles}</div>`;
 }
+function renderLinks(){
+ lineageLinks.innerHTML=project.objects.filter(o=>o.sourceId&&getObject(o.sourceId)).map(o=>{const a=getObject(o.sourceId);const x=a.x+a.w,y=a.y+a.h/2,x2=o.x,y2=o.y+o.h/2;const d=Math.max(40,Math.abs(x2-x)*.38);return `<path d="M${x} ${y} C${x+d} ${y} ${x2-d} ${y2} ${x2} ${y2}" stroke="#8b9388" stroke-width="1.5" stroke-dasharray="4 5" fill="none"/>`;}).join('');
+}
 function renderWorld(){
  const frames=project.objects.filter(o=>o.kind==='frame');const other=project.objects.filter(o=>o.kind!=='frame');
- const links=project.objects.filter(o=>o.sourceId&&getObject(o.sourceId)).map(o=>{const a=getObject(o.sourceId);const x=a.x+a.w,y=a.y+a.h/2,x2=o.x,y2=o.y+o.h/2;const d=Math.max(40,Math.abs(x2-x)*.38);return `<path d="M${x} ${y} C${x+d} ${y} ${x2-d} ${y2} ${x2} ${y2}" stroke="#8b9388" stroke-width="1.5" stroke-dasharray="4 5" fill="none"/>`;}).join('');
- world.innerHTML=frames.map(o=>objectHTML(o)).join('')+`<svg class="relations" width="1" height="1" overflow="visible">${links}</svg>`+other.map(o=>objectHTML(o)).join('')+(draft?.object?objectHTML(draft.object,true):'');
+ world.innerHTML=frames.map(o=>objectHTML(o)).join('')+'<svg class="relations" width="1" height="1" overflow="visible"></svg>'+other.map(o=>objectHTML(o)).join('')+(draft?.object?objectHTML(draft.object,true):'');
+ objectNodes=new Map([...world.querySelectorAll('[data-obj]')].map(node=>[node.dataset.obj,node]));
+ lineageLinks=world.querySelector('.relations');
+ renderLinks();
  updateView(false);
+}
+function updateObjectGeometry(object){
+ const node=objectNodes.get(object.id);
+ if(!node)return;
+ Object.assign(node.style,{left:object.x+'px',top:object.y+'px',width:object.w+'px',height:object.h+'px'});
 }
 function updateView(chrome=true){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.z})`;const s=20*view.z;vp.style.backgroundSize=`${s}px ${s}px`;vp.style.backgroundPosition=`${view.x}px ${view.y}px`;$('#zoom-label').textContent=`${Math.round(view.z*100)}%`;if(chrome){renderFloating();renderMinimap();}}
 function fitAll(){
@@ -259,10 +271,10 @@ vp.addEventListener('pointerdown',e=>{
 vp.addEventListener('pointermove',e=>{
  if(!pointer)return;const w=worldPoint(e),s=screenPoint(e),p=pointer;
  if(p.type==='pan'){view.x=p.view.x+s[0]-p.start[0];view.y=p.view.y+s[1]-p.start[1];updateView();}
- if(p.type==='drag'){const dx=w[0]-p.start[0],dy=w[1]-p.start[1];if(Math.abs(dx)+Math.abs(dy)>2)p.moved=true;if(p.moved){for(const ori of p.originals){const o=getObject(ori.id);o.x=ori.x+dx;o.y=ori.y+dy;}renderWorld();}}
- if(p.type==='resize'){const o=getObject(p.id),a=p.original,dx=w[0]-p.start[0],dy=w[1]-p.start[1];let nw=Math.max(40,a.w+(p.corner.includes('e')?dx:-dx)),nh=Math.max(30,a.h+(p.corner.includes('s')?dy:-dy));if(o.kind==='image'){const scale=Math.max(.15,nw/a.w);nw=a.w*scale;nh=a.h*scale;}o.x=p.corner.includes('w')?a.x+a.w-nw:a.x;o.y=p.corner.includes('n')?a.y+a.h-nh:a.y;o.w=nw;o.h=nh;renderWorld();}
+ if(p.type==='drag'){const dx=w[0]-p.start[0],dy=w[1]-p.start[1];if(Math.abs(dx)+Math.abs(dy)>2)p.moved=true;if(p.moved){for(const ori of p.originals){const o=getObject(ori.id);o.x=ori.x+dx;o.y=ori.y+dy;updateObjectGeometry(o);}renderLinks();}}
+ if(p.type==='resize'){const o=getObject(p.id),a=p.original,dx=w[0]-p.start[0],dy=w[1]-p.start[1];let nw=Math.max(40,a.w+(p.corner.includes('e')?dx:-dx)),nh=Math.max(30,a.h+(p.corner.includes('s')?dy:-dy));if(o.kind==='image'){const scale=Math.max(.15,nw/a.w);nw=a.w*scale;nh=a.h*scale;}o.x=p.corner.includes('w')?a.x+a.w-nw:a.x;o.y=p.corner.includes('n')?a.y+a.h-nh:a.y;o.w=nw;o.h=nh;updateObjectGeometry(o);renderLinks();}
  if(p.type==='marquee'){const b=rectFrom(p.start,s),el=$('#marquee');el.hidden=false;Object.assign(el.style,{left:b.x+'px',top:b.y+'px',width:b.w+'px',height:b.h+'px'});const wb=rectFrom(p.worldStart,w);selection=new Set([...p.prior,...project.objects.filter(o=>o.kind!=='frame'&&o.x>=wb.x&&o.y>=wb.y&&o.x+o.w<=wb.x+wb.w&&o.y+o.h<=wb.y+wb.h).map(o=>o.id)]);renderWorld();}
- if(p.type==='annot'){const o=getObject(p.id),a=draft.annotation,q=normalizePoint(...w,o);if(['rect','ellipse'].includes(a.type))Object.assign(a,rectFrom(p.start,q));else if(a.type==='arrow')a.points=[p.start,q];else if(a.type!=='point')a.points.push(q);renderWorld();}
+ if(p.type==='annot'){const o=getObject(p.id),a=draft.annotation,q=normalizePoint(...w,o);if(['rect','ellipse'].includes(a.type))Object.assign(a,rectFrom(p.start,q));else if(a.type==='arrow')a.points=[p.start,q];else if(a.type!=='point')a.points.push(q);const layer=objectNodes.get(o.id)?.querySelector('.annotation-layer');if(layer)layer.innerHTML=[...(o.annotations||[]),a].map(selectionSvg).join('');}
  if(p.type==='draw'){const o=draft.object;if(['stroke','arrow'].includes(p.kind)){if(p.kind==='arrow')draft.raw=[p.start,w];else draft.raw.push(w);const pts=draft.raw,x=Math.min(...pts.map(q=>q[0])),y=Math.min(...pts.map(q=>q[1]));o.x=x;o.y=y;o.w=Math.max(1,Math.max(...pts.map(q=>q[0]))-x);o.h=Math.max(1,Math.max(...pts.map(q=>q[1]))-y);o.points=pts.map(q=>[(q[0]-x)/o.w,(q[1]-y)/o.h]);}else Object.assign(o,rectFrom(p.start,w),{w:Math.max(1,Math.abs(w[0]-p.start[0])),h:Math.max(1,Math.abs(w[1]-p.start[1]))});renderWorld();}
 });
 function finishPointer(){if(!pointer)return;const p=pointer;pointer=null;$('#marquee').hidden=true;if(p.type==='annot'){const o=getObject(p.id),a=draft.annotation;if(a.type==='point'||(['rect','ellipse'].includes(a.type)?a.w>.008&&a.h>.008:a.points?.length>(a.type==='lasso'?2:1))){if(replacingRegion&&o.annotations?.some(area=>area.id===replacingRegion.id)){

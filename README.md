@@ -1,6 +1,6 @@
 # Zeno Canvas
 
-Zeno Canvas 是本地优先的视觉创作工作台。版本 0.2.0-alpha.1 提供无限画布、区域编辑、像素检查、版本分支和局部合并。模型调用通过本机 Node.js 网关。默认的 Canvas Mock 是免费测试替身。
+Zeno Canvas 是本地优先的视觉创作工作台。版本 0.2.0-alpha.2 提供无限画布、区域编辑、像素检查、版本分支和局部合并。模型调用通过本机 Node.js 网关。默认的 Canvas Mock 是免费测试替身。
 
 ## 启动
 
@@ -47,3 +47,5 @@ npm test
 实际 Chrome 测试依赖 Playwright，仅作开发用途。测试入口和截图保存在 [验收报告](docs/TEST_REPORT.md)。服务端环境变量、预算控制和本机试用方法见 [模型配置](docs/DEPLOYMENT.md)。模型状态及限制见 [能力矩阵](docs/MODEL_MATRIX.md)。
 
 工程边界和兼容性见 [架构](docs/ARCHITECTURE.md) 和 [模型协议](docs/PROVIDER_SPEC.md)。视觉参考与截图对照见 [设计规范](docs/DESIGN.md)。M1–M5 的证据与实测缺口见 [Alpha 里程碑](docs/ALPHA_ACCEPTANCE.md)。
+
+独立评审可从 [Alpha 评审入口](docs/REVIEW_HANDOFF.md) 开始。真实模型案例附有应用截图、请求记录和本机项目路径。
