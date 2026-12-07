@@ -8,7 +8,61 @@ export const assetForURL = src => assets.get(urls.get(src));
 export const assetByKey = key => assets.get(key);
 
 export function projectImages(project) {
-  return [...project.objects, ...Object.values(project.versions || {})].filter(object => object.kind === 'image');
+  return [...project.objects, ...Object.values(project.versions || {}),
+    ...(Array.isArray(project.jobs) ? project.jobs.map(job=>job?.output?.image).filter(Boolean) : [])
+  ].filter(object => object?.kind === 'image');
+}
+
+const decoded = new Map();
+
+// Inspect the browser's real decoder once per unique source per tab.
+export async function validateImageDimensions({src,pixelWidth,pixelHeight,title,id}) {
+  if (!decoded.has(src)) {
+    const reading=new Promise((resolve,reject)=>{
+      const image=new Image();
+      image.onload=()=>resolve([image.naturalWidth,image.naturalHeight]);
+      image.onerror=()=>reject(Error('无法解码'));
+      image.src=src;
+    }).then(([width,height])=>{
+      if(width<1||height<1||width*height>40e6)throw Error('实际尺寸超出限制');
+      return [width,height];
+    });
+    decoded.set(src,reading);
+    reading.catch(()=>decoded.delete(src));
+  }
+  try{
+    const [width,height]=await decoded.get(src);
+    if(width!==pixelWidth||height!==pixelHeight) throw Error(`实际尺寸 ${width}×${height} 与项目记录不符`);
+  }catch(error){throw Error(`图片「${title||id||'未命名'}」${error.message}`);}
+}
+
+export class ProjectImagesError extends Error {
+  constructor(project, failures, canRescue) {
+    super(failures[0].message);
+    this.failures=failures.map(failure=>failure.message);
+    if(canRescue){
+      const damaged=new Set(failures.map(failure=>failure.image));
+      const jobs=project.jobs.map(job=>damaged.has(job.output?.image)
+        ?{...job,status:'error',output:undefined,error:'备份中的待放置素材损坏，保留任务记录。'}:job);
+      this.rescue={...project,name:project.name+' · 可读素材副本',
+        objects:project.objects.filter(object=>!damaged.has(object)),
+        versions:Object.fromEntries(Object.entries(project.versions).filter(([,image])=>!damaged.has(image))),jobs};
+    }
+  }
+}
+
+export async function validateProjectImages(project,{canRescue=false}={}) {
+  const failures=[];
+  for(const image of projectImages(project)){
+    try {await validateImageDimensions(image);}
+    catch(error){failures.push({image,message:error.message});}
+  }
+  if(failures.length)throw new ProjectImagesError(project,failures,canRescue);
+  return project;
+}
+
+export function knownCanvasImage(image) {
+  decoded.set(image.src,Promise.resolve([image.pixelWidth,image.pixelHeight]));
 }
 
 export async function hashAsset(blob) {
@@ -68,6 +122,7 @@ export function retainAssetURLs(project) {
   for (const [url, key] of urls) {
     if (keep.has(url)) continue;
     URL.revokeObjectURL(url);
+    decoded.delete(url);
     urls.delete(url);
     assets.delete(key);
   }

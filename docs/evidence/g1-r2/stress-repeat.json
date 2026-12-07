@@ -1,0 +1,229 @@
+{
+  "chrome": "158.0.8127.38",
+  "bytes": 22013857,
+  "physicalMiB": 32405,
+  "initial": {
+    "rssMiB": 579,
+    "heapMiB": 3
+  },
+  "dimensions": [
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      1152
+    ],
+    [
+      2048,
+      1152
+    ]
+  ],
+  "edits": [
+    {
+      "round": 1,
+      "drawMs": 486,
+      "resultMs": 2450,
+      "throughSaveMs": 2456,
+      "rssMiB": 1198,
+      "heapMiB": 72
+    },
+    {
+      "round": 2,
+      "drawMs": 277,
+      "resultMs": 2446,
+      "throughSaveMs": 2649,
+      "rssMiB": 1356,
+      "heapMiB": 72
+    },
+    {
+      "round": 3,
+      "drawMs": 276,
+      "resultMs": 2424,
+      "throughSaveMs": 2523,
+      "rssMiB": 1537,
+      "heapMiB": 141
+    },
+    {
+      "round": 4,
+      "drawMs": 280,
+      "resultMs": 2436,
+      "throughSaveMs": 2637,
+      "rssMiB": 1580,
+      "heapMiB": 56
+    },
+    {
+      "round": 5,
+      "drawMs": 284,
+      "resultMs": 2411,
+      "throughSaveMs": 2416,
+      "rssMiB": 1691,
+      "heapMiB": 56
+    },
+    {
+      "round": 6,
+      "drawMs": 303,
+      "resultMs": 2408,
+      "throughSaveMs": 2414,
+      "rssMiB": 1796,
+      "heapMiB": 56
+    },
+    {
+      "round": 7,
+      "drawMs": 273,
+      "resultMs": 2417,
+      "throughSaveMs": 2422,
+      "rssMiB": 1887,
+      "heapMiB": 56
+    },
+    {
+      "round": 8,
+      "drawMs": 278,
+      "resultMs": 2421,
+      "throughSaveMs": 2427,
+      "rssMiB": 1953,
+      "heapMiB": 56
+    },
+    {
+      "round": 9,
+      "drawMs": 285,
+      "resultMs": 2416,
+      "throughSaveMs": 2422,
+      "rssMiB": 2005,
+      "heapMiB": 56
+    },
+    {
+      "round": 10,
+      "drawMs": 282,
+      "resultMs": 2426,
+      "throughSaveMs": 2433,
+      "rssMiB": 2120,
+      "heapMiB": 56
+    }
+  ],
+  "importSaveMs": 264,
+  "loaded": {
+    "rssMiB": 781,
+    "heapMiB": 60
+  },
+  "drag": {
+    "actionMs": 923,
+    "throughSaveMs": 1119,
+    "n": 60,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 16.8,
+    "longMs": []
+  },
+  "zoom": {
+    "actionMs": 675,
+    "throughSaveMs": 843,
+    "n": 49,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 16.8,
+    "longMs": []
+  },
+  "selection": {
+    "actionMs": 292,
+    "throughSaveMs": 484,
+    "n": 27,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 16.8,
+    "longMs": []
+  },
+  "backup3": {
+    "bytes": 28220620,
+    "ms": 475
+  },
+  "backup10": {
+    "bytes": 52412935,
+    "ms": 386
+  },
+  "exportMs": 441,
+  "exportBytes": 52412935,
+  "versions": 11,
+  "jobs": 10,
+  "lock": [
+    {
+      "changed": 814506,
+      "protectedPixels": 3379798,
+      "protectedChanges": 0,
+      "editablePixels": 814506
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813401,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 628570,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    }
+  ],
+  "chain": true,
+  "reloadMs": 299,
+  "reload": {
+    "rssMiB": 2025,
+    "heapMiB": 35
+  },
+  "roundtrip": {
+    "objects": true,
+    "versions": true,
+    "jobs": true,
+    "settings": true
+  },
+  "reimportout2": 329,
+  "reimportfinal": 826
+}

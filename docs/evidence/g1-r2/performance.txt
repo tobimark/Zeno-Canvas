@@ -1,0 +1,2 @@
+{"chrome": "158.0.8127.38", "viewport": [1440, 900], "images": 100, "pixelsPerImage": [192, 192], "importBytes": 4736903, "importAndSaveMs": 327, "dragSamples": 47, "dragFrameP50Ms": 16.7, "dragFrameP95Ms": 16.7, "dragSaveMs": 213, "exportMs": 399, "reopenMs": 296, "longTasks": [], "sameNodes": true}
+exit 0

@@ -1,5 +1,5 @@
 import {assetForURL, assetByKey, assetKeyPattern, projectImages, localizeProject, asDataURL,
-  hashAsset, registerAsset} from './assets.js';
+  hashAsset, registerAsset, validateProjectImages} from './assets.js';
 import {validateProject} from './model.js';
 import {readLargeLegacyProject} from './legacy-project.js';
 
@@ -73,8 +73,8 @@ export async function importProjectFile(file) {
   if (file.size>maxPackage) throw Error('项目文件超过 1 GiB');
   const signature = await file.slice(0,magic.length).text();
   if (signature!==magic) {
-    if (file.size>maxLegacy) return readLargeLegacyProject(file);
-    return localizeProject(validateProject(JSON.parse(await file.text()),{recovery:true}));
+    if (file.size>maxLegacy) return validateProjectImages(await readLargeLegacyProject(file),{canRescue:true});
+    return validateProjectImages(await localizeProject(validateProject(JSON.parse(await file.text()),{recovery:true})),{canRescue:true});
   }
   const header = await file.slice(magic.length,headerSize).arrayBuffer();
   if (header.byteLength!==4) throw Error('项目文件头不完整');
@@ -104,5 +104,5 @@ export async function importProjectFile(file) {
       throw Error('无效项目图片来源');
     }
   }
-  return validateProject(manifest.project,{runtime:true,recovery:true});
+  return validateProjectImages(validateProject(manifest.project,{runtime:true,recovery:true}),{canRescue:true});
 }

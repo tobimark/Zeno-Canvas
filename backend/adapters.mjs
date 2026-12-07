@@ -14,6 +14,19 @@ export function paidProviders(env) {
   };
 }
 
+export function providerRegistry(env, builtins, extensions = []) {
+  const providers = new Map(Object.entries(paidProviders(env)));
+  const models = new Map(builtins.map(model=>[model.id,model]));
+  for(const {descriptor,service,encode,decode} of extensions){
+    if(!descriptor||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(descriptor.id)||models.has(descriptor.id)||
+       !Array.isArray(descriptor.operations)||!Number.isInteger(descriptor.references)||
+       typeof encode!=='function'||typeof decode!=='function')throw Error('无效或重复的模型适配器');
+    models.set(descriptor.id,descriptor);
+    providers.set(descriptor.id,{...service,encode,decode});
+  }
+  return {models,providers};
+}
+
 const asPNG = bytes => 'data:image/png;base64,' + bytes.toString('base64');
 
 const schema = {

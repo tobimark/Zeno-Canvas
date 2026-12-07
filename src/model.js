@@ -1,5 +1,6 @@
 /** Canonical project model. Coordinates are in world units; image annotations are normalized [0,1]. */
 import {isAssetURL} from './assets.js';
+import {validPendingResult} from './job-state.js';
 
 export const VERSION = 1;
 export const MAX_OBJECTS = 2000;
@@ -37,7 +38,24 @@ export function validateProject(p,{runtime=false,recovery=false,copy=true}={}){
   if (typeof archive !== 'object' || Array.isArray(archive) ||
     !Object.entries(archive).every(([id,o]) => o?.kind === 'image' && o.id === id)) throw Error('无效版本档案');
   if (!recovery && exceedsProjectLimits(p)) throw Error('达到项目上限（2,000 个对象、4,000 个版本或每图 500 条标注）');
-  const objectLists=[p.objects,Object.values(archive)];
+  const pending=[];
+  if(p.jobs!==undefined&&!Array.isArray(p.jobs))throw Error('项目任务记录无效');
+  if(Array.isArray(p.jobs)){
+   const jobIds=new Set();
+   for(const job of p.jobs){
+    if(typeof job?.id!=='string'||!job.id||!job.request||
+       typeof job.request.operation!=='string'||typeof job.request.prompt!=='string')throw Error('项目任务记录无效');
+    if(jobIds.has(job.id))throw Error('项目包含重复的任务记录');
+    jobIds.add(job.id);
+    if(job?.status==='ready'||job?.output!==undefined){
+     if(job.status!=='ready'||!validPendingResult(job.output))throw Error('待放置的任务结果损坏');
+     if(job.output.type==='image')pending.push(job.output.image);
+    }
+   }
+  }
+  if(p.relations!==undefined&&(!Array.isArray(p.relations)||!p.relations.every(relation=>
+    typeof relation?.from==='string'&&typeof relation.to==='string')))throw Error('项目关系记录无效');
+  const objectLists=[p.objects,Object.values(archive),pending];
   const imageSources=new Set();
   for(const objects of objectLists){
    ids.clear();
@@ -51,8 +69,13 @@ export function validateProject(p,{runtime=false,recovery=false,copy=true}={}){
       if(!Array.isArray(o.annotations))throw Error('无效标注');
       const validTypes=new Set(['rect','ellipse','brush','lasso','point','arrow']);
       const unit=n=>Number.isFinite(n)&&n>=0&&n<=1;
+      const regionIds=new Set();
       for(const a of o.annotations){
         if(!a||!validTypes.has(a.type))throw Error('无效标注类型');
+        if(a.id!==undefined){
+          if(typeof a.id!=='string'||!a.id||a.id.length>120||regionIds.has(a.id))throw Error('无效或重复的标注 ID');
+          regionIds.add(a.id);
+        }
         if(['rect','ellipse'].includes(a.type)&&![a.x,a.y,a.w,a.h].every(unit))throw Error('无效标注坐标');
         if(a.type==='point'&&![a.x,a.y].every(unit))throw Error('无效点选坐标');
         if(['brush','lasso','arrow'].includes(a.type)&&(!Array.isArray(a.points)||!a.points.length||a.points.length>100000||!a.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(unit))))throw Error('无效路径坐标');
@@ -79,7 +102,7 @@ export function validateProject(p,{runtime=false,recovery=false,copy=true}={}){
   }
   if(!copy)return p;
   const document=clone(p);
-  return {...document,versions:document.versions||{},jobs:Array.isArray(document.jobs)?document.jobs.filter(j=>j&&typeof j.id==='string'&&j.request&&typeof j.request.operation==='string'&&typeof j.request.prompt==='string'):[],relations:Array.isArray(document.relations)?document.relations.filter(r=>r&&typeof r.from==='string'&&typeof r.to==='string'):[],settings:{defaultModel:'mock',theme:'dark',...document.settings}};
+  return {...document,versions:document.versions||{},jobs:document.jobs||[],relations:document.relations||[],settings:{defaultModel:'mock',theme:'dark',...document.settings}};
 }
 export function bounds(objects){
   if(!objects.length)return {x:0,y:0,w:1,h:1};
@@ -116,8 +139,8 @@ export function makeHistory(initial,max=50){
   let past=[],future=[],current=clone(initial);return {
     get current(){return clone(current)},get canUndo(){return past.length>0},get canRedo(){return future.length>0},
     commit(next){const snapshot=shareSnapshot(current,next);if(snapshot===current)return false;past.push(current);if(past.length>max)past.shift();current=snapshot;future=[];return true;},
-    undo(){if(!past.length)return null;future.push(current);current=past.pop();return clone(current);},
-    redo(){if(!future.length)return null;past.push(current);current=future.pop();return clone(current);},
+    undo(prepare=next=>next){if(!past.length)return null;const next=prepare(clone(past.at(-1)));if(!next)return null;future.push(current);current=past.pop();return next;},
+    redo(prepare=next=>next){if(!future.length)return null;const next=prepare(clone(future.at(-1)));if(!next)return null;past.push(current);current=future.pop();return next;},
     reset(next){past=[];future=[];current=clone(next);}
   };
 }

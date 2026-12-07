@@ -1,5 +1,5 @@
 import {demoProject,emptyProject,exceedsProjectLimits,MAX_OBJECTS,clone,uid,bounds,descendants,groupObjects,deleteObjects,makeHistory,clamp,safeImage} from './model.js';
-import {addAsset,readInlineAsset,retainAssetURLs,assetForURL} from './assets.js';
+import {addAsset,readInlineAsset,retainAssetURLs,assetForURL,knownCanvasImage} from './assets.js';
 import {exportProjectFile,importProjectFile,prepareProject} from './project-file.js';
 import {normalizePoint,rectFrom,rasterizeAnnotations,loadImage,brushDiameter,sourcePoints} from './visual.js';
 import {MODELS,buildRequest,executeRequest} from './providers.js';
@@ -10,6 +10,10 @@ import {refreshModels,recoverRemote} from './remote.js';
 import {availableVersions,canvasVersion,findEdit,mergeOptions,rememberVersion,orderedVersions} from './edit-stack.js';
 import {buildOperationPlan,operationLabels,providerPrompt,resolveOperation} from './operation.js';
 import {wireCompareView} from './compare-view.js';
+import {applyAreas,beginRevision,branchFromRevision,currentAreas,hasInheritedEdit} from './edit-session.js';
+import {proposeDocument} from './document-edits.js';
+import {arrangeObjects,availableResultSpace,insertResult} from './result-placement.js';
+import {materializeResult,pendingResult,upsertJob} from './job-state.js';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const attr=esc;const btn=(action,ico,label='',extra='')=>`<button type="button" class="icon-btn ${extra}" data-act="${action}" title="${attr(label)}" aria-label="${attr(label)}">${icon(ico)}</button>`;
@@ -36,26 +40,43 @@ let objectNodes=new Map();
 let lineageLinks;
 let documentState;
 let dismissedEmpty=false;
+let revisionDraft=null;
+let checkpointSession=null;
+let annotationOperation='append';
+let importRescue=null;
 function getObject(id){return project.objects.find(o=>o.id===id);}
-function getSelected(){return project.objects.filter(o=>selection.has(o.id));}
+function getDisplayObject(id){return revisionDraft?.source?.id===id?revisionDraft.source:getObject(id);}
+function displayObjects(){
+ if(!revisionDraft?.source)return project.objects;
+ const {source}=revisionDraft;
+ return getObject(source.id)?project.objects.map(object=>object.id===source.id?source:object):[...project.objects,source];
+}
+function getSelected(){return displayObjects().filter(o=>selection.has(o.id));}
 function contexts(){
- const target=getObject(activeSource);
+ const target=getDisplayObject(activeSource);
  const chosen=new Set([...(targetPinned?[]:selection),...explicitRefs]);
  if(target)chosen.add(target.id);
  for(const annotation of target?.annotations?.filter(area=>area.role!=='protect')||[])for(const id of annotation.referenceIds||[])chosen.add(id);
  const ids=new Set(descendants(project.objects,[...chosen]));
- const objects=project.objects.filter(o=>ids.has(o.id));
- for(const id of ids)if(!getObject(id)){const version=canvasVersion(project,id);if(version)objects.push(version);}
+ const objects=displayObjects().filter(o=>ids.has(o.id));
+ for(const id of ids)if(!getDisplayObject(id)){const version=canvasVersion(project,id);if(version)objects.push(version);}
  return objects;
 }
 function workspace(){
  return {prompt,mode,model,ratio,activeSource,targetPinned,explicitRefs:[...explicitRefs],expanded};
 }
 function save(){
- saveWorkspace(project.id,{...workspace(),view:{...view}});
+ if(checkpointSession)return;
+ saveWorkspace(project.id,revisionDraft?.session.workspace||{...workspace(),view:{...view}});
 }
-function documentSnapshot(){
- return {...project,settings:{...project.settings,workspace:workspace()}};
+function documentSnapshot(document=project){
+ const current=revisionDraft?.session.workspace||workspace();
+ const {view:parsedView,...editor}=current;
+ return {...document,settings:{...document.settings,workspace:editor}};
+}
+function effectiveContext(){
+ if(revisionDraft?.useHistoricalContext)return revisionDraft.request.creativeContext??'';
+ return getDisplayObject(activeSource)?.revisionContext??project.settings.creativeContext;
 }
 function setActiveSource(id,pinned=false){activeSource=id;targetPinned=pinned;}
 function showComposer(value=true){expanded=value;renderComposer();if(value)$('#prompt').focus();}
@@ -66,7 +87,7 @@ function persist(){
  clearTimeout(saveTimer);
  const state=documentState;
  if(state.recovery||state.saved===state.changed)return saveChain.catch(()=>{});
- const snapshot=structuredClone(documentSnapshot());
+ const snapshot=structuredClone(project);
  const change=state.changed;
  const generation=++saveGeneration;
  saveStatus('保存中','pending');
@@ -80,9 +101,7 @@ function persist(){
    state.conflictName=saved.name;
    state.conflictOf=saved.conflictOf;
    if(documentState===state){
-    project.id=saved.id;
-    project.name=saved.name;
-    project.conflictOf=saved.conflictOf;
+    project={...project,id:saved.id,name:saved.name,conflictOf:saved.conflictOf};
     $('#project-name').textContent=project.name;
     save();
     toast('另一标签已保存新修改，当前工作已另存为冲突副本。');
@@ -107,30 +126,78 @@ function queueDocument(){
  saveStatus('保存中','pending');
  saveTimer=setTimeout(()=>void persist().catch(()=>{}),180);
 }
-function commit(){
- project.updatedAt=Date.now();
+function commit(mutate,{undoable=true,background=false,after}={}){
+ let proposal;
  try{
   if(documentState.recovery)throw Error('此项目以只读方式打开，请先另存可编辑副本。');
-  prepareProject(documentSnapshot());
+  if(revisionDraft&&!background)throw Error('请先应用或取消修订草稿');
+  proposal=proposeDocument(project,mutate,candidate=>prepareProject(documentSnapshot(candidate)));
  }catch(error){
-  project={...history.current,id:documentState.id};
-  selection=new Set([...selection].filter(id=>getObject(id)));
-  if(!getObject(activeSource))setActiveSource(null);
   render();toast(error.message);return false;
  }
- history.commit(documentSnapshot());
+ if(!proposal)return false;
+ project=proposal.document;
+ after?.(proposal.value);
+ selection=new Set([...selection].filter(id=>getDisplayObject(id)));
+ if(activeSource&&!getDisplayObject(activeSource))setActiveSource(null);
+ project=documentSnapshot(project);
+ if(undoable)history.commit(project);
  queueDocument();
  render();
  return true;
 }
-function restore(p){if(!p||documentState.recovery)return;p.versions={...p.versions,...project.versions};p.jobs=project.jobs;if(p.id!==project.id)p.name=project.name;p.id=project.id;p.conflictOf=project.conflictOf;project=p;selection=new Set([...selection].filter(id=>getObject(id)));explicitRefs=new Set([...explicitRefs].filter(id=>getObject(id)));if(!getObject(activeSource))setActiveSource(null);queueDocument();render();}
+function undoRedo(action){
+ if(revisionDraft){
+  const areas=revisionDraft.history[action]();
+  if(areas&&revisionDraft.source)revisionDraft.source.annotations=areas;
+  render();return;
+ }
+ if(documentState.recovery)return;
+ if(busy){toast('请先停止任务再使用撤销或重做');return;}
+ cancelPointer();
+ try{
+  const next=history[action](candidate=>{
+   candidate.versions={...candidate.versions,...project.versions};
+   candidate.jobs=project.jobs;
+   if(candidate.id!==project.id)candidate.name=project.name;
+   candidate.id=project.id;
+   candidate.conflictOf=project.conflictOf;
+   candidate.updatedAt=Date.now();
+   prepareProject(documentSnapshot(candidate));
+   return candidate;
+  });
+  if(!next)return;
+  project=next;
+  selection=new Set([...selection].filter(id=>getObject(id)));
+  explicitRefs=new Set([...explicitRefs].filter(id=>getObject(id)||canvasVersion(project,id)));
+  if(!getObject(activeSource))setActiveSource(null);
+  project=documentSnapshot(project);
+  queueDocument();render();
+ }catch(error){toast(error.message);}
+}
 function toast(msg){const t=$('#toast');t.innerHTML=`${icon('info',17)}<span>${esc(msg)}</span>`;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,2800);}
 function setTool(t){if(t!=='annotate')replacingRegion=null;tool=t;showAnnotMenu=t==='annotate';renderTools();renderFloating();renderHint();vp.dataset.tool=t;}
 function renderTools(){
  $('#tools').innerHTML=toolbar.map(([t,i,l,k],n)=>`${[2,5,10].includes(n)?'<div class="tool-divider"></div>':''}<button class="tool-btn ${tool===t?'active':''} ${t==='annotate'?'ai-tool':''}" data-tool="${t}" title="${l} (${k})" aria-label="${l}">${icon(i,20)}</button>`).join('');
  const menu=$('#annot-menu');menu.hidden=!showAnnotMenu;menu.innerHTML=`<div class="popover-title">${annoRole==='protect'?'绘制保护区':'绘制编辑区'}</div>${annotationTools.filter(([t])=>annoRole!=='protect'||!['point','arrow'].includes(t)).map(([t,i,l])=>`<button class="menu-row ${annoTool===t?'active':''}" data-anno="${t}">${icon(i,17)}<span>${l}</span>${annoTool===t?icon('check',15):''}</button>`).join('')}<div class="menu-divider"></div><button class="menu-row" data-act="clear-annotations">${icon('trash',16)} 清除选中图片标注</button>`;
 }
-function renderHint(){const h=$('#hint-bar');h.hidden=tool!=='annotate';h.innerHTML=`${icon('scan',16)} <span>${annoRole==='protect'?'保护区':'编辑区'} · ${esc(annotationTools.find(t=>t[0]===annoTool)?.[2])}</span><button data-act="exit-annot" title="退出标注">Esc ${icon('x',13)}</button>`;}
+function renderHint(){
+ const h=$('#hint-bar');
+ h.hidden=tool!=='annotate'&&!revisionDraft&&!documentState?.recovery;
+ if(revisionDraft){
+  h.innerHTML=`<span>历史修订草稿</span>
+  ${revisionDraft.source&&revisionDraft.request.creativeContext!==undefined?'<label><input id="draft-context" type="checkbox"> 沿用历史约束到分支</label>':''}
+  <button data-act="cancel-revision">取消</button><button class="draft-apply" data-act="apply-revision">${revisionDraft.source?'另存修订分支':'采用指令'}</button>`;
+  if($('#draft-context'))$('#draft-context').checked=revisionDraft.useHistoricalContext;
+  return;
+ }
+ if(documentState?.recovery){
+  h.innerHTML=`<span>${esc(documentState.recovery)}</span><button data-act="project-menu">项目管理</button>`;
+  return;
+ }
+ const description=annoRole==='protect'?'添加保护区':replacingRegion?'重画指定选区':annotationOperation==='replace-inherited'?'替换上轮编辑区':'添加编辑区';
+ h.innerHTML=`${icon('scan',16)} <span>${description} · ${esc(annotationTools.find(t=>t[0]===annoTool)?.[2])}</span><button data-act="exit-annot" title="退出标注">Esc ${icon('x',13)}</button>`;
+}
 function selectionSvg(a,image){const color=a.role==='protect'?'#9caefe':a.type==='point'||a.type==='arrow'?'#f0aa68':'#b7fa52';const st=`stroke="${color}" stroke-width="2.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"`;if(a.type==='rect')return `<rect x="${a.x*1000}" y="${a.y*1000}" width="${a.w*1000}" height="${a.h*1000}" fill="${color}" fill-opacity=".08" ${st} stroke-dasharray="6 4"/>`;if(a.type==='ellipse')return `<ellipse cx="${(a.x+a.w/2)*1000}" cy="${(a.y+a.h/2)*1000}" rx="${a.w*500}" ry="${a.h*500}" fill="${color}" fill-opacity=".04" ${st}/>`;if(a.type==='point')return `<circle cx="${a.x*1000}" cy="${a.y*1000}" r="19" fill="${color}" fill-opacity=".18" ${st}/><circle cx="${a.x*1000}" cy="${a.y*1000}" r="4" fill="${color}"/>`;const pts=(a.points||[]).map(p=>`${p[0]*1000},${p[1]*1000}`).join(' ');if(a.type==='lasso')return `<polygon points="${pts}" fill="${color}" fill-opacity=".08" ${st}/>`;if(a.type==='brush'){const {pixelWidth:w,pixelHeight:h}=image;const path=sourcePoints(a.points,w,h).map(point=>point.join(',')).join(' ');return `<svg width="1000" height="1000" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${path}" stroke="${color}" stroke-opacity=".42" stroke-width="${brushDiameter(a,w)}" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>`;}if(a.type==='arrow'){const end=a.points?.at(-1)||[0,0],start=a.points?.[0]||[0,0];const ang=Math.atan2(end[1]-start[1],end[0]-start[0]);const a1=[end[0]-.035*Math.cos(ang-.5),end[1]-.035*Math.sin(ang-.5)],a2=[end[0]-.035*Math.cos(ang+.5),end[1]-.035*Math.sin(ang+.5)];return `<polyline points="${pts}" ${st} fill="none"/><polyline points="${a1[0]*1000},${a1[1]*1000} ${end[0]*1000},${end[1]*1000} ${a2[0]*1000},${a2[1]*1000}" ${st} fill="none"/>`;}return '';}
 function refreshCoverage(image){
  const preview=coveragePreview;
@@ -163,6 +230,7 @@ async function toggleCoverage(){
  if(coveragePreview===preview){renderWorld();renderInspector();}
 }
 function objectHTML(o,isDraft=false){
+ o=pointer?.geometry?.get(o.id)||o;
  const selected=selection.has(o.id)&&!isDraft;const style=`left:${o.x}px;top:${o.y}px;width:${Math.max(1,o.w)}px;height:${Math.max(1,o.h)}px;`;const common=`class="canvas-object kind-${o.kind}${selected?' selected':''}${isDraft?' draft':''}" style="${style}" data-obj="${attr(o.id)}"`;
  const handles=selected&&selection.size===1&&o.kind!=='arrow'&&o.kind!=='stroke'?['nw','ne','sw','se'].map(c=>`<i class="resize-handle ${c}" data-resize="${c}"></i>`).join(''):'';
  if(o.kind==='frame')return `<div ${common}><div class="frame-title"><span class="frame-index">${icon('frame',13)}</span>${esc(o.title||'分组')}</div>${handles}</div>`;
@@ -178,10 +246,12 @@ function objectHTML(o,isDraft=false){
  return `<div ${common}><div class="shape-content">${esc(o.text||'')}</div>${handles}</div>`;
 }
 function renderLinks(){
- lineageLinks.innerHTML=project.objects.filter(o=>o.sourceId&&getObject(o.sourceId)).map(o=>{const a=getObject(o.sourceId);const x=a.x+a.w,y=a.y+a.h/2,x2=o.x,y2=o.y+o.h/2;const d=Math.max(40,Math.abs(x2-x)*.38);return `<path d="M${x} ${y} C${x+d} ${y} ${x2-d} ${y2} ${x2} ${y2}" stroke="#8b9388" stroke-width="1.5" stroke-dasharray="4 5" fill="none"/>`;}).join('');
+ const drawn=id=>pointer?.geometry?.get(id)||getDisplayObject(id);
+ lineageLinks.innerHTML=displayObjects().filter(o=>o.sourceId&&drawn(o.sourceId)).map(object=>{const a=drawn(object.sourceId),o=drawn(object.id);const x=a.x+a.w,y=a.y+a.h/2,x2=o.x,y2=o.y+o.h/2;const d=Math.max(40,Math.abs(x2-x)*.38);return `<path d="M${x} ${y} C${x+d} ${y} ${x2-d} ${y2} ${x2} ${y2}" stroke="#8b9388" stroke-width="1.5" stroke-dasharray="4 5" fill="none"/>`;}).join('');
 }
 function renderWorld(){
- const frames=project.objects.filter(o=>o.kind==='frame');const other=project.objects.filter(o=>o.kind!=='frame');
+ const objects=displayObjects();
+ const frames=objects.filter(o=>o.kind==='frame');const other=objects.filter(o=>o.kind!=='frame');
  world.innerHTML=frames.map(o=>objectHTML(o)).join('')+'<svg class="relations" width="1" height="1" overflow="visible"></svg>'+other.map(o=>objectHTML(o)).join('')+(draft?.object?objectHTML(draft.object,true):'');
  objectNodes=new Map([...world.querySelectorAll('[data-obj]')].map(node=>[node.dataset.obj,node]));
  lineageLinks=world.querySelector('.relations');
@@ -222,7 +292,7 @@ function focusObject(o){
  updateView();
 }
 function renderMinimap(){const r=vp.getBoundingClientRect(),b=bounds(project.objects),s=Math.min(122/(b.w+60),62/(b.h+60)),ox=8+(122-b.w*s)/2-b.x*s,oy=7+(62-b.h*s)/2-b.y*s;$('#minimap').innerHTML=`<svg viewBox="0 0 138 77" width="138" height="77">${project.objects.map(o=>`<rect x="${o.x*s+ox}" y="${o.y*s+oy}" width="${Math.max(1,o.w*s)}" height="${Math.max(1,o.h*s)}" rx="1" fill="${o.kind==='frame'?'#2a2e28':selection.has(o.id)?'#b7fa52':o.kind==='image'?'#7e847a':'#555b52'}" stroke="${o.kind==='frame'?'#3b4239':'none'}"/>`).join('')}<rect x="${-view.x/view.z*s+ox}" y="${-view.y/view.z*s+oy}" width="${r.width/view.z*s}" height="${r.height/view.z*s}" stroke="#a3aaa1" stroke-width="1" fill="none" rx="1"/></svg>`;$('#minimap').onclick=e=>{const svg=e.target.closest('svg');if(!svg)return;const rr=svg.getBoundingClientRect();const wx=((e.clientX-rr.left)*138/rr.width-ox)/s,wy=((e.clientY-rr.top)*77/rr.height-oy)/s;view.x=r.width/2-wx*view.z;view.y=r.height/2-wy*view.z;updateView();save();};}
-function renderFloating(){const el=$('#floating'),sels=getSelected();el.hidden=!sels.length||!!pointer||tool==='annotate';if(el.hidden)return;const b=bounds(sels);const r=vp.getBoundingClientRect();let x=view.x+(b.x+b.w/2)*view.z,y=view.y+b.y*view.z-13;const parent=sels.length===1&&getObject(sels[0].parent);if(parent&&b.y-parent.y<48)y=view.y+parent.y*view.z-30;el.style.left=`${clamp(x,180,r.width-180)}px`;el.style.top=`${r.top+Math.max(30,y)}px`;let actions=sels.length>1?`<button data-act="group">${icon('group',16)} 分组</button><button data-act="layout">${icon('align',16)} 整理</button>`:sels[0].kind==='image'?`<button class="ai-action" data-act="edit-image">${icon('spark',16)} 局部编辑</button><button data-act="image-inspector" title="检查图像">${icon('panel',16)} 检查</button><button data-act="add-reference">${icon('plus',16)} 引用</button>${sels[0].sourceId&&canvasVersion(project,sels[0].sourceId)?`<button data-act="go-source" title="查看原图">${icon('link',16)} 原图</button>`:''}<button data-act="download-image" title="下载图片" aria-label="下载图片">${icon('download',16)}</button>`:sels[0].kind==='frame'?`<button data-act="edit-object">${icon('edit',16)} 重命名</button><button data-act="ungroup">${icon('layers',16)} 解组</button>`:`<button data-act="edit-object">${icon('edit',16)} 编辑</button><button data-act="add-reference">${icon('plus',16)} 引用</button>`;el.innerHTML=actions+`<i></i><button data-act="duplicate" title="复制">${icon('copy',16)}</button><button data-act="delete" title="删除">${icon('trash',16)}</button>`;}
+function renderFloating(){const el=$('#floating'),sels=getSelected();el.hidden=!sels.length||!!pointer||!!revisionDraft||tool==='annotate';if(el.hidden)return;const b=bounds(sels);const r=vp.getBoundingClientRect();let x=view.x+(b.x+b.w/2)*view.z,y=view.y+b.y*view.z-13;const parent=sels.length===1&&getObject(sels[0].parent);if(parent&&b.y-parent.y<48)y=view.y+parent.y*view.z-30;el.style.left=`${clamp(x,180,r.width-180)}px`;el.style.top=`${r.top+Math.max(30,y)}px`;let actions=sels.length>1?`<button data-act="group">${icon('group',16)} 分组</button><button data-act="layout">${icon('align',16)} 整理</button>`:sels[0].kind==='image'?`<button class="ai-action" data-act="edit-image" data-region-action="${hasInheritedEdit(sels[0])?'replace-inherited':'append'}">${icon('spark',16)} ${hasInheritedEdit(sels[0])?'重画上轮范围':'局部编辑'}</button><button data-act="image-inspector" title="检查图像">${icon('panel',16)} 检查</button><button data-act="add-reference">${icon('plus',16)} 引用</button>${sels[0].sourceId&&canvasVersion(project,sels[0].sourceId)?`<button data-act="go-source" title="查看原图">${icon('link',16)} 原图</button>`:''}<button data-act="download-image" title="下载图片" aria-label="下载图片">${icon('download',16)}</button>`:sels[0].kind==='frame'?`<button data-act="edit-object">${icon('edit',16)} 重命名</button><button data-act="ungroup">${icon('layers',16)} 解组</button>`:`<button data-act="edit-object">${icon('edit',16)} 编辑</button><button data-act="add-reference">${icon('plus',16)} 引用</button>`;el.innerHTML=actions+`<i></i><button data-act="duplicate" title="复制">${icon('copy',16)}</button><button data-act="delete" title="删除">${icon('trash',16)}</button>`;}
 function renderChips(){
  const cs=contexts(),visible=cs.filter(o=>o.id===activeSource||explicitRefs.has(o.id)||(!targetPinned&&selection.has(o.id)));
  const el=$('#context-chips');
@@ -246,10 +316,10 @@ function renderComposer(){
  $('#model').innerHTML=MODELS.map(item=>`<option value="${item.id}">${esc(item.name)}${item.ready?'':' · 未启用'}</option>`).join('');
  $('#model').value=selected.id;
  for(const option of $('#mode').options)option.disabled=option.value!=='auto'&&!selected.operations.includes(option.value);
- const source=getObject(activeSource);
+ const source=getDisplayObject(activeSource);
  const operation=resolveOperation(mode,selected.id,source);
  const count=editableAreas(source?.annotations||[]).length;
- const operationLabel=operation==='image.edit'&&source?.inheritedEdit?'继续编辑':operationLabels[operation];
+ const operationLabel=operation==='image.edit'&&hasInheritedEdit(source)?'继续编辑':operationLabels[operation];
  if(!$('#effective-operation')){
   const label=document.createElement('span');
   label.id='effective-operation';label.className='effective-operation';
@@ -262,9 +332,10 @@ function renderComposer(){
  $('#mock-label').textContent=selected.id==='mock'?'Mock · ¥0':selected.ready?`${priceLabel} ${money(selected.reserve,selected.currency)}`:'未启用';
  const run=$('#run-button');
  run.innerHTML=icon(busy?'stop':'send',20);
- run.title=busy?'停止等待':operationLabel+'（Ctrl+Enter）';
+ run.title=busy?'停止等待':revisionDraft?'先应用修订草稿':operationLabel+'（Ctrl+Enter）';
  run.setAttribute('aria-label',run.title);
  run.classList.toggle('running',!!busy);
+ run.disabled=!busy&&!!(revisionDraft||documentState?.recovery);
  $('#job-progress').hidden=!busy;
  if(busy)$('#job-progress').innerHTML=`<div class="progress-line"></div><span>${esc(busy.event||'准备执行')}</span>`;
 }
@@ -291,16 +362,18 @@ function inspectorContent(image){
  <span>${esc(o.title||o.kind)}</span>${o.mock?'<small>MOCK</small>':''}</button>`).join('')||'<p class="muted">暂无对象</p>';
  if(tab==='jobs')return project.jobs.slice().reverse().map(j=>`<div class="job-row"><div>
  <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','image.merge':'合并版本','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
- <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败',unknown:'状态未知'})[j.status]||'未知')}</span></div>
+ <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败',unknown:'状态未知',ready:'待放置','awaiting-result':'待取回'})[j.status]||'未知')}</span></div>
  <p>${esc(j.request.prompt)}</p><small>${esc(j.request.model)}${j.billing?' · 预留 '+esc(money(j.billing.estimated,j.billing.currency))+' · 实际费用未知':''}</small>
  ${j.error?`<p>${esc(j.error)}</p>`:''}
  <div class="row-actions"><button class="text-btn" data-job="${attr(j.id)}">详情</button>
  ${['error','cancelled'].includes(j.status)?`<button class="text-btn" data-retry="${attr(j.id)}">恢复指令</button>`:''}
- ${['unknown','error','cancelled'].includes(j.status)&&j.billing?`<button class="${j.status==='unknown'?'secondary-btn compact':'text-btn'}" data-recover="${attr(j.id)}">查询原任务</button>`:''}</div>
- ${j.status==='unknown'?`<code class="task-id">${esc(j.request.id)}</code>`:''}</div>`).join('')||'<p class="muted">暂无任务</p>';
+ ${['unknown','error','cancelled','awaiting-result'].includes(j.status)&&j.billing?`<button class="secondary-btn compact" data-recover="${attr(j.id)}">查询原任务</button>`:''}
+ ${j.status==='ready'?`<button class="secondary-btn compact" data-place="${attr(j.id)}">放置结果</button>
+ <button class="text-btn" data-copy-output="${attr(j.id)}">另存结果项目</button>`:''}</div>
+ ${['unknown','ready','awaiting-result'].includes(j.status)?`<code class="task-id">${esc(j.request.id)}</code>`:''}</div>`).join('')||'<p class="muted">暂无任务</p>';
  if(tab==='versions')return orderedVersions(project).map(({object:o,number,record})=>`<div class="version-row">
  <button class="object-row ${selection.has(o.id)?'active':''}" data-version="${attr(o.id)}" ${selection.has(o.id)?'aria-current="true"':''}><img src="${attr(o.src)}" alt=""/>
- <span>${number?`<span class="version-number">V${number}</span> `:''}${esc(o.title)}
+ <span>${number?`<span class="version-number">V${number}</span> `:''}${esc(o.title)}${getObject(o.id)?'':' <small>归档</small>'}
  ${o.sourceId?`<small>${esc(versionProvenance(o))}</small>`:''}</span></button>
  ${o.sourceId?`<button class="text-btn" data-compare="${attr(o.id)}" title="${record?.createdAt?attr(new Date(record.createdAt).toLocaleString()):'编辑对照'}">对照</button>`:''}</div>`).join('')||'<p class="muted">暂无图像版本</p>';
  const annotations=image.annotations||[];
@@ -308,74 +381,196 @@ function inspectorContent(image){
  const preview=hasRegions&&coveragePreview?.id===image.id?coveragePreview:null;
  const counts=preview?.result;
  return `<div class="image-inspector"><strong>${esc(image.title)}</strong><small>${image.pixelWidth} × ${image.pixelHeight}</small>${btn('rename-image','edit','重命名图像')}</div>
- <div class="row-actions"><button class="secondary-btn compact" data-act="target-image">设为目标</button>
- ${image.sourceId?`<button class="secondary-btn compact" data-compare="${attr(image.id)}">编辑对照</button>`:''}</div>
+ ${revisionDraft?'':`<div class="row-actions"><button class="secondary-btn compact" data-act="target-image">设为目标</button>
+ ${image.sourceId?`<button class="secondary-btn compact" data-compare="${attr(image.id)}">编辑对照</button>`:''}</div>`}
  <div class="section-label">图像选区</div>
- <div class="row-actions"><button class="secondary-btn compact" data-act="edit-image">添加编辑区</button>
+ <div class="row-actions"><button class="secondary-btn compact" data-act="edit-image" data-region-action="append">添加编辑区</button>
+ ${hasInheritedEdit(image)?'<button class="text-btn" data-act="replace-inherited">替换上轮范围</button>':''}
  <button class="secondary-btn compact" data-act="protect-region">添加保护区</button>
  ${hasRegions?`<button class="secondary-btn compact" data-act="selection-coverage" aria-pressed="${!!preview}">生效选区</button>`:''}</div>
  ${preview?`<div class="coverage-stats" role="status">${counts?`<span data-coverage-editable="${counts.editablePixels}"><i></i>${counts.editablePixels.toLocaleString()} 个生效像素</span><span data-coverage-overlap="${counts.overlappingPixels}"><i></i>${counts.overlappingPixels.toLocaleString()} 个重叠保护像素</span>`:esc(preview.error||'正在计算选区…')}</div>`:''}
  ${annotations.map((a,i)=>`<div class="region-row"><span class="region-type ${a.role==='protect'?'locked':''}">${i+1} · ${a.role==='protect'?'保护':editableAreas([a]).length?'编辑':'标注'}</span>
  <button class="object-row" data-region="${i}">${esc(a.intent||annotationTools.find(item=>item[0]===a.type)?.[2]||a.type)}</button>
  <button class="text-btn" aria-label="删除选区 ${i+1}" data-remove-region="${i}">${icon('trash',15)}</button></div>`).join('')}
- ${editableAreas(annotations).length&&mergeOptions(project,image).length?'<button class="secondary-btn merge-trigger" data-act="merge">从历史版本合并选区</button>':''}`;
+ ${!revisionDraft&&editableAreas(annotations).length&&mergeOptions(project,image).length?'<button class="secondary-btn merge-trigger" data-act="merge">从历史版本合并选区</button>':''}`;
 }
-function render(){if(!project)return;$('#empty-canvas').hidden=!!project.objects.length||dismissedEmpty;$('#project-name').textContent=project.name;renderWorld();renderTools();renderFloating();renderComposer();renderInspector();renderMinimap();renderHint();$('#app').querySelector('[data-act="undo"]').disabled=!history.canUndo;$('#app').querySelector('[data-act="redo"]').disabled=!history.canRedo;}
+function render(){if(!project)return;$('#empty-canvas').hidden=!!project.objects.length||dismissedEmpty;$('#project-name').textContent=project.name;renderWorld();renderTools();renderFloating();renderComposer();renderInspector();renderMinimap();renderHint();const current=revisionDraft?.history||history;$('#app').querySelector('[data-act="undo"]').disabled=!current.canUndo;$('#app').querySelector('[data-act="redo"]').disabled=!current.canRedo;}
 function worldPoint(e){const r=vp.getBoundingClientRect();return [(e.clientX-r.left-view.x)/view.z,(e.clientY-r.top-view.y)/view.z];}
 function screenPoint(e){const r=vp.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
 function zoomAt(factor,x,y){const nz=clamp(view.z*factor,.1,4);const wx=(x-view.x)/view.z,wy=(y-view.y)/view.z;view.x=x-wx*nz;view.y=y-wy*nz;view.z=nz;updateView();}
 vp.addEventListener('wheel',e=>{e.preventDefault();const [x,y]=screenPoint(e);if(e.shiftKey){view.x-=e.deltaY;view.y-=e.deltaX;updateView();}else zoomAt(Math.exp(-e.deltaY*.0015),x,y);save();},{passive:false});
 function makeShape(kind,x,y,w,h){return {id:uid(),kind,x,y,w:Math.max(w,1),h:Math.max(h,1),title:kind==='frame'?'新分组':kind==='text'?'文本卡片':kind==='note'?'便签':kind==='arrow'?'箭头':kind==='stroke'?'自由绘图':kind==='rect'?'矩形':'椭圆',...(['text','note'].includes(kind)?{text:kind==='note'?'记录一个想法…':'双击编辑文本…'}:{})};}
 function selectObject(id,shift=false){if(!shift)selection.clear();if(shift&&selection.has(id))selection.delete(id);else selection.add(id);const o=getObject(id);if(!targetPinned)activeSource=o?.kind==='image'?id:null;render();save();}
+function selectCreated(object,pinned=false){
+ selection=new Set([object.id]);
+ if(object.kind==='image')setActiveSource(object.id,pinned);
+}
+
+function changeAreas(id,operation){
+ if(revisionDraft){
+  const image=revisionDraft.source;
+  if(!image||image.id!==id)return false;
+  try{
+   applyAreas(image,operation);
+   revisionDraft.history.commit(image.annotations);
+   render();
+   return true;
+  }catch(error){toast(error.message);return false;}
+ }
+ return commit(candidate=>{
+  const image=candidate.objects.find(object=>object.id===id);
+  if(!image)return false;
+  applyAreas(image,operation);
+ });
+}
+
 vp.addEventListener('pointerdown',e=>{
- if(e.target.closest('#empty-canvas'))return;
- if(e.button!==0&&e.button!==1)return;e.preventDefault();vp.focus();showAnnotMenu=false;renderTools();const w=worldPoint(e),s=screenPoint(e);const el=e.target.closest('[data-obj]');const o=el&&getObject(el.dataset.obj);const resize=e.target.closest('[data-resize]');
- if(space||tool==='hand'||e.button===1){pointer={type:'pan',start:s,view:{...view}};}
+ if(e.target.closest('#empty-canvas')||pointer||(e.button!==0&&e.button!==1))return;
+ e.preventDefault();vp.focus();showAnnotMenu=false;renderTools();
+ const w=worldPoint(e),s=screenPoint(e),el=e.target.closest('[data-obj]'),o=el&&getDisplayObject(el.dataset.obj);
+ const resize=e.target.closest('[data-resize]');
+ if(space||tool==='hand'||e.button===1)pointer={type:'pan',start:s,view:{...view}};
  else if(tool==='annotate'){
-  if(o?.kind!=='image'){toast('请在图片内部开始标注');return;}
-  if(targetPinned&&o.id!==activeSource){toast('请在编辑目标上绘制选区');return;}
-  selection=new Set([o.id]);setActiveSource(o.id,true);const p=normalizePoint(...w,o);const previous=replacingRegion&&o.annotations?.find(area=>area.id===replacingRegion.id);
-  const a={id:previous?.id||uid('anno'),intent:previous?.intent,referenceIds:previous?.referenceIds,type:annoTool,role:annoRole,color:annoRole==='protect'?'#9caefe':'#b7fa52',...(annoTool==='point'?{x:p[0],y:p[1]}:['rect','ellipse'].includes(annoTool)?{x:p[0],y:p[1],w:.001,h:.001}:{points:[p],...(annoTool==='brush'?{width:.045}:{})})};draft={annotation:a,targetId:o.id};pointer={type:'annot',id:o.id,start:p};render();
+  if(documentState.recovery||o?.kind!=='image'||(targetPinned&&o.id!==activeSource)){
+   toast(documentState.recovery?'请先另存可编辑副本':'请在编辑目标上绘制选区');return;
+  }
+  selection=new Set([o.id]);setActiveSource(o.id,true);
+  const p=normalizePoint(...w,o);
+  const previous=replacingRegion?.area;
+  const annotation={id:previous?.id||uid('anno'),intent:previous?.intent,referenceIds:previous?.referenceIds,
+   type:annoTool,role:annoRole,color:annoRole==='protect'?'#9caefe':'#b7fa52',
+   ...(annoTool==='point'?{x:p[0],y:p[1]}:['rect','ellipse'].includes(annoTool)
+     ?{x:p[0],y:p[1],w:.001,h:.001}:{points:[p],...(annoTool==='brush'?{width:.045}:{})})};
+  draft={annotation,targetId:o.id};
+  pointer={type:'annot',id:o.id,start:p,operation:replacingRegion?'update':annotationOperation,regionId:previous?.id};
+  render();
  }else if(tool==='select'){
-  if(resize&&o){pointer={type:'resize',id:o.id,corner:resize.dataset.resize,start:w,original:clone(o)};}
-  else if(o){if(e.shiftKey){if(selection.has(o.id))selection.delete(o.id);else selection.add(o.id);}else if(!selection.has(o.id)){selection=new Set([o.id]);}if(!targetPinned)activeSource=o.kind==='image'?o.id:null;const ids=descendants(project.objects,[...selection]);pointer={type:'drag',start:w,originals:project.objects.filter(obj=>ids.includes(obj.id)).map(obj=>({id:obj.id,x:obj.x,y:obj.y})),moved:false};render();}
-  else{if(!e.shiftKey){selection.clear();if(!targetPinned)activeSource=null;}pointer={type:'marquee',start:s,worldStart:w,prior:new Set(selection)};render();}
- }else if(['text','note'].includes(tool)){const obj=makeShape(tool,w[0],w[1],tool==='note'?240:270,tool==='note'?118:160);project.objects.push(obj);selection=new Set([obj.id]);setTool('select');commit();editObject(obj);return;}
- else if(['rect','ellipse','frame','stroke','arrow'].includes(tool)){const obj=makeShape(tool,w[0],w[1],1,1);if(['stroke','arrow'].includes(tool))obj.points=[[0,0],[0,0]];draft={object:obj,raw:[w]};pointer={type:'draw',start:w,kind:tool};renderWorld();}
- if(pointer)vp.setPointerCapture(e.pointerId);renderFloating();
+  if(revisionDraft)return;
+  if(resize&&o&&!documentState.recovery){
+   pointer={type:'resize',id:o.id,corner:resize.dataset.resize,start:w,original:o,geometry:new Map()};
+  }else if(o){
+   if(e.shiftKey){if(selection.has(o.id))selection.delete(o.id);else selection.add(o.id);}
+   else if(!selection.has(o.id))selection=new Set([o.id]);
+   if(!targetPinned)activeSource=o.kind==='image'?o.id:null;
+   if(!documentState.recovery){
+    const ids=new Set(descendants(project.objects,[...selection]));
+    pointer={type:'drag',start:w,originals:project.objects.filter(obj=>ids.has(obj.id)),moved:false,geometry:new Map()};
+   }
+   render();save();
+  }else{
+   if(!e.shiftKey){selection.clear();if(!targetPinned)activeSource=null;}
+   pointer={type:'marquee',start:s,worldStart:w,prior:new Set(selection)};render();
+  }
+ }else if(revisionDraft||documentState.recovery){
+  toast('当前只能查看或标注草稿');return;
+ }else if(['text','note'].includes(tool)){
+  // Text and notes remain provisional until the edit dialog is confirmed.
+  const obj=makeShape(tool,w[0],w[1],tool==='note'?240:270,tool==='note'?118:160);
+  editObject(obj,{creating:true});return;
+ }else if(['rect','ellipse','frame','stroke','arrow'].includes(tool)){
+  const obj=makeShape(tool,w[0],w[1],1,1);
+  if(['stroke','arrow'].includes(tool))obj.points=[[0,0],[0,0]];
+  draft={object:obj,raw:[w]};pointer={type:'draw',start:w,kind:tool};renderWorld();
+ }
+ if(pointer){pointer.pointerId=e.pointerId;vp.setPointerCapture(e.pointerId);}
+ renderFloating();
 });
 vp.addEventListener('pointermove',e=>{
- if(!pointer)return;const w=worldPoint(e),s=screenPoint(e),p=pointer;
+ if(!pointer||e.pointerId!==pointer.pointerId)return;
+ const w=worldPoint(e),s=screenPoint(e),p=pointer;
  if(p.type==='pan'){view.x=p.view.x+s[0]-p.start[0];view.y=p.view.y+s[1]-p.start[1];updateView();}
- if(p.type==='drag'){const dx=w[0]-p.start[0],dy=w[1]-p.start[1];if(Math.abs(dx)+Math.abs(dy)>2)p.moved=true;if(p.moved){for(const ori of p.originals){const o=getObject(ori.id);o.x=ori.x+dx;o.y=ori.y+dy;updateObjectGeometry(o);}renderLinks();}}
- if(p.type==='resize'){const o=getObject(p.id),a=p.original,dx=w[0]-p.start[0],dy=w[1]-p.start[1];let nw=Math.max(40,a.w+(p.corner.includes('e')?dx:-dx)),nh=Math.max(30,a.h+(p.corner.includes('s')?dy:-dy));if(o.kind==='image'){const scale=Math.max(.15,nw/a.w);nw=a.w*scale;nh=a.h*scale;}o.x=p.corner.includes('w')?a.x+a.w-nw:a.x;o.y=p.corner.includes('n')?a.y+a.h-nh:a.y;o.w=nw;o.h=nh;updateObjectGeometry(o);renderLinks();}
- if(p.type==='marquee'){const b=rectFrom(p.start,s),el=$('#marquee');el.hidden=false;Object.assign(el.style,{left:b.x+'px',top:b.y+'px',width:b.w+'px',height:b.h+'px'});const wb=rectFrom(p.worldStart,w);selection=new Set([...p.prior,...project.objects.filter(o=>o.kind!=='frame'&&o.x>=wb.x&&o.y>=wb.y&&o.x+o.w<=wb.x+wb.w&&o.y+o.h<=wb.y+wb.h).map(o=>o.id)]);renderWorld();}
- if(p.type==='annot'){const o=getObject(p.id),a=draft.annotation,q=normalizePoint(...w,o);if(['rect','ellipse'].includes(a.type))Object.assign(a,rectFrom(p.start,q));else if(a.type==='arrow')a.points=[p.start,q];else if(a.type!=='point')a.points.push(q);const layer=objectNodes.get(o.id)?.querySelector('.annotation-layer');if(layer)layer.innerHTML=[...(o.annotations||[]),a].map(annotation=>selectionSvg(annotation,o)).join('');}
- if(p.type==='draw'){const o=draft.object;if(['stroke','arrow'].includes(p.kind)){if(p.kind==='arrow')draft.raw=[p.start,w];else draft.raw.push(w);const pts=draft.raw,x=Math.min(...pts.map(q=>q[0])),y=Math.min(...pts.map(q=>q[1]));o.x=x;o.y=y;o.w=Math.max(1,Math.max(...pts.map(q=>q[0]))-x);o.h=Math.max(1,Math.max(...pts.map(q=>q[1]))-y);o.points=pts.map(q=>[(q[0]-x)/o.w,(q[1]-y)/o.h]);}else Object.assign(o,rectFrom(p.start,w),{w:Math.max(1,Math.abs(w[0]-p.start[0])),h:Math.max(1,Math.abs(w[1]-p.start[1]))});renderWorld();}
-});
-function finishPointer(){if(!pointer)return;const p=pointer;pointer=null;$('#marquee').hidden=true;if(p.type==='annot'){const o=getObject(p.id),a=draft.annotation;if(a.type==='point'||(['rect','ellipse'].includes(a.type)?a.w>.008&&a.h>.008:a.points?.length>(a.type==='lasso'?2:1))){if(replacingRegion&&o.annotations?.some(area=>area.id===replacingRegion.id)){
-  o.annotations=o.annotations.map(area=>area.id===replacingRegion.id?a:area);
-  setTool('select');
- }else{
-  if(o.inheritedEdit&&a.role!=='protect'&&!['point','arrow'].includes(a.type)){
-   o.annotations=o.annotations.filter(area=>area.role==='protect');
-   delete o.inheritedEdit;
+ if(p.type==='drag'){
+  const dx=w[0]-p.start[0],dy=w[1]-p.start[1];
+  if(Math.abs(dx)+Math.abs(dy)>2)p.moved=true;
+  if(p.moved){
+   for(const original of p.originals){const o={...original,x:original.x+dx,y:original.y+dy};p.geometry.set(o.id,o);updateObjectGeometry(o);}
+   renderLinks();
   }
-  o.annotations=[...(o.annotations||[]),a];
  }
- draft=null;commit();}else{draft=null;render();}}
- else if(p.type==='draw'){const o=draft.object;draft=null;if(o.w>5||o.h>5){if(o.kind==='frame')for(const c of project.objects)if(c.kind!=='frame'&&c.x>=o.x&&c.y>=o.y&&c.x+c.w<=o.x+o.w&&c.y+c.h<=o.y+o.h)c.parent=o.id;project.objects.push(o);selection=new Set([o.id]);setTool('select');commit();}else render();}
- else if((p.type==='drag'&&p.moved)||p.type==='resize')commit();else{render();save();}}
-vp.addEventListener('pointerup',finishPointer);vp.addEventListener('pointercancel',()=>{
- if(pointer?.type==='drag') for(const original of pointer.originals)Object.assign(getObject(original.id),original);
- if(pointer?.type==='resize') Object.assign(getObject(pointer.id),pointer.original);
- pointer=null;draft=null;$('#marquee').hidden=true;render();
+ if(p.type==='resize'){
+  const a=p.original,dx=w[0]-p.start[0],dy=w[1]-p.start[1];
+  if(Math.abs(dx)+Math.abs(dy)<.1&&!p.geometry.size)return;
+  let nw=Math.max(40,a.w+(p.corner.includes('e')?dx:-dx)),nh=Math.max(30,a.h+(p.corner.includes('s')?dy:-dy));
+  if(a.kind==='image'){const scale=Math.max(.15,nw/a.w);nw=a.w*scale;nh=a.h*scale;}
+  const o={...a,x:p.corner.includes('w')?a.x+a.w-nw:a.x,y:p.corner.includes('n')?a.y+a.h-nh:a.y,w:nw,h:nh};
+  p.geometry.set(a.id,o);updateObjectGeometry(o);renderLinks();
+ }
+ if(p.type==='marquee'){
+  const b=rectFrom(p.start,s),el=$('#marquee');el.hidden=false;
+  Object.assign(el.style,{left:b.x+'px',top:b.y+'px',width:b.w+'px',height:b.h+'px'});
+  const wb=rectFrom(p.worldStart,w);
+  selection=new Set([...p.prior,...project.objects.filter(o=>o.kind!=='frame'&&o.x>=wb.x&&o.y>=wb.y&&o.x+o.w<=wb.x+wb.w&&o.y+o.h<=wb.y+wb.h).map(o=>o.id)]);renderWorld();
+ }
+ if(p.type==='annot'){
+  const o=getDisplayObject(p.id),a=draft.annotation,q=normalizePoint(...w,o);
+  if(['rect','ellipse'].includes(a.type))Object.assign(a,rectFrom(p.start,q));
+  else if(a.type==='arrow')a.points=[p.start,q];
+  else if(a.type!=='point')a.points.push(q);
+  const layer=objectNodes.get(o.id)?.querySelector('.annotation-layer');
+  if(layer)layer.innerHTML=[...(o.annotations||[]),a].map(annotation=>selectionSvg(annotation,o)).join('');
+ }
+ if(p.type==='draw'){
+  const o=draft.object;
+  if(['stroke','arrow'].includes(p.kind)){
+   if(p.kind==='arrow')draft.raw=[p.start,w];else draft.raw.push(w);
+   const pts=draft.raw,x=Math.min(...pts.map(q=>q[0])),y=Math.min(...pts.map(q=>q[1]));
+   o.x=x;o.y=y;o.w=Math.max(1,Math.max(...pts.map(q=>q[0]))-x);o.h=Math.max(1,Math.max(...pts.map(q=>q[1]))-y);
+   o.points=pts.map(q=>[(q[0]-x)/o.w,(q[1]-y)/o.h]);
+  }else Object.assign(o,rectFrom(p.start,w),{w:Math.max(1,Math.abs(w[0]-p.start[0])),h:Math.max(1,Math.abs(w[1]-p.start[1]))});
+  renderWorld();
+ }
 });
+function cancelPointer(redraw=true){
+ const captured=pointer?.pointerId;
+ pointer=null;draft=null;$('#marquee').hidden=true;
+ if(captured!==undefined&&vp.hasPointerCapture(captured))vp.releasePointerCapture(captured);
+ if(redraw&&project)render();
+}
+function finishPointer(event){
+ const p=pointer,gesture=draft;
+ if(!p||event.pointerId!==p.pointerId)return;
+ cancelPointer(false);
+ if(p.type==='annot'){
+  const area=gesture.annotation;
+  const valid=area.type==='point'||(['rect','ellipse'].includes(area.type)
+   ?area.w>.008&&area.h>.008:area.points?.length>(area.type==='lasso'?2:1));
+  if(!valid){render();return;}
+  if(p.operation==='update')setTool('select');
+  const operation=p.operation==='replace-inherited'&&['point','arrow'].includes(area.type)?'append':p.operation;
+  if(changeAreas(p.id,{operation,id:p.regionId,area}))annotationOperation='append';
+  renderHint();return;
+ }
+ if(p.type==='draw'){
+  const object=gesture.object;
+  if(object.w<=5&&object.h<=5){render();return;}
+  commit(candidate=>{
+   if(object.kind==='frame')for(const child of candidate.objects){
+    if(child.kind!=='frame'&&child.x>=object.x&&child.y>=object.y&&child.x+child.w<=object.x+object.w&&child.y+child.h<=object.y+object.h)child.parent=object.id;
+   }
+   candidate.objects.push(object);
+  },{after:()=>{selectCreated(object);setTool('select');}});
+  return;
+ }
+ if(p.geometry?.size){
+  commit(candidate=>{
+   for(const object of candidate.objects){
+    const geometry=p.geometry.get(object.id);
+    if(geometry){const {x,y,w,h}=geometry;Object.assign(object,{x,y,w,h});}
+   }
+  });
+  return;
+ }
+ render();save();
+}
+vp.addEventListener('pointerup',finishPointer);
+vp.addEventListener('pointercancel',event=>{if(pointer?.pointerId===event.pointerId)cancelPointer();});
+vp.addEventListener('lostpointercapture',event=>{if(pointer?.pointerId===event.pointerId)cancelPointer();});
 vp.addEventListener('dblclick',e=>{const el=e.target.closest('[data-obj]'),o=el&&getObject(el.dataset.obj);if(o&&['text','note','frame','rect','ellipse'].includes(o.kind))editObject(o);});
 let modalOrigin;
-function openModal(title,body,wide=false){if(!$('#modal-root').children.length)modalOrigin=document.activeElement;$('#modal-root').innerHTML=`<div class="modal-backdrop" data-act="close-modal"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${btn('close-modal','x','关闭')}</div><div class="modal-body">${body}</div></section></div>`;$('.modal-head button').focus();}
-function closeModal(){if(!$('#modal-root').children.length)return;$('#modal-root').innerHTML='';if(modalOrigin?.isConnected)modalOrigin.focus();}
-function editObject(o){openModal(o.kind==='frame'?'编辑分组':'编辑对象',`<form id="edit-form" data-id="${attr(o.id)}"><label>标题</label><input id="edit-title" value="${attr(o.title||'')}" maxlength="120"/>${o.kind!=='frame'&&o.kind!=='image'?`<label>内容</label><textarea id="edit-text" rows="6">${esc(o.text||'')}</textarea>`:''}<div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button><button class="primary-btn" type="submit">保存修改</button></div></form>`);$('#edit-title').focus();}
+function openModal(title,body,wide=false){if(pointer)cancelPointer();if(!$('#modal-root').children.length)modalOrigin=document.activeElement;$('#modal-root').innerHTML=`<div class="modal-backdrop" data-act="close-modal"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${btn('close-modal','x','关闭')}</div><div class="modal-body">${body}</div></section></div>`;$('.modal-head button').focus();}
+function closeModal(){if(!$('#modal-root').children.length)return;pendingText=null;importRescue=null;$('#modal-root').innerHTML='';if(modalOrigin?.isConnected)modalOrigin.focus();}
+let pendingText=null;
+function editObject(o,{creating=false}={}){pendingText=creating?o:null;openModal(o.kind==='frame'?'编辑分组':'编辑对象',`<form id="edit-form" data-id="${attr(o.id)}"><label>标题</label><input id="edit-title" value="${attr(o.title||'')}" maxlength="120"/>${o.kind!=='frame'&&o.kind!=='image'?`<label>内容</label><textarea id="edit-text" rows="6">${esc(o.text||'')}</textarea>`:''}<div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button><button class="primary-btn" type="submit">保存修改</button></div></form>`);$('#edit-title').focus();}
 async function projectMenu(){
  const current=project;
  let projects=[];
@@ -388,7 +583,9 @@ async function projectMenu(){
  <button class="menu-row" data-act="restore-demo">${icon('grid',18)} 打开新的示例</button>
  <button class="menu-row" data-act="import-project">${icon('upload',18)} 导入项目副本</button>
  <button class="menu-row" data-act="export">${icon('download',18)} 导出当前项目</button>
- ${documentState.recovery?`<p class="recovery-note">${esc(documentState.recovery)}</p><button class="menu-row" data-act="rescue-copy">${icon('copy',18)} ${exceedsProjectLimits(project)?'另存选中对象':'另存可编辑副本'}</button>`:''}
+ ${documentState.recovery?'<button class="menu-row" data-act="current-project">打开最新保存稿</button>':'<button class="menu-row" data-act="checkpoint">浏览上次保存检查点</button>'}
+ ${documentState.recovery?`<p class="recovery-note">${esc(documentState.recovery)}</p>`:''}
+ ${documentState.recovery&&!documentState.failedId?`<button class="menu-row" data-act="rescue-copy">${icon('copy',18)} ${exceedsProjectLimits(project)?'另存选中对象':'另存可编辑副本'}</button>`:''}
  ${projects.filter(item=>item.id!==project.id).map(item=>`<button class="menu-row" data-project="${attr(item.id)}">${icon('folder',18)} ${esc(item.name)}</button>`).join('')}`);
 }
 function settingsMenu(){
@@ -406,10 +603,10 @@ ZENO_MODEL_CALL_LIMITS</pre><p>OpenAI 模型另需设置相应预算预留。详
  <div class="modal-actions"><button class="secondary-btn" data-act="settings">返回模型</button></div>`);
 }
 function referenceMenu(){openModal('引用画布对象',`<button class="text-btn" data-act="creative-context">项目风格与约束</button><div class="reference-list">${project.objects.map(o=>`<label class="reference-row"><input type="checkbox" data-ref-check="${attr(o.id)}" ${(explicitRefs.has(o.id)||(!targetPinned&&selection.has(o.id)))?'checked':''}/>${o.kind==='image'?`<img src="${safeImage(o.src)?attr(o.src):''}" alt=""/>`:icon(o.kind==='frame'?'frame':o.kind==='note'?'note':'text',18)}<span>${esc(o.title||o.kind)}</span></label>`).join('')||'<p class="muted">画布中暂无对象</p>'}</div><div class="modal-actions"><button class="primary-btn" data-act="close-modal">完成</button></div>`);}
-function requestNow(){return buildRequest({prompt:prompt.trim(),mode,model,objects:contexts(),sourceId:activeSource,ratio,explicit:true,creativeContext:project.settings.creativeContext});}
+function requestNow(){return buildRequest({prompt:prompt.trim(),mode,model,objects:contexts(),sourceId:activeSource,ratio,explicit:true,creativeContext:effectiveContext()});}
 function planNow(){
  const request=requestNow();
- return buildOperationPlan(request,MODELS.find(item=>item.id===model),getObject(request.sourceId));
+ return buildOperationPlan(request,MODELS.find(item=>item.id===model),getDisplayObject(request.sourceId));
 }
 let previewReq=null;
 function requestPreview(request){
@@ -435,100 +632,108 @@ function downloadSrc(src,name){const a=document.createElement('a');a.href=src;a.
 async function exportAnnotation(kind){const req=previewReq||requestNow();const o=canvasVersion(project,req.sourceId);if(!o?.src||!req.annotations?.length){toast('当前请求没有可导出的图片标注');return;}if(kind==='mask'&&!editableAreas(req.annotations).length){toast('当前请求没有可导出的编辑区');return;}try{const im=await loadImage(o.src);const c=kind==='mask'?selectionMask(req.annotations,im.naturalWidth,im.naturalHeight):rasterizeAnnotations(req.annotations,im.naturalWidth,im.naturalHeight,kind);c.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);downloadSrc(url,`${kind}-${o.id}.png`);setTimeout(()=>URL.revokeObjectURL(url),2000);}});}catch(e){toast(e.message);}}
 async function exportProject(){
  try{
-  const {blob,suffix}=await exportProjectFile(documentSnapshot());
+  const {blob,suffix}=await exportProjectFile(project);
   const url=URL.createObjectURL(blob);
   downloadSrc(url,project.name.replace(/[\\/:*?"<>|]/g,'-')+suffix);
   setTimeout(()=>URL.revokeObjectURL(url),30_000);
   toast('项目备份已生成');
  }catch(error){toast(error.message||'无法导出项目');}
 }
-function openProject(p,{revision=0,recovery=null,legacy=false,activate=false}={}){
+function openProject(p,{revision=0,recovery=null,legacy=false,activate=false,failedId=null,session=null}={}){
+ cancelPointer(false);
+ revisionDraft=null;
  project=p;
- documentState={id:p.id,revision,recovery,legacy,activate,changed:0,saved:0};
+ documentState=session?.state||{id:p.id,revision,recovery,legacy,activate,failedId,changed:0,saved:0};
  coveragePreview=null;
  dismissedEmpty=false;
- history.reset(project);
- retainAssetURLs(project);
- copyBuffer=[];
- const workspace=readWorkspace(p.id)||project.settings.workspace;
- selection=new Set();
+ history=session?.history||makeHistory(project,30);
+ // A checkpoint preview temporarily shares the tab with the head's undo state.
+ if(!checkpointSession&&!session)retainAssetURLs(project);
+ copyBuffer=session?.clipboard||[];
+ const workspace=session?.workspace||readWorkspace(p.id)||project.settings.workspace;
+ selection=new Set(session?.selection||[]);
  explicitRefs=new Set(Array.isArray(workspace?.explicitRefs)?workspace.explicitRefs:[]);
  activeSource=typeof workspace?.activeSource==='string'?workspace.activeSource:getObject('source')?.id||null;
  targetPinned=!!workspace?.targetPinned;
- if(getObject(activeSource))selection.add(activeSource);
+ if(!session&&getObject(activeSource))selection.add(activeSource);
  prompt=typeof workspace?.prompt==='string'?workspace.prompt:activeSource?'将圈选的沙发改为浅米色布艺，其他保持不变。':'';
  mode=modes.some(item=>item[0]===workspace?.mode)?workspace.mode:'auto';
  model=MODELS.some(item=>item.id===workspace?.model)?workspace.model:'mock';
  ratio=['auto','1:1','16:9','9:16'].includes(workspace?.ratio)?workspace.ratio:'auto';
  expanded=workspace?.expanded??!!activeSource;
  $('#prompt').value=prompt;
- panel='';tab='objects';closeModal();setTool('select');render();
+ panel=session?.panel||'';tab=session?.tab||'objects';closeModal();setTool('select');render();
  const stored=workspace?.view;
  if(stored&&[stored.x,stored.y,stored.z].every(Number.isFinite)&&stored.z>=.1&&stored.z<=4){view={...stored};updateView();}
  else fitAll();
  saveStatus(recovery?'只读恢复':'本地保存',recovery?'error':'');
  if(recovery)toast(recovery);
 }
-async function newProject(p,existing=false){
+async function newProject(p,existing=false,{restoreAssets=false,previous=false}={}){
  if(switching)return;
  if(busy){toast('请先停止运行中的任务');return;}
  switching=true;
  try{
   await persist();
   if(existing){
-   const entry=await loadProjectEntry(p);
+   const entry=await loadProjectEntry(p,{previous});
    if(!entry)throw Error('项目无法读取');
-   await activateProject(entry.project.id);
-   openProject(entry.project,entry);
+   if(previous){
+    if(revisionDraft)cancelRevision();
+    checkpointSession={state:documentState,history,workspace:{...workspace(),view:{...view}},selection:[...selection],
+     clipboard:copyBuffer,panel,tab};
+    openProject(entry.project,entry);
+   }else{
+    await activateProject(entry.project.id);
+    const savedSession=checkpointSession;
+    const session=savedSession?.state.id===entry.project.id&&savedSession.state.revision===entry.revision&&!entry.recovery
+     ?savedSession:null;
+    checkpointSession=null;
+    openProject(entry.project,{...entry,session});
+   }
   }else{
    const copy={...p,id:uid('project'),jobs:p.jobs.map(job=>job.status==='running'?{...job,status:'error',error:'导入副本中断的任务，可恢复指令'}:job)};
    const recovery=exceedsProjectLimits(copy)?'项目超出当前编辑上限，已打开只读副本。可导出原项目或拆分后继续。':null;
-   openProject(copy,{recovery,activate:true});
-   if(!recovery)queueDocument();
+   if(recovery){checkpointSession=null;openProject(copy,{recovery});}
+   else{
+    const saved=await saveProject(copy,{restoreAssets});
+    const entry=restoreAssets?await loadProjectEntry(saved.id,{strict:true}):{project:copy,revision:saved.revision};
+    if(!entry||entry.recovery)throw Error('未能重新读取备份，保留当前项目。');
+    await activateProject(saved.id);
+    checkpointSession=null;
+    openProject(entry.project,entry);
+   }
   }
   void resumePending();
  }catch(error){toast(error.message||'无法打开项目');}
  finally{switching=false;}
 }
-async function importImages(files,position){const state=documentState;const allowed=[...files].filter(f=>['image/png','image/jpeg','image/webp','image/gif'].includes(f.type));if(!allowed.length){toast('请选择 PNG、JPEG、WebP 或 GIF 图片');return;}if(state.recovery||allowed.length+project.objects.length>MAX_OBJECTS){toast('此项目只读或已达到对象上限');return;}let ids=[];const objects=[];let pos=position||[(-view.x+vp.clientWidth/2)/view.z-150,(-view.y+vp.clientHeight/2-100)/view.z-100];for(const [i,f] of allowed.entries()){try{if(f.size>16*1024*1024)throw Error('单张图片不能超过 16 MB');const {src}=await addAsset(f);const im=await loadImage(src);if(im.naturalWidth*im.naturalHeight>40e6)throw Error('图片像素过大');const w=Math.min(380,Math.max(100,im.naturalWidth));const o={id:uid('img'),kind:'image',title:f.name.replace(/\.[^.]+$/,''),src,pixelWidth:im.naturalWidth,pixelHeight:im.naturalHeight,x:pos[0]+i*32,y:pos[1]+i*32,w,h:Math.max(1,w*im.naturalHeight/im.naturalWidth),annotations:[]};if(documentState!==state)return;objects.push(o);ids.push(o.id);}catch(e){toast(e.message||'图片导入失败');}}
- project.objects.push(...objects);
- if(ids.length){selection=new Set(ids);if(!targetPinned)activeSource=ids.at(-1);setTool('select');commit();toast(`已导入 ${ids.length} 张图片`);}}
-function duplicateObjects(){const originals=getSelected();if(!originals.length)return;const ids=descendants(project.objects,originals.map(o=>o.id));if(project.objects.length+ids.length>MAX_OBJECTS){toast('复制后将超过 2,000 个对象，本次未复制。');return;}const map=new Map(ids.map(id=>[id,uid()]));const copies=project.objects.filter(o=>map.has(o.id)).map(o=>({...clone(o),id:map.get(o.id),x:o.x+24,y:o.y+24,title:(o.title||o.kind)+' 副本',...(map.has(o.parent)?{parent:map.get(o.parent)}:{parent:undefined})}));project.objects.push(...copies);selection=new Set(originals.map(o=>map.get(o.id)));commit();}
-function deleteSelected(){if(!selection.size)return;for(const image of getSelected())rememberVersion(project,image,{updateDraft:true});deleteObjects(project,[...selection]);selection.clear();if(!getObject(activeSource))setActiveSource(null);explicitRefs=new Set([...explicitRefs].filter(id=>getObject(id)));commit();}
-function arrangeObjects(ids){const objs=project.objects.filter(o=>ids.includes(o.id)&&o.kind!=='frame'&&!ids.includes(o.parent));if(objs.length<2)return;const b=bounds(objs);let x=b.x,y=b.y,rowH=0;const maxW=Math.max(500,b.w);for(const o of objs){if(x>b.x&&x+o.w>b.x+maxW){x=b.x;y+=rowH+42;rowH=0;}o.x=x;o.y=y;x+=o.w+24;rowH=Math.max(rowH,o.h);}for(const f of project.objects.filter(o=>o.kind==='frame')){const children=project.objects.filter(o=>o.parent===f.id);if(children.length){const cb=bounds(children);f.x=Math.min(f.x,cb.x-16);f.y=Math.min(f.y,cb.y-26);f.w=Math.max(f.w,cb.x+cb.w+16-f.x);f.h=Math.max(f.h,cb.y+cb.h+34-f.y);}}}
-function insertResult(result,req){
- const b=bounds(project.objects);
- const isMock=req.model==='mock';
- const pos={x:project.objects.length?b.x+b.w+65:70,y:project.objects.length?b.y+26:50};
- let obj;
- if(result.type==='image'){
-  const w=Math.min(432,Math.max(180,result.width));
-  const title=req.operation==='image.merge'?'合并版本':req.operation==='image.edit'?'编辑版本':'生成图像';
-  const inherits=req.operation==='image.edit'&&editableAreas(req.annotations||[]).length>0;
-  obj={id:uid('img'),kind:'image',title:(isMock?'Mock · ':'')+title,...pos,w,
-   h:Math.max(1,w*result.height/result.width),src:result.src,pixelWidth:result.width,pixelHeight:result.height,
-   annotations:inherits?clone(req.annotations):[],...(inherits&&{inheritedEdit:true}),
-   sourceId:result.sourceId,mock:isMock,requestId:req.id};
-  project.objects.push(obj);rememberVersion(project,obj);
- }else if(result.type==='text'){
-  obj={id:uid('text'),kind:'text',title:result.title,text:result.text,...pos,w:355,h:225,mock:isMock,requestId:req.id};
-  project.objects.push(obj);
- }else if(result.type==='nodes'){
-  const columns=Math.min(3,result.nodes.length);
-  obj={id:uid('frame'),kind:'frame',title:result.title||'画布对象',...pos,w:columns*208+24,h:Math.ceil(result.nodes.length/columns)*112+40,requestId:req.id};
-  const nodes=result.nodes.map(({kind,text},i)=>({id:uid(),kind,x:pos.x+20+(i%columns)*208,
-   y:pos.y+28+Math.floor(i/columns)*112,w:184,h:92,title:kind==='text'?'文本':'图形',text,parent:obj.id,requestId:req.id}));
-  project.objects.push(obj,...nodes);
- }else if(result.type==='diagram'){
-  const fr={id:uid('frame'),kind:'frame',title:'Mock · 可编辑流程图',x:pos.x,y:pos.y,w:590,h:175};
-  project.objects.push(fr);
-  const ns=result.labels.map((label,i)=>({id:uid(),kind:'rect',x:pos.x+20+i*195,y:pos.y+50,w:160,h:70,title:label,text:label,parent:fr.id,mock:true}));
-  project.objects.push(...ns);
-  for(let i=0;i<ns.length-1;i++)project.objects.push({id:uid(),kind:'arrow',x:ns[i].x+ns[i].w,y:ns[i].y+35,w:35,h:1,points:[[0,.5],[1,.5]],title:'连接',parent:fr.id});
-  obj=fr;
- }else if(result.type==='layout'){arrangeObjects(result.ids);obj=getSelected()[0];}
- if(obj){selection=new Set([obj.id]);if(obj.kind==='image')setActiveSource(obj.id);}
- return obj;
+async function importImages(files,position){const state=documentState;const allowed=[...files].filter(f=>['image/png','image/jpeg','image/webp','image/gif'].includes(f.type));if(!allowed.length){toast('请选择 PNG、JPEG、WebP 或 GIF 图片');return;}if(state.recovery||revisionDraft||allowed.length+project.objects.length>MAX_OBJECTS){toast('此项目只读或已达到对象上限');return;}let ids=[];const objects=[];let pos=position||[(-view.x+vp.clientWidth/2)/view.z-150,(-view.y+vp.clientHeight/2-100)/view.z-100];for(const [i,f] of allowed.entries()){try{if(f.size>16*1024*1024)throw Error('单张图片不能超过 16 MB');const {src}=await addAsset(f);const im=await loadImage(src);if(im.naturalWidth*im.naturalHeight>40e6)throw Error('图片像素过大');const w=Math.min(380,Math.max(100,im.naturalWidth));const o={id:uid('img'),kind:'image',title:f.name.replace(/\.[^.]+$/,''),src,pixelWidth:im.naturalWidth,pixelHeight:im.naturalHeight,x:pos[0]+i*32,y:pos[1]+i*32,w,h:Math.max(1,w*im.naturalHeight/im.naturalWidth),annotations:[]};if(documentState!==state)return;knownCanvasImage(o);objects.push(o);ids.push(o.id);}catch(e){toast(e.message||'图片导入失败');}}
+ if(documentState!==state||switching)return;
+ if(ids.length&&commit(candidate=>{candidate.objects.push(...objects);},{after:()=>{
+  selection=new Set(ids);if(!targetPinned)activeSource=ids.at(-1);setTool('select');
+ }}))toast(`已导入 ${ids.length} 张图片`);
+}
+function duplicateObjects(){
+ const originals=getSelected();
+ if(!originals.length)return;
+ const ids=descendants(project.objects,originals.map(o=>o.id));
+ if(project.objects.length+ids.length>MAX_OBJECTS){toast('复制后将超过 2,000 个对象，本次未复制。');return;}
+ const map=new Map(ids.map(id=>[id,uid()]));
+ const copies=project.objects.filter(o=>map.has(o.id)).map(o=>({...clone(o),id:map.get(o.id),x:o.x+24,y:o.y+24,
+  title:(o.title||o.kind)+' 副本',parent:map.get(o.parent)}));
+ commit(candidate=>{candidate.objects.push(...copies);},{after:()=>{selection=new Set(originals.map(o=>map.get(o.id)));}});
+}
+function deleteSelected(){
+ if(!selection.size)return;
+ const ids=[...selection];
+ commit(candidate=>{
+  for(const image of candidate.objects.filter(object=>selection.has(object.id)))rememberVersion(candidate,image,{updateDraft:true});
+  deleteObjects(candidate,ids);
+ },{after:()=>{
+  selection.clear();
+  explicitRefs=new Set([...explicitRefs].filter(id=>getObject(id)||canvasVersion(project,id)));
+ }});
 }
 function taskAssets(request) {
  const ids=new Set([request.sourceId,...(request.referenceIds||[])]);
@@ -538,6 +743,7 @@ async function run(){
  if(busy){busy.controller.abort();return;}
  if(switching)return;
  if(documentState.recovery){toast('请先另存可编辑副本');return;}
+ if(revisionDraft){toast('请先应用或取消修订草稿');return;}
  if(!prompt.trim()){showComposer();toast('请输入任务指令');return;}
  const plan=planNow();
  const req=plan.request;
@@ -546,9 +752,9 @@ async function run(){
  if(plan.error){toast(plan.error);return;}
  if(project.objects.length>=MAX_OBJECTS&&req.operation!=='layout'){toast('项目已达到对象上限，请先移除对象');return;}
  if(req.model!=='mock'){
-  const unfinished=project.jobs.some(job=>job.status==='unknown'&&job.request.model===req.model&&
+  const unfinished=project.jobs.some(job=>['unknown','ready','awaiting-result'].includes(job.status)&&job.request.model===req.model&&
    job.request.sourceId===req.sourceId&&job.request.operation===req.operation&&job.request.prompt===req.prompt);
-  if(unfinished){panel='open';tab='jobs';renderInspector();toast('相同指令已有状态未知的任务，请先查询原任务。');return;}
+  if(unfinished){panel='open';tab='jobs';renderInspector();toast('相同指令已有待处理的任务，请先查询或放置原任务结果。');return;}
   if(selected.remaining<=0){toast('网关授权调用次数已用完');return;}
   if(req.operation==='image.edit'){
    const target=getObject(req.sourceId);
@@ -565,67 +771,123 @@ async function run(){
   if(!confirm(`${operationLabels[req.operation]}\n${scope}将向 ${selected.provider} 发送指令和 ${req.referenceIds.length+(req.sourceId?1:0)} 张图片。\n${billing}，实际费用以供应商账单为准。继续？`))return;
  }
  const snapshot=clone(taskAssets(req));
- for(const image of snapshot)rememberVersion(project,image);
  await performJob({id:uid('job'),createdAt:Date.now(),request:req,status:'running'},snapshot);
 }
-async function performJob(job,objects,recovering=false){
+function auditResult(record,output,assets,follow){
+ const saved={...record,status:'success',error:undefined,output:undefined};
+ delete saved.output;
+ return commit(candidate=>{
+  if(!availableResultSpace(candidate,output))return false;
+  for(const image of assets)rememberVersion(candidate,image);
+  const object=insertResult(candidate,materializeResult(output),record.request);
+  saved.resultId=object?.id||null;
+  upsertJob(candidate,saved);
+  return object||null;
+ },{background:true,after:object=>{
+  if(!object||!follow||revisionDraft||pointer||$('.modal'))return;
+  selectCreated(object,hasInheritedEdit(object));
+  if(object.kind==='image')mode=hasInheritedEdit(object)?'image.edit':'auto';
+  setTool('select');
+  // The committed document is now selected; render again after positioning.
+  focusObject(object);
+ }});
+}
+function acceptResult(record,result,assets,follow){
+ const output=pendingResult(result,record.request);
+ if(output.image)knownCanvasImage(output.image);
+ const audit={...record,status:'ready',resultId:null,
+  note:result.note,precision:result.precision,providerRequestId:result.providerRequestId,
+  billing:result.billing||record.billing,durationMs:Date.now()-record.createdAt};
+ if(auditResult(audit,output,assets,follow)){
+  toast(result.note||'已添加到画布');return;
+ }
+ const held={...audit,output,error:'结果已取回。请释放画布或版本空间，再放置结果。'};
+ const staged=commit(candidate=>{
+  for(const image of assets)rememberVersion(candidate,image);
+  upsertJob(candidate,held);
+ },{background:true,undoable:false});
+ if(!staged){
+  const fallback={...audit,status:'awaiting-result',error:'结果超出项目可保存容量。可查询原任务，释放空间后重新取回。'};
+  commit(candidate=>upsertJob(candidate,fallback),{background:true,undoable:false});
+  toast(fallback.error);
+ }else{
+  panel='open';tab='jobs';renderInspector();toast(held.error);
+ }
+}
+function placeReady(job){
+ if(busy||revisionDraft||!job?.output)return;
+ const assets=taskAssets(job.request);
+ if(!auditResult(job,job.output,assets,true)){
+  toast('项目空间不足，请释放空间或另存结果项目。');return;
+ }
+ toast('已放置原任务结果');
+}
+async function copyReady(job){
+ if(busy||revisionDraft||!job?.output)return;
+ const objects=taskAssets(job.request).map(object=>({...clone(object),parent:undefined}));
+ const snapshot={...emptyProject(),name:project.name+' · 任务结果',objects,jobs:[clone(job)],
+  settings:{...project.settings,workspace:{...workspace(),activeSource:job.request.sourceId}}};
+ const current=documentState;
+ await newProject(snapshot);
+ if(documentState!==current)placeReady(project.jobs.find(record=>record.id===job.id));
+}
+async function performJob(initial,objects,recovering=false){
+ const job=clone(initial);
  const controller=new AbortController();
  const req=job.request;
  const paid=req.model!=='mock';
+ const workspaceAtStart=JSON.stringify(workspace());
+ const selectionAtStart=[...selection].join(',');
  busy={controller,event:recovering?'恢复执行记录':'准备执行',id:job.id};
  renderComposer();
  const options={objects,signal:controller.signal,assetOutput:true,onEvent:event=>{
   if(busy?.id===job.id){busy.event=event;renderComposer();}
  },onSubmitted:async({fit})=>{
   job.fit=fit;
-  job.billing={estimated:MODELS.find(item=>item.id===req.model).reserve,actual:null,currency:MODELS.find(item=>item.id===req.model).currency};
-  if(!project.jobs.some(item=>item.id===job.id))project.jobs.push(job);
-  queueDocument();
+  const provider=MODELS.find(item=>item.id===req.model);
+  job.billing={estimated:provider.reserve,actual:null,currency:provider.currency};
+  if(!commit(candidate=>{
+   for(const image of objects)rememberVersion(candidate,image);
+   upsertJob(candidate,job);
+  },{background:true,undoable:false}))throw Error('无法保存任务记录，未提交请求');
   await persist();
  }};
  try{
   const result=recovering?await recoverRemote(req,{...options,fit:job.fit}):await executeRequest(req,options);
   controller.signal.throwIfAborted();
   if(result.type==='image'&&result.src.startsWith('data:'))result.src=(await readInlineAsset(result.src)).src;
-  const obj=insertResult(result,req);
-  Object.assign(job,{status:'success',error:undefined,resultId:obj?.id||null,note:result.note,precision:result.precision,
-    providerRequestId:result.providerRequestId,billing:result.billing||job.billing});
-  setTool('select');
-  if(obj){
-   focusObject(obj);
-   if(obj.kind==='image'){
-    mode=obj.inheritedEdit?'image.edit':'auto';
-    if(obj.inheritedEdit)setActiveSource(obj.id,true);
-   }
-  }
-  toast(result.note||'已添加到画布');
+  controller.signal.throwIfAborted();
+  const follow=workspaceAtStart===JSON.stringify(workspace())&&selectionAtStart===[...selection].join(',');
+  acceptResult(job,result,objects,follow);
  }catch(error){
   const cancelled=error.name==='AbortError';
-  Object.assign(job,{status:error.name==='AdmissionUnknown'?'unknown':cancelled?'cancelled':'error',error:cancelled?(paid?'本地已停止等待，远端执行与费用未知':'已停止'):(error.message||'执行失败'),
-    billing:error.billing||job.billing});
+  Object.assign(job,{status:error.name==='AdmissionUnknown'?'unknown':cancelled?'cancelled':'error',
+    error:cancelled?(paid?'本地已停止等待，远端执行与费用未知':'已停止'):(error.message||'执行失败'),
+    billing:error.billing||job.billing,durationMs:Date.now()-job.createdAt});
+  commit(candidate=>upsertJob(candidate,job),{background:true,undoable:false});
   toast(job.error);
  }finally{
-  job.durationMs=Date.now()-job.createdAt;
-  if(!project.jobs.some(item=>item.id===job.id))project.jobs.push(job);
-  busy=null;commit();
+  busy=null;renderComposer();renderInspector();
   if(paid)void refreshModels(MODELS).then(renderComposer).catch(()=>{});
  }
 }
 function redrawRegion(){
  const form=$('#region-form');
- const object=form&&getObject(form.dataset.id);
- const annotation=object?.annotations?.[Number(form.dataset.index)];
+ const object=form&&getDisplayObject(form.dataset.id);
+ const annotation=form&&readRegionDraft(form,object);
  if(!annotation)return;
  closeModal();selection=new Set([object.id]);
  beginAnnotation(annotation.role||'edit');
- replacingRegion={id:annotation.id};
+ replacingRegion={area:annotation};
  annoTool=annotation.type;
  showAnnotMenu=false;render();
 }
-function beginAnnotation(role){
+function beginAnnotation(role,operation='append'){
  replacingRegion=null;
- const image=getSelected().find(o=>o.kind==='image')||getObject(activeSource);
+ const image=getSelected().find(o=>o.kind==='image')||getDisplayObject(activeSource);
  if(!image){toast('请先选中一张图片');return;}
+ if(documentState.recovery){toast('请先另存可编辑副本');return;}
+ annotationOperation=operation;
  setActiveSource(image.id,true);
  if(role==='protect'&&['point','arrow'].includes(annoTool))annoTool='rect';
  annoRole=role;mode='image.edit';expanded=true;
@@ -633,10 +895,10 @@ function beginAnnotation(role){
  setTool('annotate');renderComposer();save();
 }
 function editRegion(object,index){
- const area=object?.annotations?.[index];
+ const area=currentAreas(object)[index];
  if(!area)return;
  const referenceOptions=availableVersions(project).filter(o=>o.id!==object.id);
- openModal('编辑选区',`<form id="region-form" data-id="${attr(object.id)}" data-index="${index}">
+ openModal('编辑选区',`<form id="region-form" data-id="${attr(object.id)}" data-region-id="${attr(area.id)}">
  <label for="region-intent">区域指令</label><input id="region-intent" maxlength="160" value="${attr(area.intent||'')}"/>
  ${['point','arrow'].includes(area.type)?'':`<label for="region-role">用途</label><select id="region-role">
  <option value="edit" ${area.role!=='protect'?'selected':''}>编辑区</option><option value="protect" ${area.role==='protect'?'selected':''}>保护区</option></select>`}
@@ -646,13 +908,28 @@ function editRegion(object,index){
  <div class="modal-actions"><button type="button" class="secondary-btn" data-act="redraw-region">重画形状</button><button class="primary-btn" type="submit">保存选区</button></div></form>`);
 }
 function pickVersion(id){
+ if(revisionDraft)cancelRevision();
  const visible=getObject(id);
  if(visible){setActiveSource(id,true);selectObject(id);focusObject(visible);save();return;}
  const original=canvasVersion(project,id);
  if(!original)return;
- const obj={...clone(original),id:uid('img'),parent:undefined,restoredFrom:id,title:original.title+' · 分支'};
- obj.x=bounds(project.objects).x+bounds(project.objects).w+65;
- project.objects.push(obj);selection=new Set([obj.id]);setActiveSource(obj.id,true);if(commit()){focusObject(obj);save();}
+ openModal('归档版本',`<figure class="archived-version"><img src="${attr(original.src)}" alt="${attr(original.title)}"/>
+ <figcaption>${esc(original.title)} · 只读</figcaption></figure>
+ <div class="modal-actions"><button class="secondary-btn" data-act="close-modal">关闭</button>
+ <button class="primary-btn" data-restore-version="${attr(id)}">恢复为分支</button></div>`);
+}
+function adjacentPosition(){
+ const edge=bounds(project.objects);
+ return {x:project.objects.length?edge.x+edge.w+65:70,y:project.objects.length?edge.y+26:50};
+}
+function restoreVersion(id){
+ const original=canvasVersion(project,id);
+ if(!original)return;
+ const branch={...clone(original),...adjacentPosition(),id:uid('img'),parent:undefined,
+  restoredFrom:id,title:(original.title||'图像')+' · 分支'};
+ if(commit(candidate=>{candidate.objects.push(branch);},{after:()=>selectCreated(branch,true)})){
+  closeModal();focusObject(branch);save();
+ }
 }
 async function compareVersion(id){
  const result=canvasVersion(project,id);
@@ -677,7 +954,6 @@ async function compareVersion(id){
  wireCompareView($('#compare-view'),{width:result.pixelWidth,height:result.pixelHeight,annotations,onRevise:()=>{
   closeModal();
   restoreIntent(record);
-  beginAnnotation('edit');
  }});
  try{
   const metrics=await inspectImages(source,result.src,annotations);
@@ -690,35 +966,36 @@ function mergeDialog(){
  const base=getSelected().find(o=>o.kind==='image');
  if(!base||!editableAreas(base.annotations||[]).length)return;
  const donors=mergeOptions(project,base);
+ const labels=new Map(orderedVersions(project).map(({object,number})=>[object.id,number?`V${number} · ${object.title}`:object.title]));
  if(!donors.length){toast('当前选区没有同尺寸的关联版本可合并');return;}
  openModal('合并版本选区',`<form id="merge-form" data-id="${attr(base.id)}"><label for="merge-donor">选区内采用的版本</label>
- <select id="merge-donor">${donors.map(donor=>`<option value="${attr(donor.id)}">${esc(donor.title)}</option>`).join('')}</select>
+ <select id="merge-donor">${donors.map(donor=>`<option value="${attr(donor.id)}">${esc(labels.get(donor.id))}</option>`).join('')}</select>
  <p class="muted">选区内覆盖为所选版本的像素，选区之外及保护区保留当前版本。</p>
  <div class="modal-actions"><button type="submit" class="primary-btn">创建合并版本</button></div></form>`);
 }
 async function mergeVersion(baseId,donorId){
- if(documentState.recovery){toast('请先另存可编辑副本');return;}
+ if(documentState.recovery||revisionDraft){toast('请先应用草稿或另存可编辑副本');return;}
  if(busy){toast('请等待当前任务结束');return;}
  const base=getObject(baseId);
- const donor=base&&mergeOptions(project,base).find(o=>o.id===donorId);
+ const donor=base&&mergeOptions(project,base).find(object=>object.id===donorId);
  if(!donor){toast('源版本已不可用');return;}
- const started=Date.now();
  const controller=new AbortController();
- busy={controller,id:uid('job'),event:'正在合并选区'};
- const taskId=busy.id;
- const req={version:1,id:uid('req'),operation:'image.merge',model:'local-merge',sourceId:base.id,
-  referenceIds:[donor.id],annotations:clone(base.annotations),prompt:'从 '+donor.title+' 合并所选区域'};
+ const record={id:uid('job'),createdAt:Date.now(),request:{
+  version:1,id:uid('req'),operation:'image.merge',model:'local-merge',sourceId:base.id,
+  referenceIds:[donor.id],annotations:clone(base.annotations),prompt:'从 '+donor.title+' 合并所选区域'
+ }};
+ const startSelection=[...selection].join(',');
+ busy={controller,id:record.id,event:'正在合并选区'};
  closeModal();renderComposer();
  try{
-  const output=await composeSelection(base,donor.src,req.annotations,undefined,{assetOutput:true});
+  const output=await composeSelection(base,donor.src,record.request.annotations,undefined,{assetOutput:true});
   controller.signal.throwIfAborted();
-  rememberVersion(project,base);rememberVersion(project,donor);
-  const obj=insertResult({type:'image',...output,sourceId:base.id},req);
-  project.jobs.push({id:taskId,createdAt:started,durationMs:Date.now()-started,status:'success',request:req,resultId:obj.id,precision:output.precision});
-  focusObject(obj);toast('已创建合并版本');
+  acceptResult(record,{type:'image',...output,sourceId:base.id,note:'已创建合并版本'},
+   [base,donor],startSelection===[...selection].join(','));
  }catch(error){toast(error.name==='AbortError'?'已停止合并':error.message);}
- finally{busy=null;setTool('select');commit();}
+ finally{busy=null;renderComposer();renderInspector();}
 }
+
 function centerZoom(f){zoomAt(f,vp.clientWidth/2,vp.clientHeight/2);save();}
 app.addEventListener('click',e=>{
  const t=e.target.closest('button[data-tool]');if(t){if(t.dataset.tool==='image')$('#image-input').click();else if(t.dataset.tool==='annotate'&&tool==='annotate'){showAnnotMenu=!showAnnotMenu;renderTools();}else if(t.dataset.tool==='annotate')beginAnnotation('edit');else setTool(t.dataset.tool);return;}
@@ -732,9 +1009,16 @@ app.addEventListener('click',e=>{
  const region=e.target.closest('[data-region]');if(region){editRegion(getSelected().find(o=>o.kind==='image'),Number(region.dataset.region));return;}
  const removed=e.target.closest('[data-remove-region]');if(removed){
   const image=getSelected().find(o=>o.kind==='image');
-  if(image?.annotations){image.annotations.splice(Number(removed.dataset.removeRegion),1);commit();}
+  const area=currentAreas(image)[Number(removed.dataset.removeRegion)];
+  if(area)changeAreas(image.id,{operation:'remove',id:area.id});
   return;
  }
+ const restore=e.target.closest('[data-restore-version]');
+ if(restore){restoreVersion(restore.dataset.restoreVersion);return;}
+ const place=e.target.closest('[data-place]');
+ if(place){placeReady(project.jobs.find(job=>job.id===place.dataset.place));return;}
+ const copy=e.target.closest('[data-copy-output]');
+ if(copy){void copyReady(project.jobs.find(job=>job.id===copy.dataset.copyOutput));return;}
  const version=e.target.closest('[data-version]');if(version){pickVersion(version.dataset.version);return;}
  const compare=e.target.closest('[data-compare]');if(compare){void compareVersion(compare.dataset.compare);return;}
  const recover=e.target.closest('[data-recover]');
@@ -762,9 +1046,29 @@ app.addEventListener('click',e=>{
   case 'selection-coverage':void toggleCoverage();break;
   case 'redraw-region':redrawRegion();break;
   case 'merge':mergeDialog();break;
-  case 'undo':if(busy){toast('请先停止任务再撤销');break;}restore(history.undo());break;case 'redo':if(busy){toast('请先停止任务再重做');break;}restore(history.redo());break;case 'zoom-in':centerZoom(1.2);break;case 'zoom-out':centerZoom(1/1.2);break;case 'fit':fitAll();save();break;
-  case 'reference-menu':referenceMenu();break;case 'add-reference':for(const id of selection)explicitRefs.add(id);renderChips();save();toast('已固定引用');break;case 'edit-image':beginAnnotation('edit');break;case 'exit-annot':setTool('select');break;case 'clear-annotations':{let changed=false;for(const o of getSelected())if(o.kind==='image'&&o.annotations?.length){o.annotations=[];changed=true;}showAnnotMenu=false;setTool('select');if(changed)commit();else toast('当前图片没有标注');break;}
-  case 'go-source':{const id=getSelected()[0]?.sourceId;if(id){setActiveSource(null);pickVersion(id);}break;}case 'edit-object':if(getSelected()[0])editObject(getSelected()[0]);break;case 'download-image':{const o=getSelected()[0];if(o?.kind==='image'){const ext=o.src.endsWith('.svg')?'svg':assetForURL(o.src)?.blob.type.split('/')[1]||o.src.match(/^data:image\/([a-z]+);/)?.[1]||'png';downloadSrc(o.src,(o.title||'image')+'.'+ext);}break;}case 'duplicate':duplicateObjects();break;case 'delete':deleteSelected();break;case 'group':{const id=groupObjects(project,[...selection]);if(id){selection=new Set([id]);commit();}break;}case 'ungroup':{const id=[...selection][0];deleteObjects(project,[id]);selection.clear();commit();break;}case 'layout':arrangeObjects([...selection]);commit();break;
+  case 'undo':undoRedo('undo');break;case 'redo':undoRedo('redo');break;case 'zoom-in':centerZoom(1.2);break;case 'zoom-out':centerZoom(1/1.2);break;case 'fit':fitAll();save();break;
+  case 'reference-menu':referenceMenu();break;case 'add-reference':for(const id of selection)explicitRefs.add(id);renderChips();save();toast('已固定引用');break;case 'edit-image':beginAnnotation('edit',a.dataset.regionAction);break;
+  case 'replace-inherited':beginAnnotation('edit','replace-inherited');break;
+  case 'exit-annot':if(revisionDraft)cancelRevision();else{cancelPointer();setTool('select');}break;
+  case 'cancel-revision':cancelRevision();break;
+  case 'apply-revision':applyRevision();break;
+  case 'checkpoint':void newProject(project.id,true,{previous:true});break;
+  case 'current-project':void newProject(documentState.failedId||project.id,true);break;
+  case 'import-readable':{
+   const copy=importRescue;closeModal();
+   if(copy)void newProject(copy,false,{restoreAssets:true});
+   break;
+  }
+  case 'clear-annotations':{
+   const ids=getSelected().filter(o=>o.kind==='image'&&o.annotations?.length).map(o=>o.id);
+   if(!ids.length){toast('当前图片没有标注');break;}
+   if(revisionDraft)changeAreas(ids[0],{operation:'clear'});
+   else commit(candidate=>{for(const image of candidate.objects.filter(o=>ids.includes(o.id)))applyAreas(image,{operation:'clear'});});
+   setTool('select');break;
+  }
+  case 'go-source':{const id=getSelected()[0]?.sourceId;if(id){setActiveSource(null);pickVersion(id);}break;}case 'edit-object':if(getSelected()[0])editObject(getSelected()[0]);break;case 'download-image':{const o=getSelected()[0];if(o?.kind==='image'){const ext=o.src.endsWith('.svg')?'svg':assetForURL(o.src)?.blob.type.split('/')[1]||o.src.match(/^data:image\/([a-z]+);/)?.[1]||'png';downloadSrc(o.src,(o.title||'image')+'.'+ext);}break;}case 'duplicate':duplicateObjects();break;case 'delete':deleteSelected();break;case 'group':commit(candidate=>groupObjects(candidate,[...selection])||false,{after:id=>{selection=new Set([id]);}});break;
+  case 'ungroup':commit(candidate=>deleteObjects(candidate,[[...selection][0]]),{after:()=>selection.clear()});break;
+  case 'layout':commit(candidate=>arrangeObjects(candidate,[...selection]));break;
   case 'request-preview':requestPreview();break;case 'copy-request':navigator.clipboard?.writeText(JSON.stringify(previewReq,null,2)).then(()=>toast('已复制请求')).catch(()=>toast('无法复制，请下载 JSON'));break;case 'download-request':download(JSON.stringify(previewReq,null,2),'canvas-request.json','application/json');break;case 'download-mask':exportAnnotation('mask');break;case 'download-markup':exportAnnotation('markup');break;case 'run':run();break;
  }
 });
@@ -780,42 +1084,141 @@ function setModel(id){
  if(mode!=='auto'&&!selected.operations.includes(mode))mode='auto';
  renderComposer();save();
 }
-function restoreIntent(job){
- if(!job||busy)return;
- const request=job.request;
- if(request.sourceId){
-  if(!getObject(request.sourceId)){toast('已将历史源图恢复为分支');pickVersion(request.sourceId);}
-  const source=getObject(request.sourceId)||getSelected().find(o=>o.kind==='image');
-  if(source){
-   source.annotations=clone(request.annotations||[]);
-   selection=new Set([source.id]);setActiveSource(source.id,true);
-  }
- }else{setActiveSource(null);selection.clear();}
- explicitRefs=new Set((request.context||[]).map(o=>o.id).filter(id=>id!==request.sourceId));
- prompt=request.prompt;mode=request.operation;ratio=request.output?.ratio||'auto';
- model=MODELS.some(item=>item.id===request.model)?request.model:'mock';
- if(typeof request.creativeContext==='string')project.settings.creativeContext=request.creativeContext;
+function activateWorkspace(settings){
+ ({prompt,mode,model,ratio,activeSource,targetPinned,expanded}=settings);
+ explicitRefs=new Set(settings.explicitRefs);
  $('#prompt').value=prompt;
- showComposer();commit();
 }
-app.addEventListener('submit',e=>{e.preventDefault();
- if(e.target.id==='merge-form'){void mergeVersion(e.target.dataset.id,$('#merge-donor').value);return;}
- if(e.target.id==='context-form'){project.settings.creativeContext=$('#creative-context').value.trim();closeModal();commit();return;}
- if(e.target.id==='region-form'){
-  const object=getObject(e.target.dataset.id);
-  const a=object?.annotations?.[Number(e.target.dataset.index)];
-  if(a){
-   const references=[...e.target.querySelectorAll('input[name=region-ref]:checked')].map(input=>input.value);
-   if(references.length>20){toast('每个区域最多关联 20 张参考图');return;}
-   a.referenceIds=references;
-   a.role=$('#region-role')?.value||'edit';
-   a.intent=$('#region-intent').value.trim();
-   commit();
-  }
-  closeModal();return;
+function restoreIntent(job){
+ if(!job)return;
+ if(documentState.recovery){toast('请先另存可编辑副本');return;}
+ if(revisionDraft)cancelRevision();
+ try{
+  revisionDraft=beginRevision(project,job.request,{
+   workspace:{...workspace(),view:{...view}},selection:[...selection],panel,tab
+  });
+ }catch(error){toast(error.message);return;}
+ const request=revisionDraft.request,source=revisionDraft.source;
+ revisionDraft.history=makeHistory(source?.annotations||[],30);
+ activateWorkspace({prompt:request.prompt,mode:modes.some(([item])=>item===request.operation)
+  ?request.operation:source?'image.edit':'auto',
+  model:MODELS.some(item=>item.id===request.model)?request.model:'mock',ratio:request.output?.ratio||'auto',
+  activeSource:source?.id||null,targetPinned:!!source,expanded:true,
+  explicitRefs:(request.context||[]).map(object=>object.id).filter(id=>id!==request.sourceId)});
+ selection=new Set(source?[source.id]:[]);
+ if(source){
+  panel='open';tab='image';
+  beginAnnotation('edit');
+  focusObject(source);
+ }else setTool('select');
+ render();
+}
+function cancelRevision(){
+ if(!revisionDraft)return;
+ cancelPointer(false);
+ const {session}=revisionDraft;
+ revisionDraft=null;
+ activateWorkspace(session.workspace);
+ selection=new Set(session.selection.filter(id=>getObject(id)));
+ if(activeSource&&!getObject(activeSource))setActiveSource(null);
+ view={...session.workspace.view};panel=session.panel;tab=session.tab;
+ setTool('select');
+ render();save();
+}
+function applyRevision(){
+ const staged=revisionDraft;
+ if(!staged)return;
+ if(staged.projectId!==project.id){toast('项目已切换，请重新打开修订草稿');return;}
+ cancelPointer(false);
+ const branch=branchFromRevision(staged,adjacentPosition());
+ if(!branch){
+  revisionDraft=null;setTool('select');render();save();return;
  }
- if(e.target.id==='edit-form'){const o=getObject(e.target.dataset.id);if(o){o.title=$('#edit-title').value.trim()||o.title;if($('#edit-text'))o.text=$('#edit-text').value;commit();}closeModal();}else if(e.target.id==='rename-form'){project.name=$('#rename').value.trim()||project.name;commit();closeModal();}});
-app.addEventListener('change',e=>{const el=e.target;if(el.dataset.refCheck){if(el.checked)explicitRefs.add(el.dataset.refCheck);else{explicitRefs.delete(el.dataset.refCheck);selection.delete(el.dataset.refCheck);}renderWorld();renderChips();renderFloating();save();return;}if(el.id==='mode'){mode=el.value;renderComposer();save();}if(el.id==='model')setModel(el.value);if(el.id==='ratio'){ratio=el.value;save();}if(el.id==='image-input'){importImages(el.files);el.value='';}if(el.id==='project-input'){const f=el.files[0];if(f)void importProjectFile(f).then(newProject).catch(e=>toast(e.message||'导入失败'));el.value='';}});
+ if(commit(candidate=>{candidate.objects.push(branch);},{background:true,after:()=>{
+  revisionDraft=null;
+  selectCreated(branch,true);
+  setTool('select');
+ }})){
+  focusObject(branch);save();
+  toast('已创建修订分支');
+ }
+}
+function readRegionDraft(form,image){
+ const area=currentAreas(image).find(region=>region.id===form.dataset.regionId);
+ if(!area)return null;
+ const referenceIds=[...form.querySelectorAll('input[name=region-ref]:checked')].map(input=>input.value);
+ if(referenceIds.length>20){toast('每个区域最多关联 20 张参考图');return null;}
+ return {...area,referenceIds,role:$('#region-role')?.value||'edit',intent:$('#region-intent').value.trim()};
+}
+app.addEventListener('submit',e=>{
+ e.preventDefault();
+ const form=e.target;
+ if(form.id==='merge-form'){void mergeVersion(form.dataset.id,$('#merge-donor').value);return;}
+ if(form.id==='context-form'){
+  const context=$('#creative-context').value.trim();
+  if(commit(candidate=>{
+   if((candidate.settings.creativeContext||'')===context)return false;
+   candidate.settings.creativeContext=context;
+  })||!revisionDraft)closeModal();
+  return;
+ }
+ if(form.id==='region-form'){
+  const image=getDisplayObject(form.dataset.id);
+  const area=readRegionDraft(form,image);
+  if(area&&changeAreas(image.id,{operation:'update',id:area.id,area}))closeModal();
+  return;
+ }
+ if(form.id==='edit-form'){
+  const original=pendingText;
+  const title=$('#edit-title').value.trim();
+  const text=$('#edit-text')?.value;
+  if(commit(candidate=>{
+   const object=original?{...original}:candidate.objects.find(item=>item.id===form.dataset.id);
+   if(!object)return false;
+   if(!original&&(!title||title===object.title)&&(text===undefined||text===object.text))return false;
+   object.title=title||object.title;
+   if(text!==undefined)object.text=text;
+   if(original)candidate.objects.push(object);
+   return object;
+  },{after:object=>{if(original){selectCreated(object);setTool('select');}}})||!original)closeModal();
+  return;
+ }
+ if(form.id==='rename-form'){
+  const name=$('#rename').value.trim();
+  commit(candidate=>{if(!name||name===candidate.name)return false;candidate.name=name;});
+  closeModal();
+ }
+});
+app.addEventListener('change',e=>{
+ const el=e.target;
+ if(el.id==='draft-context'&&revisionDraft){revisionDraft.useHistoricalContext=el.checked;return;}
+ if(el.dataset.refCheck){
+  if(el.checked)explicitRefs.add(el.dataset.refCheck);
+  else{explicitRefs.delete(el.dataset.refCheck);selection.delete(el.dataset.refCheck);}
+  renderWorld();renderChips();renderFloating();save();return;
+ }
+ if(el.id==='mode'){mode=el.value;renderComposer();save();}
+ if(el.id==='model')setModel(el.value);
+ if(el.id==='ratio'){ratio=el.value;save();}
+ if(el.id==='image-input'){void importImages(el.files);el.value='';}
+ if(el.id==='project-input'){
+  const file=el.files[0],state=documentState;
+  if(file)void importProjectFile(file).then(p=>{
+   if(documentState!==state){toast('当前项目已切换，请重新选择备份');return;}
+   return newProject(p,false,{restoreAssets:true});
+  }).catch(error=>{
+   toast(error.message||'导入失败');
+   if(documentState===state&&error.rescue){
+    importRescue=error.rescue;
+    openModal('备份包含损坏的素材',`<p>当前项目已保留。可将可读取的素材和记录另存为副本。</p>
+    <ul>${[...new Set(error.failures)].map(message=>`<li>${esc(message)}</li>`).join('')}</ul>
+    <div class="modal-actions"><button class="secondary-btn" data-act="close-modal">关闭</button>
+    <button class="primary-btn" data-act="import-readable">另存可读副本</button></div>`);
+   }
+  });
+  el.value='';
+ }
+});
 $('#prompt').addEventListener('input',e=>{prompt=e.target.value;save();});
 vp.addEventListener('dragover',e=>{e.preventDefault();vp.classList.add('drop-hover');});vp.addEventListener('dragleave',()=>vp.classList.remove('drop-hover'));vp.addEventListener('drop',e=>{e.preventDefault();vp.classList.remove('drop-hover');importImages(e.dataTransfer.files,worldPoint(e));});
 function isTyping(e){return ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)||e.target?.isContentEditable;}
@@ -826,31 +1229,38 @@ window.addEventListener('keydown',e=>{
   const edge=e.shiftKey?elements[0]:elements.at(-1);
   if(document.activeElement===edge){e.preventDefault();(e.shiftKey?elements.at(-1):elements[0])?.focus();}
  }
- if(e.key==='Escape'){if($('#modal-root').children.length)closeModal();else if(tool==='annotate')setTool('select');else{selection.clear();if(!targetPinned)setActiveSource(null);render();}return;}
+ if(e.key==='Escape'){
+  if($('#modal-root').children.length)closeModal();
+  else if(pointer)cancelPointer();
+  else if(revisionDraft)cancelRevision();
+  else if(tool==='annotate'){setTool('select');render();}
+  else{selection.clear();if(!targetPinned)setActiveSource(null);render();save();}
+  return;
+ }
  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!dialog){e.preventDefault();run();return;}
  if(isTyping(e)||$('#modal-root').children.length)return;
  if(e.code==='Space'){e.preventDefault();space=true;vp.classList.add('space');return;}
- if(e.ctrlKey||e.metaKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();if(!busy)restore(e.shiftKey?history.redo():history.undo());}else if(k==='y'){e.preventDefault();if(!busy)restore(history.redo());}else if(k==='a'){e.preventDefault();selection=new Set(project.objects.filter(o=>o.kind!=='frame').map(o=>o.id));render();}else if(k==='d'){e.preventDefault();duplicateObjects();}else if(k==='c'&&selection.size){copyBuffer=clone(getSelected());}return;}
+ if(e.ctrlKey||e.metaKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undoRedo(e.shiftKey?'redo':'undo');}else if(k==='y'){e.preventDefault();undoRedo('redo');}else if(k==='a'){e.preventDefault();selection=new Set(project.objects.filter(o=>o.kind!=='frame').map(o=>o.id));render();}else if(k==='d'){e.preventDefault();duplicateObjects();}else if(k==='c'&&selection.size){copyBuffer=clone(getSelected());}return;}
  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteSelected();return;}const found=toolbar.find(x=>x[3].toLowerCase()===e.key.toLowerCase());if(found){if(found[0]==='image')$('#image-input').click();else if(found[0]==='annotate')beginAnnotation('edit');else setTool(found[0]);}
-});window.addEventListener('keyup',e=>{if(e.code==='Space'){space=false;vp.classList.remove('space');}});window.addEventListener('blur',()=>{space=false;vp.classList.remove('space');});
-window.addEventListener('paste',e=>{if(isTyping(e))return;const files=[...e.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile());if(files.length){e.preventDefault();importImages(files);return;}if(copyBuffer.length){e.preventDefault();const copies=copyBuffer.map(o=>({...clone(o),id:uid(),parent:undefined,x:o.x+32,y:o.y+32,title:(o.title||o.kind)+' 副本'}));project.objects.push(...copies);selection=new Set(copies.map(o=>o.id));commit();}});
+});window.addEventListener('keyup',e=>{if(e.code==='Space'){space=false;vp.classList.remove('space');}});window.addEventListener('blur',()=>{space=false;vp.classList.remove('space');if(pointer)cancelPointer();});
+window.addEventListener('paste',e=>{if(isTyping(e))return;const files=[...e.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile());if(files.length){e.preventDefault();importImages(files);return;}if(copyBuffer.length){e.preventDefault();const copies=copyBuffer.map(o=>({...clone(o),id:uid(),parent:undefined,x:o.x+32,y:o.y+32,title:(o.title||o.kind)+' 副本'}));commit(candidate=>{candidate.objects.push(...copies);},{after:()=>{selection=new Set(copies.map(o=>o.id));}});}});
 window.addEventListener('resize',()=>{if(project)updateView();});
 async function resumePending(){
  if(documentState.recovery)return;
- const active=project;
- for(const job of active.jobs.filter(item=>item.status==='running')){
-  if(active!==project||busy)return;
+ const state=documentState;
+ for(const job of project.jobs.filter(item=>item.status==='running'&&item.request.model!=='mock')){
+  if(state!==documentState||busy)return;
   await performJob(job,clone(taskAssets(job.request)),true);
  }
 }
 (async()=>{
  let entry;
- try{entry=await loadProjectEntry();}catch{
-  entry={project:{...demoProject(),id:uid('project')},recovery:'原项目无法读取，已保留原记录。请从项目菜单打开其他项目或导入备份。'};
+ try{entry=await loadProjectEntry();}catch(error){
+  entry={project:{...emptyProject(),name:error.projectName||'项目恢复'},failedId:error.projectId,
+   recovery:'原项目无法读取，原记录仍可从项目管理中定位。请导入备份或打开其他项目。'};
  }
  const initial=!entry;
  if(initial)entry={project:demoProject(),activate:true};
- history=makeHistory(entry.project,30);
  openProject(entry.project,entry);
  if(initial||entry.legacy){documentState.activate=true;queueDocument();}
  void refreshModels(MODELS).then(renderComposer).catch(()=>{});

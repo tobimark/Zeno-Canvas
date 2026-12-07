@@ -1,0 +1,220 @@
+{
+  "parallel": {
+    "admissions": [
+      202,
+      202
+    ],
+    "intervalMs": 239,
+    "bothBeforeFirstResult": true,
+    "after": [
+      {
+        "id": "studio-demo",
+        "rev": 3,
+        "recovery": null,
+        "n": 10,
+        "versions": 2,
+        "jobs": [
+          {
+            "id": "req_5ba22cc3-e597-431a-b17e-60de9e880c97",
+            "status": "success",
+            "prompt": "甲-深陶土红",
+            "kind": "image.edit",
+            "result": true,
+            "lockedChanges": 0
+          }
+        ]
+      },
+      {
+        "id": "project_67288664-3d8d-4913-a18c-f17ebbed34b7",
+        "rev": 2,
+        "recovery": null,
+        "n": 10,
+        "versions": 2,
+        "jobs": [
+          {
+            "id": "req_259b7e83-2927-4734-b328-9d4f7d516931",
+            "status": "success",
+            "prompt": "乙-雾蓝",
+            "kind": "image.edit",
+            "result": true,
+            "lockedChanges": 0
+          }
+        ]
+      }
+    ],
+    "reloadedSame": true,
+    "afterUndo": [
+      {
+        "id": "studio-demo",
+        "rev": 3,
+        "recovery": null,
+        "n": 10,
+        "versions": 2,
+        "jobs": [
+          {
+            "id": "req_5ba22cc3-e597-431a-b17e-60de9e880c97",
+            "status": "success",
+            "prompt": "甲-深陶土红",
+            "kind": "image.edit",
+            "result": true,
+            "lockedChanges": 0
+          }
+        ]
+      },
+      {
+        "id": "project_67288664-3d8d-4913-a18c-f17ebbed34b7",
+        "rev": 6,
+        "recovery": null,
+        "n": 10,
+        "versions": 2,
+        "jobs": [
+          {
+            "id": "req_259b7e83-2927-4734-b328-9d4f7d516931",
+            "status": "success",
+            "prompt": "乙-雾蓝",
+            "kind": "image.edit",
+            "result": true,
+            "lockedChanges": 0
+          }
+        ]
+      }
+    ]
+  },
+  "unknown": {
+    "posts": 1,
+    "lost": {
+      "id": "studio-demo",
+      "rev": 3,
+      "recovery": null,
+      "n": 9,
+      "versions": 1,
+      "jobs": [
+        {
+          "id": "req_6bf6da16-325b-46f3-bd48-e6c8eed331c8",
+          "status": "unknown",
+          "prompt": "取回失败测试",
+          "kind": "image.edit",
+          "result": false,
+          "lockedChanges": null
+        }
+      ]
+    },
+    "final": {
+      "id": "studio-demo",
+      "rev": 4,
+      "recovery": null,
+      "n": 10,
+      "versions": 2,
+      "jobs": [
+        {
+          "id": "req_6bf6da16-325b-46f3-bd48-e6c8eed331c8",
+          "status": "success",
+          "prompt": "取回失败测试",
+          "kind": "image.edit",
+          "result": true,
+          "lockedChanges": 0
+        }
+      ]
+    }
+  },
+  "capacity": {
+    "admissions": [
+      202
+    ],
+    "received": [
+      200,
+      200
+    ],
+    "mid": {
+      "id": "project_93d9074f-982a-4cbf-97a2-c14dfd52f256",
+      "rev": 3,
+      "recovery": null,
+      "n": 2000,
+      "versions": 1,
+      "jobs": [
+        {
+          "id": "req_a203ee43-7791-411a-af14-8185a632ce22",
+          "status": "running",
+          "prompt": "任务中添加对象",
+          "kind": "image.edit",
+          "result": false,
+          "lockedChanges": null
+        }
+      ]
+    },
+    "final": {
+      "id": "project_93d9074f-982a-4cbf-97a2-c14dfd52f256",
+      "rev": 3,
+      "recovery": null,
+      "n": 2000,
+      "versions": 1,
+      "jobs": [
+        {
+          "id": "req_a203ee43-7791-411a-af14-8185a632ce22",
+          "status": "running",
+          "prompt": "任务中添加对象",
+          "kind": "image.edit",
+          "result": false,
+          "lockedChanges": null
+        }
+      ]
+    },
+    "reopen": {
+      "id": "project_93d9074f-982a-4cbf-97a2-c14dfd52f256",
+      "rev": 3,
+      "recovery": null,
+      "n": 2000,
+      "versions": 1,
+      "jobs": [
+        {
+          "id": "req_a203ee43-7791-411a-af14-8185a632ce22",
+          "status": "running",
+          "prompt": "任务中添加对象",
+          "kind": "image.edit",
+          "result": false,
+          "lockedChanges": null
+        }
+      ]
+    },
+    "ui": [
+      "进行中"
+    ]
+  },
+  "corruptExistingBlob": {
+    "sha": "image/png:bbe32dcd825f1508561c370cf0ef38804248f245241eda5cd592484ca548eb71",
+    "before": {
+      "title": "已校验的原备份",
+      "state": "本地保存",
+      "images": 4
+    },
+    "after": {
+      "title": "空间改造实验",
+      "state": "只读恢复",
+      "images": 3,
+      "message": "原项目无法读取，已保留原记录。请从项目菜单打开其他项目或导入备份。"
+    }
+  },
+  "brokenInline": {
+    "name": "损坏的旧备份",
+    "save": "本地保存",
+    "width": 0,
+    "toast": "无法读取图片",
+    "record": {
+      "id": "project_08dfa181-9854-4b5a-a9f4-834eba2a2732",
+      "rev": 2,
+      "recovery": null,
+      "n": 9,
+      "versions": 1,
+      "jobs": [
+        {
+          "id": "req_596f26f2-422c-4e7b-a8a8-6eab757dd3e1",
+          "status": "error",
+          "prompt": "将圈选的沙发改为浅米色布艺，其他保持不变。",
+          "kind": "image.edit",
+          "result": false,
+          "lockedChanges": null
+        }
+      ]
+    }
+  }
+}

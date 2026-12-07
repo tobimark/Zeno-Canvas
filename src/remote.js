@@ -31,7 +31,13 @@ const post = (path, data, signal) => api(path, {method:'POST',headers:{'content-
 
 export async function refreshModels(models) {
   const available = await (await api('models')).json();
-  for (const model of models) Object.assign(model, available.find(item => item.id === model.id));
+  const known=new Map(models.map(model=>[model.id,model]));
+  for(const descriptor of available){
+    if(known.has(descriptor.id))Object.assign(known.get(descriptor.id),descriptor);
+    else if(/^[a-z0-9][a-z0-9-]{0,62}$/.test(descriptor.id)&&Array.isArray(descriptor.operations)&&descriptor.ready){
+      models.push({...descriptor});
+    }
+  }
 }
 
 async function upload(canvas, signal) {

@@ -1,0 +1,336 @@
+{
+  "release": {
+    "person-flash": {
+      "changed": 30213,
+      "protectedPixels": 2328957,
+      "protectedChanges": 0,
+      "editablePixels": 30339,
+      "partial": 928,
+      "matches": true,
+      "trackedMatches": true,
+      "regeneratedMaskEqual": true,
+      "shoulder": {
+        "src": [
+          18.9,
+          30.0,
+          30.9
+        ],
+        "out": [
+          73.3,
+          46.8,
+          34.8
+        ],
+        "meanDistance": [
+          175.36,
+          138.15
+        ]
+      },
+      "forearm": {
+        "src": [
+          53.3,
+          51.4,
+          48.1
+        ],
+        "out": [
+          40.1,
+          64.7,
+          80.1
+        ],
+        "meanDistance": [
+          130.36,
+          119.23
+        ]
+      }
+    },
+    "person-seedream4": {
+      "changed": 30239,
+      "protectedPixels": 2328957,
+      "protectedChanges": 0,
+      "editablePixels": 30339,
+      "partial": 928,
+      "matches": true,
+      "trackedMatches": true,
+      "regeneratedMaskEqual": true,
+      "shoulder": {
+        "src": [
+          18.9,
+          30.0,
+          30.9
+        ],
+        "out": [
+          44.5,
+          42.8,
+          36.4
+        ],
+        "meanDistance": [
+          175.36,
+          152.15
+        ]
+      },
+      "forearm": {
+        "src": [
+          53.3,
+          51.4,
+          48.1
+        ],
+        "out": [
+          30.6,
+          57.4,
+          66.7
+        ],
+        "meanDistance": [
+          130.36,
+          103.61
+        ]
+      }
+    },
+    "product-seedream4": {
+      "changed": 54945,
+      "protectedPixels": 4139344,
+      "protectedChanges": 0,
+      "editablePixels": 54960,
+      "partial": 1131,
+      "matches": true,
+      "trackedMatches": true,
+      "regeneratedMaskEqual": true
+    },
+    "ui-seedream4": {
+      "changed": 16384,
+      "protectedPixels": 905216,
+      "protectedChanges": 0,
+      "editablePixels": 16384,
+      "partial": 0,
+      "matches": true,
+      "trackedMatches": true,
+      "regeneratedMaskEqual": true,
+      "edit": [
+        827,
+        493,
+        278,
+        68
+      ],
+      "editGreen": 1244,
+      "protect": [
+        921,
+        513,
+        90,
+        27
+      ],
+      "protectGreen": 1154
+    }
+  },
+  "video": {
+    "fps": 25.0,
+    "frames": 2016,
+    "seconds": 80.64,
+    "dimensions": [
+      1440,
+      900
+    ]
+  },
+  "gateway": {
+    "count": 11,
+    "models": {
+      "seedream-4": 10,
+      "seedream": 1
+    },
+    "unknown": 11,
+    "uniqueProviderIDs": 11,
+    "statuses": {
+      "success": 11
+    },
+    "rows": [
+      {
+        "case": "live-acceptance",
+        "op": "image.generate",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 0,
+        "references": 0,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "replayPNG": true
+      },
+      {
+        "case": "live-acceptance",
+        "op": "image.edit",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 2,
+        "references": 0,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "replayPNG": true,
+        "locked": 554349,
+        "violation": 0,
+        "changed": 79220,
+        "defaultVsReadback": 345798,
+        "maxChannelDelta": 114
+      },
+      {
+        "case": "live-evolution",
+        "op": "image.edit",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 1,
+        "references": 0,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "replayPNG": true,
+        "locked": 627560,
+        "violation": 0,
+        "changed": 6040,
+        "defaultVsReadback": 368929,
+        "maxChannelDelta": 114
+      },
+      {
+        "case": "live-evolution",
+        "op": "image.edit",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 1,
+        "references": 0,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "replayPNG": true,
+        "locked": 627560,
+        "violation": 0,
+        "changed": 6040
+      },
+      {
+        "case": "live-evolution",
+        "op": "image.edit",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 1,
+        "references": 0,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "replayPNG": true,
+        "locked": 629570,
+        "violation": 0,
+        "changed": 4030,
+        "defaultVsReadback": 369199,
+        "maxChannelDelta": 114
+      },
+      {
+        "case": "live-evolution",
+        "op": "image.merge",
+        "model": "local-merge",
+        "context": false,
+        "regions": 1,
+        "references": 1,
+        "replayPNG": true,
+        "locked": 629570,
+        "violation": 0,
+        "changed": 4014,
+        "fullDonor": 3804,
+        "donorError": 0
+      },
+      {
+        "case": "live-game-prop",
+        "op": "image.generate",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 0,
+        "references": 0,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "replayPNG": true
+      },
+      {
+        "case": "live-game-prop",
+        "op": "image.edit",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 1,
+        "references": 0,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "replayPNG": true,
+        "locked": 1944985,
+        "violation": 0,
+        "changed": 413337
+      },
+      {
+        "case": "person-flash",
+        "op": "image.edit",
+        "model": "seedream",
+        "context": false,
+        "regions": 2,
+        "references": 2,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "bindingsEqual": true,
+        "pngEqual": true,
+        "sourceEqual": true,
+        "replayPNG": true,
+        "locked": 2328957,
+        "violation": 0,
+        "changed": 30213
+      },
+      {
+        "case": "person-seedream4",
+        "op": "image.edit",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 2,
+        "references": 2,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "bindingsEqual": true,
+        "pngEqual": true,
+        "sourceEqual": true,
+        "replayPNG": true,
+        "locked": 2328957,
+        "violation": 0,
+        "changed": 30239
+      },
+      {
+        "case": "product-seedream4",
+        "op": "image.edit",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 2,
+        "references": 0,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "bindingsEqual": true,
+        "pngEqual": true,
+        "sourceEqual": true,
+        "replayPNG": true,
+        "locked": 4139344,
+        "violation": 0,
+        "changed": 54945
+      },
+      {
+        "case": "ui-seedream4",
+        "op": "image.edit",
+        "model": "seedream-4",
+        "context": false,
+        "regions": 2,
+        "references": 0,
+        "links": true,
+        "signature": true,
+        "fit": true,
+        "bindingsEqual": true,
+        "pngEqual": true,
+        "sourceEqual": true,
+        "replayPNG": true,
+        "locked": 905216,
+        "violation": 0,
+        "changed": 16384
+      }
+    ]
+  }
+}

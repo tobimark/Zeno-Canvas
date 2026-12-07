@@ -12,7 +12,7 @@ from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[1]
 G1 = ROOT / "reviews" / "G1-alpha"
-LAB = ROOT / "test-results" / "g1-r1" / "candidate-lab"
+LAB = Path(os.environ.get("ZENO_G1_LAB", str(ROOT / "test-results" / "g1-r2" / "g1-lab"))).resolve()
 OBSERVERS = {"stress", "precision_chain", "restore", "archive", "verify"}
 BROWSER_TESTS = {"smoke", "alpha", "performance", "release", "gateway", "evolution", "archived"}
 MAGIC = b"ZENO-PROJECT/1\n"
@@ -92,9 +92,45 @@ def run_cases(names):
         elif name in OBSERVERS:
             if name in {"stress","restore"}:
                 with canonical_package_reader():
-                    runpy.run_path(str(review / "scripts" / (name+".py")),run_name="__main__")
+                    script=review / "scripts" / (name+".py")
+                    if name=="restore":
+                        # The archived version now opens read-only. Add the explicit publication action.
+                        text=script.read_text(encoding="utf-8")
+                        step='p.locator(f\'[data-version="{image}"]\').click();saved(p)'
+                        assert step in text
+                        enabled=step.replace(";saved(p)", """;assert not state()['branch'];p.locator(f'[data-restore-version="{image}"]').click();saved(p)""")
+                        patched=script.with_name("restore_explicit.py")
+                        patched.write_text(text.replace(step,enabled),encoding="utf-8")
+                        script=patched
+                    runpy.run_path(str(script),run_name="__main__")
+                if name=="restore":
+                    record=json.loads((review/"evidence"/"restore.json").read_bytes())
+                    assert record["restored"]["branch"] and record["restored"]["regions"]==record["before"]["regions"]
+                    assert record["restored"]["title"].startswith(record["before"]["title"])
+                    assert all(all(record[backup].values()) for backup in ("out2","final")),record
+                else:
+                    record=json.loads((review/"evidence"/"stress.json").read_bytes())
+                    assert len(record["edits"])==len(record["lock"])==10 and record["chain"],record
+                    assert all(edit["protectedChanges"]==0 for edit in record["lock"]),record
+                    assert all(record["roundtrip"].values()),record
             else:
                 runpy.run_path(str(review / "scripts" / (name+".py")),run_name="__main__")
+                if name=="precision_chain":
+                    record=json.loads((review/"evidence"/"precision.json").read_bytes())["history"]
+                    assert record["jobs"]==32 and record["versions"]==34 and record["chain"],record
+                    assert record["violations"]==0 and all(record["unchanged"].values()),record
+                if name=="archive":
+                    record=json.loads((review/"evidence"/"archive.json").read_bytes())
+                    assert all(case["matches"] and case["protectedChanges"]==0 for case in record["release"].values()),record
+                    assert record["gateway"]["count"]==11,record
+                    assert all(case["replayPNG"] and case.get("violation",0)==0 and case.get("donorError",0)==0
+                               for case in record["gateway"]["rows"]),record
+                if name=="verify":
+                    record=json.loads((review/"evidence"/"verification.json").read_bytes())
+                    assert record["archiveMismatches"]==record["secretPatternHits"]==0,record
+                    assert len(record["sequence"])==2 and all(
+                        operation["op"]=="image.edit" and operation["target"] and operation["refs"]==1
+                        for operation in record["sequence"]),record
         else:
             raise SystemExit("Unknown G1 observer: "+name)
         print(name+" finished",flush=True)

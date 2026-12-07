@@ -170,6 +170,9 @@ with sync_playwright() as p:
     page.keyboard.press("Delete")
     expect(page.locator(f'[data-obj="{image_id}"]')).to_have_count(0)
     page.locator(f'[data-version="{image_id}"]').click()
+    expect(page.get_by_role("dialog", name="归档版本")).to_be_visible()
+    expect(page.locator(f'[data-obj="{image_id}"]')).to_have_count(0)
+    page.locator(f'[data-restore-version="{image_id}"]').click()
     expect(page.locator(".object-label").get_by_text("Mock · 编辑版本 · 分支")).to_be_visible()
 
     # Real binary upload, IndexedDB project switching, JSON export/import, and persistence.

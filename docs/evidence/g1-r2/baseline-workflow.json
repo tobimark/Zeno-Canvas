@@ -1,0 +1,116 @@
+{
+  "http": {
+    ".env": 404,
+    "local-data/gateway/": 404,
+    "docs/REVIEW_HANDOFF.md": 404,
+    ".git/config": 404,
+    "src/app.js": 200,
+    "crossOrigin": 403
+  },
+  "afterReload": {
+    "operation": "image.edit",
+    "source": "img_2848e6d8-025b-482b-8712-eaa14dbf8b5b",
+    "refs": [
+      "ref1"
+    ],
+    "context": "保留空间关系",
+    "areas": [
+      {
+        "id": "anno_demo",
+        "role": "edit",
+        "intent": "浅色"
+      }
+    ]
+  },
+  "actual": [
+    {
+      "operation": "image.edit",
+      "areas": 1,
+      "refs": [
+        "ref1"
+      ],
+      "slots": [
+        2
+      ],
+      "intent": "浅色",
+      "context": "保留空间关系",
+      "source": "source"
+    },
+    {
+      "operation": "image.edit",
+      "areas": 1,
+      "refs": [
+        "ref1"
+      ],
+      "slots": [
+        2
+      ],
+      "intent": "浅色",
+      "context": "保留空间关系",
+      "source": "img_2848e6d8-025b-482b-8712-eaa14dbf8b5b"
+    }
+  ],
+  "confirmEdit": [
+    true,
+    true
+  ],
+  "beforeAdd": {
+    "operation": "image.edit",
+    "source": "img_0cd0cb24-7fe2-4537-bab9-53eca49726b6",
+    "refs": [
+      "ref1"
+    ],
+    "context": "最新决定 · 保留木纹",
+    "areas": [
+      {
+        "id": "anno_demo",
+        "role": "edit",
+        "intent": "已确认保留青色"
+      }
+    ]
+  },
+  "afterAdd": {
+    "operation": "image.edit",
+    "source": "img_0cd0cb24-7fe2-4537-bab9-53eca49726b6",
+    "refs": [],
+    "context": "最新决定 · 保留木纹",
+    "areas": [
+      {
+        "id": "anno_f6684e60-e140-4402-9bd6-b5073a40e7c8",
+        "role": "edit",
+        "intent": null
+      }
+    ]
+  },
+  "undoAdd": {
+    "operation": "image.edit",
+    "source": "img_0cd0cb24-7fe2-4537-bab9-53eca49726b6",
+    "refs": [
+      "ref1"
+    ],
+    "context": "最新决定 · 保留木纹",
+    "areas": [
+      {
+        "id": "anno_demo",
+        "role": "edit",
+        "intent": "已确认保留青色"
+      }
+    ]
+  },
+  "onRevise": {
+    "operation": "image.edit",
+    "source": "img_2848e6d8-025b-482b-8712-eaa14dbf8b5b",
+    "refs": [
+      "ref1"
+    ],
+    "context": "保留空间关系",
+    "areas": [
+      {
+        "id": "anno_demo",
+        "role": "edit",
+        "intent": "浅色"
+      }
+    ]
+  },
+  "contextAfterReload": "保留空间关系"
+}

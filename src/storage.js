@@ -1,4 +1,4 @@
-import {assetByKey, hashAsset, projectImages, registerAsset, localizeProject} from './assets.js';
+import {assetByKey, hashAsset, projectImages, registerAsset, localizeProject, validateProjectImages} from './assets.js';
 import {exceedsProjectLimits, uid, validateProject} from './model.js';
 import {prepareProject} from './project-file.js';
 
@@ -61,7 +61,7 @@ async function unpack(db,record) {
     for (const [key,blob] of blobs) {
       if (!blob) throw Error('项目图片素材缺失');
       const cached=assetByKey(key);
-      if (!cached && await hashAsset(blob)!==key) throw Error('本地素材校验失败');
+      if (await hashAsset(blob)!==key) throw Error('本地素材校验失败');
       urls.set(key,(cached || registerAsset(key,blob)).src);
     }
     for (const image of projectImages(project)) {
@@ -72,10 +72,10 @@ async function unpack(db,record) {
   }
   const normalized = validateProject(project,{runtime:true,recovery:true});
   await localizeProject(normalized);
-  return normalized;
+  return validateProjectImages(normalized);
 }
 
-export async function loadProjectEntry(id) {
+export async function loadProjectEntry(id,{previous=false,strict=false}={}) {
   const db = await openDB();
   try {
     const tx = db.transaction(['projects','meta'],'readonly');
@@ -85,6 +85,10 @@ export async function loadProjectEntry(id) {
       valueOf(records.get(active ? projectKey(active) : 'current')),
       active ? valueOf(records.get(checkpointKey(active))) : Promise.resolve(null)
     ]);
+    if (previous) return checkpoint?{
+      project:await unpack(db,checkpoint),revision:checkpoint.revision??0,
+      recovery:'正在浏览上一次保存的检查点。另存副本可以继续编辑。'
+    }:null;
     if (!head && !checkpoint) return null;
     const revision = head?.revision ?? 0;
     try {
@@ -93,7 +97,11 @@ export async function loadProjectEntry(id) {
       return {project,revision,legacy:!active&&!head.project,
         recovery:exceedsProjectLimits(project)?'该旧项目超出当前编辑上限，已打开只读副本。可导出原项目或拆分后继续。':null};
     } catch (error) {
-      if (!checkpoint) throw error;
+      if (!checkpoint||strict) {
+        error.projectName=head?.project?.name||head?.name;
+        error.projectId=active;
+        throw error;
+      }
       const project = await unpack(db,checkpoint);
       return {project,revision,recovery:'最新记录无法读取，已打开上一份有效检查点。另存副本后可以继续编辑。'};
     }
@@ -124,7 +132,8 @@ export async function listProjects() {
   } finally {db.close();}
 }
 
-export async function saveProject(snapshot,{expectedRevision=0, legacy=false, activate=false}={}) {
+export async function saveProject(snapshot,{expectedRevision=0, legacy=false, activate=false, restoreAssets=false}={}) {
+  if(restoreAssets)await validateProjectImages(snapshot);
   const {project,assets} = prepareProject(snapshot);
   const db = await openDB();
   let tx,done;
@@ -146,13 +155,16 @@ export async function saveProject(snapshot,{expectedRevision=0, legacy=false, ac
     if (head && !conflict) documents.put(head,checkpointKey(project.id));
     documents.put({project,revision},projectKey(project.id));
     if (legacy && !conflict) documents.delete('current');
-    for (const [key,asset] of assets) assetStore.getKey(key).onsuccess = event => {
+    for (const [key,asset] of assets) {
+     if(restoreAssets){assetStore.put(asset.blob,key);continue;}
+     assetStore.getKey(key).onsuccess = event => {
       try {
         if (event.target.result === undefined) assetStore.put(asset.blob,key);
       } catch {
         tx.abort();
       }
-    };
+     };
+    }
     meta.put({id:project.id,name:project.name,updatedAt:project.updatedAt},projectKey(project.id));
     if (activate || conflict) meta.put(project.id,'active');
     await done;

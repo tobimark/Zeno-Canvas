@@ -3,7 +3,7 @@ import {mkdir, readFile, readdir, rename, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {MODELS, allowedRatios, imageSize} from '../src/registry.js';
 import {buildOperationPlan,MAX_GATEWAY_JOB_BYTES} from '../src/operation.js';
-import {callProvider, mapUpstream, paidProviders, resultFromUpstream} from './adapters.mjs';
+import {callProvider, mapUpstream, providerRegistry, resultFromUpstream} from './adapters.mjs';
 
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452','hex');
 const maxAssetBytes = 16 * 1024 * 1024;
@@ -99,14 +99,14 @@ function modelLimits(raw, providers) {
   }
   const limits = Object.entries(parsed);
   if (!limits.length || !limits.every(([id, limit]) =>
-    Object.hasOwn(providers, id) && Number.isInteger(limit) && limit >= 1 && limit <= 100)) {
+    providers.has(id) && Number.isInteger(limit) && limit >= 1 && limit <= 100)) {
     throw Error('ZENO_MODEL_CALL_LIMITS 包含无效模型或次数');
   }
   return new Map(limits);
 }
 
-export function createGateway({directory, env = process.env, upstream, timeoutMs = 150_000}) {
-  const providers = paidProviders(env);
+export function createGateway({directory, env = process.env, upstream, timeoutMs = 150_000, adapters}) {
+  const {models,providers} = providerRegistry(env,MODELS,adapters);
   const maxCalls = Number(env.ZENO_MAX_PAID_CALLS);
   const selectedModel = env.ZENO_ONLY_MODEL?.trim();
   const limits = modelLimits(env.ZENO_MODEL_CALL_LIMITS, providers);
@@ -155,7 +155,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
       if (controller.signal.aborted) throw Error('执行中止');
       if (error) next = {...job,status:'error',error,providerRequestId};
       else {
-        const result = resultFromUpstream(job.model, data);
+        const result = provider.decode ? provider.decode(data) : resultFromUpstream(job.model, data);
         if (result.type === 'image') {
           await writeFile(join(directory, job.id + '.image'), result.bytes, {mode:0o600});
           next = {...job,status:'success',result:{type:'image',contentType:result.contentType},providerRequestId};
@@ -188,8 +188,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
       requireValue(earlier.signature === signature, '请求 ID 已被不同内容使用', 409);
       return earlier;
     }
-    const model = MODELS.find(item => item.id === request?.model);
-    const provider = providers[model?.id];
+    const model = models.get(request?.model);
+    const provider = providers.get(model?.id);
     requireValue(model && ready(model.id, provider), '当前模型尚未启用或缺少预算配置', 503);
     requireValue(request.approved === true, '该请求需要费用授权', 403);
     validate(request, model);
@@ -205,7 +205,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
       requireValue(inputs[0].size.join('x') === request.transportSize.join('x'), '目标图和编辑坐标尺寸不同');
       if (mask) requireValue(mask.size.join('x') === inputs[0].size.join('x') && mask.bytes.length < 4 * 1024 * 1024, '蒙版尺寸无效');
     }
-    const mapped = mapUpstream(request, provider, inputs.map(input => input.bytes), mask?.bytes);
+    const encode = provider.encode || mapUpstream;
+    const mapped = encode(request, provider, inputs.map(input => input.bytes), mask?.bytes);
     const job = {id:request.id, status:'running', model:model.id, signature, createdAt:Date.now(),
       billing:{estimated:provider.reserve,actual:null,currency:provider.currency,source:provider.priceSource || 'operator-reservation'}};
     await record(job);
@@ -223,15 +224,15 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         req.headers['sec-fetch-site'] !== 'cross-site', '只接受本机同源请求', 403);
       if (req.method === 'GET' && path === '/api/models') {
         if (enabled) await load();
-        return json(res,200,MODELS.map(item => {
-          const provider = providers[item.id];
+        return json(res,200,[...models.values()].map(item => {
+          const provider = providers.get(item.id);
           return provider ? {...item,ready:ready(item.id,provider),configured:!!provider.key,
             excluded:!allowed(item.id),priceSource:provider.priceSource,
             reserve:provider.reserve,remaining:ready(item.id,provider) ? remaining(item.id) : 0} : item;
         }));
       }
       if (req.method === 'POST' && path === '/api/assets') {
-        requireValue(Object.entries(providers).some(([id,provider]) => ready(id,provider)), '当前未启用外部模型', 503);
+        requireValue([...providers].some(([id,provider]) => ready(id,provider)), '当前未启用外部模型', 503);
         const bytes = await body(req, 'image/png', maxAssetBytes);
         const size = pngDimensions(bytes);
         for (const [id, asset] of assets) if (asset.expires <= Date.now()) {

@@ -454,7 +454,12 @@ def visual_cases(browser):
     p.keyboard.press("Escape")
     click(p,"delete")
     p.locator('[data-tab="versions"]').click()
+    saved(p)
+    archived_state=store(p)
     p.locator(f'[data-version="{result_id}"]').click()
+    expect(p.get_by_role("dialog",name="归档版本")).to_be_visible()
+    assert store(p)==archived_state
+    p.locator(f'[data-restore-version="{result_id}"]').click()
     restored=p.locator(".kind-image.selected")
     expect(restored.locator(".object-label")).to_contain_text("G1-renamed")
     assert restored.locator(".annotation-layer rect").count()>=1
