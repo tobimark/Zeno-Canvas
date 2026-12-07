@@ -1,0 +1,238 @@
+import {createHash} from 'node:crypto';
+import {mkdir, readFile, readdir, rename, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {MODELS, allowedRatios, imageSize} from '../src/registry.js';
+import {callProvider, mapUpstream, paidProviders, resultFromUpstream} from './adapters.mjs';
+
+const png = Buffer.from('89504e470d0a1a0a0000000d49484452','hex');
+const maxAssetBytes = 16 * 1024 * 1024;
+const hash = data => createHash('sha256').update(data).digest('hex');
+const assetId = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const jobId = value => typeof value === 'string' && /^req_[a-z0-9-]{8,64}$/i.test(value);
+const bounded = (value, max) => typeof value === 'string' && value.length <= max;
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+function requireValue(condition, message, status = 400) {
+  if (!condition) throw new RequestError(status, message);
+}
+
+async function body(req, contentType, limit) {
+  requireValue(req.headers['content-type']?.split(';')[0] === contentType, '请求格式不受支持', 415);
+  requireValue(Number(req.headers['content-length'] || 0) <= limit, '请求超过大小上限', 413);
+  let length = 0;
+  let oversized = false;
+  const chunks = [];
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > limit) oversized = true;
+    if (!oversized) chunks.push(chunk);
+  }
+  requireValue(!oversized, '请求超过大小上限', 413);
+  return Buffer.concat(chunks);
+}
+
+function asJson(bytes) {
+  try {return JSON.parse(bytes.toString('utf8'));} catch {throw new RequestError(400, '无效 JSON');}
+}
+
+function pngDimensions(bytes) {
+  requireValue(bytes.length >= 33 && bytes.subarray(0,16).equals(png), '仅接收 PNG 图片');
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  requireValue(width > 0 && height > 0 && width <= 4096 && height <= 4096 && width * height <= 4_300_000, 'PNG 尺寸超限');
+  return [width, height];
+}
+
+function validate(request, model) {
+  requireValue(request?.version === 1 && jobId(request.id), '无效请求 ID 或协议版本');
+  requireValue(model.operations.includes(request.operation), '模型不支持该任务类型');
+  requireValue(bounded(request.prompt, 3000) && request.prompt.trim(), '请输入 1–3000 字的指令');
+  requireValue(request.output?.count === 1 && allowedRatios.includes(request.output?.ratio), '仅支持单张输出');
+  requireValue(Array.isArray(request.context) && request.context.length <= 30 && request.context.every(item =>
+    item && bounded(item.title, 120) && (item.text === undefined || bounded(item.text, 2000))), '引用上下文超限');
+  requireValue(request.creativeContext === undefined || bounded(request.creativeContext, 1000), '风格约束超限');
+  requireValue(request.bindings === undefined || (Array.isArray(request.bindings) && request.bindings.length <= 20 &&
+    request.bindings.every(binding => binding && ['point','bbox',undefined].includes(binding.kind) && bounded(binding.intent, 160) && Array.isArray(binding.region) &&
+      binding.region.length === 4 && binding.region.every(n => Number.isFinite(n) && n >= 0 && n <= 1))), '无效区域绑定');
+  requireValue(Array.isArray(request.imageAssets) && request.imageAssets.every(assetId), '无效图像资产');
+  requireValue(request.imageAssets.length <= model.references + (request.operation === 'image.edit' ? 1 : 0), '参考图数量超限');
+  requireValue(request.operation !== 'image.edit' || request.imageAssets.length >= 1, '缺少编辑目标');
+  requireValue(!request.maskAsset || (request.operation === 'image.edit' && model.mask === 'native' && assetId(request.maskAsset)), '无效蒙版资产');
+  requireValue(request.operation !== 'image.edit' || model.mask !== 'native' || request.maskAsset, '缺少编辑蒙版');
+  if (request.operation === 'image.edit') {
+    requireValue(Array.isArray(request.transportSize) &&
+      allowedRatios.slice(1).some(ratio => imageSize(model.id, ratio).join('x') === request.transportSize.join('x')), '不支持的编辑尺寸');
+  } else requireValue(request.transportSize === undefined, '此任务不接受自定义尺寸');
+}
+
+const json = (res, status, value) => {
+  res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
+  res.end(JSON.stringify(value));
+};
+
+export function createGateway({directory, env = process.env, upstream, timeoutMs = 150_000}) {
+  const providers = paidProviders(env);
+  const maxCalls = Number(env.ZENO_MAX_PAID_CALLS);
+  const enabled = Number.isInteger(maxCalls) && maxCalls > 0 && maxCalls <= 100;
+  const jobs = new Map();
+  const running = new Map();
+  const assets = new Map();
+  let initialized;
+  let queue = Promise.resolve();
+  let assetBytes = 0;
+  const ready = provider => !!(enabled && provider?.key && provider?.reserve);
+
+  async function record(job) {
+    const target = join(directory, job.id + '.json');
+    await writeFile(target + '.tmp', JSON.stringify(job), {mode:0o600});
+    await rename(target + '.tmp', target);
+    jobs.set(job.id, job);
+  }
+  function load() {
+    return initialized ??= (async () => {
+      await mkdir(directory, {recursive:true, mode:0o700});
+      for (const file of await readdir(directory)) {
+        const id = file.slice(0, -5);
+        if (!file.endsWith('.json') || !jobId(id)) continue;
+        const job = JSON.parse(await readFile(join(directory, file), 'utf8'));
+        if (job.id !== id) throw Error('执行账本损坏');
+        if (job.status === 'running') {
+          await record({...job,status:'error',error:'网关重启，远端执行与费用未知'});
+        } else jobs.set(id, job);
+      }
+    })();
+  }
+  async function execute(job, provider, mapped, controller) {
+    const timer = setTimeout(() => controller.abort('timeout'), timeoutMs);
+    let next;
+    try {
+      const {data, error, providerRequestId} = await callProvider(mapped, provider.key, controller.signal, upstream);
+      if (controller.signal.aborted) throw Error('执行中止');
+      if (error) next = {...job,status:'error',error,providerRequestId};
+      else {
+        const result = resultFromUpstream(job.model, data);
+        if (result.type === 'image') {
+          await writeFile(join(directory, job.id + '.image'), result.bytes, {mode:0o600});
+          next = {...job,status:'success',result:{type:'image',contentType:result.contentType},providerRequestId};
+        } else next = {...job,status:'success',result,providerRequestId};
+      }
+    } catch {
+      next = controller.signal.aborted
+        ? {...job,status:controller.signal.reason === 'timeout' ? 'error' : 'cancelled',
+            error:controller.signal.reason === 'timeout' ? '等待超时，远端执行与费用未知' : '本地已停止等待，远端执行与费用未知'}
+        : {...job,status:'error',error:'供应商响应无法处理或连接失败，实际费用未知'};
+    } finally {
+      clearTimeout(timer);
+    }
+    try {
+      if (controller.signal.aborted && next.status === 'success') {
+        next = {...job,status:'cancelled',error:'本地已停止等待，远端执行与费用未知'};
+      }
+      await record({...next,finishedAt:Date.now()});
+    } catch {
+      jobs.set(job.id, {...job,status:'error',error:'本地执行记录保存失败，远端执行与费用未知'});
+    } finally {
+      running.delete(job.id);
+    }
+  }
+
+  async function admit(request) {
+    const signature = hash(JSON.stringify(request));
+    const earlier = jobs.get(request?.id);
+    if (earlier) {
+      requireValue(earlier.signature === signature, '请求 ID 已被不同内容使用', 409);
+      return earlier;
+    }
+    const model = MODELS.find(item => item.id === request?.model);
+    const provider = providers[model?.id];
+    requireValue(model && ready(provider), '当前模型尚未启用或缺少预算配置', 503);
+    requireValue(request.approved === true, '该请求需要费用授权', 403);
+    validate(request, model);
+    requireValue(jobs.size < maxCalls, '网关授权调用次数已用完', 429);
+    const getAsset = key => {
+      const asset = assets.get(key);
+      requireValue(asset && asset.expires > Date.now(), '上传的图像资产已失效，请重新执行', 409);
+      return asset;
+    };
+    const inputs = request.imageAssets.map(getAsset);
+    const mask = request.maskAsset && getAsset(request.maskAsset);
+    if (request.operation === 'image.edit') {
+      requireValue(inputs[0].size.join('x') === request.transportSize.join('x'), '目标图和编辑坐标尺寸不同');
+      if (mask) requireValue(mask.size.join('x') === inputs[0].size.join('x') && mask.bytes.length < 4 * 1024 * 1024, '蒙版尺寸无效');
+    }
+    const mapped = mapUpstream(request, provider, inputs.map(input => input.bytes), mask?.bytes);
+    const job = {id:request.id, status:'running', model:model.id, signature, createdAt:Date.now(),
+      billing:{estimated:provider.reserve,actual:null,currency:provider.currency,source:model.id === 'seedream' ? 'published-price' : 'operator-reservation'}};
+    await record(job);
+    const controller = new AbortController();
+    running.set(job.id, controller);
+    void execute(job, provider, mapped, controller);
+    return job;
+  }
+
+  return async (req, res, path) => {
+    try {
+      const host = req.headers.host;
+      requireValue(/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host || '') &&
+        (!req.headers.origin || req.headers.origin === 'http://' + host) &&
+        req.headers['sec-fetch-site'] !== 'cross-site', '只接受本机同源请求', 403);
+      if (req.method === 'GET' && path === '/api/models') {
+        if (enabled) await load();
+        return json(res,200,MODELS.map(item => {
+          const provider = providers[item.id];
+          return provider ? {...item,ready:ready(provider),configured:!!provider.key,
+            reserve:provider.reserve,remaining:ready(provider) ? Math.max(0, maxCalls - jobs.size) : 0} : item;
+        }));
+      }
+      if (req.method === 'POST' && path === '/api/assets') {
+        requireValue(Object.values(providers).some(ready), '当前未启用外部模型', 503);
+        const bytes = await body(req, 'image/png', maxAssetBytes);
+        const size = pngDimensions(bytes);
+        for (const [id, asset] of assets) if (asset.expires <= Date.now()) {
+          assetBytes -= asset.bytes.length;
+          assets.delete(id);
+        }
+        const id = hash(bytes);
+        if (!assets.has(id)) {
+          requireValue(assets.size < 60 && assetBytes + bytes.length <= 96 * 1024 * 1024, '临时素材空间已满', 429);
+          assetBytes += bytes.length;
+        }
+        assets.set(id,{bytes,size,expires:Date.now() + 10 * 60_000});
+        return json(res,201,{id,width:size[0],height:size[1]});
+      }
+      if (req.method === 'POST' && path === '/api/jobs') {
+        const request = asJson(await body(req,'application/json',96 * 1024));
+        await load();
+        const admission = queue.then(() => admit(request));
+        queue = admission.catch(() => {});
+        return json(res,202,await admission);
+      }
+      const [,id,action] = path.match(/^\/api\/jobs\/([^/]+)(?:\/(result|cancel))?$/) || [];
+      requireValue(jobId(id), '端点不存在', 404);
+      await load();
+      const job = jobs.get(id);
+      requireValue(job, '执行记录不存在', 404);
+      if (req.method === 'GET' && !action) return json(res,200,job);
+      if (req.method === 'POST' && action === 'cancel') {
+        await body(req,'application/json',256);
+        running.get(id)?.abort('cancelled');
+        return json(res,202,{status:job.status,acknowledged:true});
+      }
+      if (req.method === 'GET' && action === 'result' && job.status === 'success' && job.result.type === 'image') {
+        const bytes = await readFile(join(directory,id + '.image'));
+        res.writeHead(200,{'content-type':job.result.contentType,'cache-control':'no-store','x-content-type-options':'nosniff'});
+        return res.end(bytes);
+      }
+      return json(res,404,{error:'端点或结果不存在'});
+    } catch (error) {
+      if (!error.status) console.error('Zeno gateway:', error.code || error.name);
+      if (!res.headersSent) json(res,error.status || 500,{error:error.status ? error.message : '本地网关处理失败'});
+      else res.end();
+    }
+  };
+}

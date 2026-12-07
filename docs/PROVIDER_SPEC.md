@@ -1,76 +1,47 @@
-# Model Gateway / Provider Adapter 协议（V0.1 基线）
+# Model Gateway / Provider Adapter 协议
 
-## 不变量
-一套前端、一套画布对象协议、一套视觉标注协议、多供应商适配器。前端只关心统一能力和任务生命周期。供应商密钥仅由后端持有。调用未知/未连接的模型必须显式拒绝，不能静默降级成 Mock。
-
-## Canonical request（当前实现）
+## Canonical request v1
 
 ```json
 {
   "version": 1,
-  "id": "req_...",
+  "id": "req_unique",
   "operation": "image.edit",
-  "model": "mock",
-  "prompt": "把沙发改为浅米色布艺，其他保持不变",
-  "context": [
-    {"id":"source","kind":"image","title":"原图","assetId":"source","pixelWidth":960,"pixelHeight":660}
-  ],
+  "model": "seedream",
+  "prompt": "更换沙发布艺",
+  "context": [{"id":"source","kind":"image","title":"原始设计","assetId":"source","pixelWidth":960,"pixelHeight":660}],
   "sourceId": "source",
-  "annotations": [{"id":"anno_...","type":"rect","x":0.28,"y":0.48,"w":0.57,"h":0.31,"color":"#cb604e"}],
+  "annotations": [{"id":"anno_demo","type":"rect","role":"edit","x":0.2,"y":0.4,"w":0.5,"h":0.2,"intent":"浅色布面","referenceIds":[]}],
   "referenceIds": [],
+  "creativeContext": "保留室内材质与光照比例",
   "constraints": {"preserveOutsideSelection":true},
   "output": {"ratio":"auto","count":1},
   "createdAt": 0
 }
 ```
 
-`operation`: `image.generate`, `image.edit`, `text.generate`, `diagram`, `layout`. 自动模式目前是本地确定性规则，不是 LLM 分类。`sourceId` 优先明确选择；`context` 只包含当前选中和显式引用及其分组成员。当前 `assetId` 暂用对象 ID；后端接入后使用独立资产 ID 和受控上传接口。
+当前操作包括 `image.generate`、`image.edit`、`text.generate`、`diagram`、`layout`。本地合并操作以 `image.merge` 记录。上下文来自当前明确目标、固定引用、选区绑定引用和选择的分组。图片的 `assetId` 为文档侧引用标识。通过网关上传后，传输资产标识为 PNG 内容哈希。
 
-`constraints.preserveOutsideSelection` 是意图约束，不代表生成模型保证像素级一致性。需要精确保持时，考虑独立的蒙版合成策略并通过像素差测试验收；不以视觉近似宣称精确。
+v1 新增的可选字段有 `role`、`intent`、`referenceIds` 与 `creativeContext`。旧标注默认用于编辑。引入后端传输层字段 `imageAssets`、`maskAsset`、`transportSize`、`bindings`、`approved`，前者保持画布协议，后者随服务请求发送并在服务器验证。旧项目继续以本地工作台格式导入。后端读取密钥，公开注册信息仅包括模式、能力、状态与预算数据。
 
-## Visual Instructions
-- `visual.js` 生成 0–1 坐标、示例 0–999 bbox、内部 mask 和 markup。内部 mask：区域内白色不透明，区域外透明。实际供应商的 alpha 极性、RGB/PNG、尺寸、参考图顺序等均由适配器转换。
-- Markup 为透明背景矢量笔划栅格化后的 PNG。未支持原生标注的模型可在显式允许时尝试合成带标注参考图，但要在 UI 中标明“视觉引导（非精确选区）”。箭头、点选不保证目标对象完整轮廓；必要时提示改用框选/蒙版。
-- `box999` 仅为转换示意；Seedream 具体模型的坐标语法及范围需重新核对官方文档，不把 0–999 示例当成普适规范。
-- 选区导出尺寸与原始图片一致，实际 provider 传输如需缩放需同时缩放图像和蒙版。任何转换都不能丢失原始 annotation。
+## 本机 API
 
-## 计划中的正式适配器接口
+| 端点 | 功能 |
+| --- | --- |
+| `GET /api/models` | 模型、账户配置状态、能力、剩余保留次数 |
+| `POST /api/assets` | 上传原始 PNG 请求体。16 MiB，临时保留 10 分钟 |
+| `POST /api/jobs` | 同源 JSON，接受已授权的规范请求，返回任务状态 |
+| `GET /api/jobs/:id` | 查询任务、计费预留和结果类型 |
+| `POST /api/jobs/:id/cancel` | 停止本地等待，供应商执行可能继续 |
+| `GET /api/jobs/:id/result` | 已完成图片响应，受回环同源边界约束 |
 
-```ts
-interface ModelCapability {
-  operation: 'image.generate' | 'image.edit' | 'text.generate' | 'video.generate' | 'diagram' | 'layout';
-  inputMode: 'text' | 'reference' | 'mask' | 'markup' | 'point' | 'bbox';
-  support: 'native' | 'fallback' | 'unsupported' | 'unknown';
-  verification: 'documented' | 'live-tested' | 'unverified';
-  limits?: Record<string, unknown>;
-}
-interface ProviderAdapter {
-  id: string;
-  listModels(): Promise<ModelDescriptor[]>;
-  validate(request: CanonicalRequest): Promise<ValidationResult>;
-  execute(request: CanonicalRequest, context: ExecutionContext): Promise<CanonicalResult>;
-  cancel?(providerJobId: string): Promise<void>;
-}
-```
+任务状态为 `running`、`success`、`cancelled`、`error`。服务在外部调用前保存请求签名、ID 与预算预留。同 ID 同内容返回已有单据。同 ID 内容变化返回冲突。单进程串行扣取预算；网关重启将旧的运行任务标为执行状态未知，同时保留已完成结果。浏览器记录待执行单据及编辑映射，以便刷新后继续等待或查询原任务，不产生第二次请求。超时上限为 150 秒。远端结果以私有本机文件保存。网关不主动跟随供应商 URL 或重定向。供应商账号与权限错误映射为可读状态，密钥和供应商错误体留在网关边界内。
 
-接口为后续后端设计目标，当前 `providers.js` 提供最小 request builder、MODELS、`executeRequest` 和 `mockProvider`。
+## 参数转换
 
-## 建议 API 边界（待开发，不是现有端点）
-- `GET /api/models`: 已连接模型、能力与限制，不返回 Key。
-- `POST /api/assets`: 上传图片，返回 assetId 和像素尺寸。
-- `POST /api/jobs`: 接受 canonical request，服务器做 schema/能力/预算验证，返回 jobId。
-- `GET /api/jobs/:id` 与 SSE：状态与真实执行事件。
-- `POST /api/jobs/:id/cancel`: 取消本地消费，必要时调用供应商取消能力；明确远端任务可能已经收费。
-- `GET /api/assets/:id`: 经权限验证提供结果，不暴露供应商临时带密钥 URL。
+- 原有内部蒙版用不透明区域标明编辑区。GPT Image 转为编辑区透明的 PNG，并保证尺寸与第一张输入相同。首张图为目标，其余图像为明确指定的参考。固定传输尺寸用比例居中算法映射。本地合成以原始选区为准。
+- Seedream 5.0 Flash 使用 `图1<point>…</point>` 或 `图1<bbox>…</bbox>`，由传输图像坐标换算到 0–999。自由圈选和笔划转换为边框引导，最终仍以逐像素本地蒙版合成和验证。Seedream 接口的固定尺寸和响应编码在服务侧转换。 [官方坐标标签](https://docs.volcengine.com/docs/ark/seedream-5-0-pro-editing-guide?lang=zh) · [官方图像 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=en)
+- 文本模型返回限定为文本、矩形和椭圆的结构化节点。网关再次验证类型和长度，画布将有效节点一次写入分组。
+- 严格像素验证适用合成完成并再次解码的最终 PNG。模型拟合程度、局部视觉一致性与边界质量由真实案例验证。
 
-输出统一为 assets[], objectOperations[], providerJobId?, status, elapsedMs, billing{estimated?,actual?,currency?,source?}, warnings[], errors[]。实际价格未知则显示“未知”，不得用估算冒充账单。模型返回 URL 应通过受控下载、文件类型/大小检查、网络范围限制和超时。
-
-## 接入顺序
-1. Mock：必须保留（不耗费模型额度）。
-2. OpenAI Images 或用户有余额的低成本供应商：选一个真实文生图/图生图/局部编辑适配器先跑通；再接入不同编辑机制的一家，例如火山方舟 Seedream。具体 model id 和功能按官方文档与账户验证，不在源码预设未核实的版本号。
-3. 备选 DashScope、Google：按成本、权限和模型特性加入；视频 Seedance 后续。不要用网页会话 Cookie、浏览器逆向接口或订阅登录来替代官方 API。
-
-## 兼容与测试
-- 合约测试：相同内部请求映射为各 provider 的正确数据类型/参数、mask polarity、图像分辨率、async job 状态及错误；不用花钱。
-- 实测：用户明确同意预算和使用哪个 Key 后，每个 provider 最多先调用少量测试；建立输入、请求、输出、耗时、费用、结果差异报告。
-- 缺少 Key 或权限时以待接入/受阻标记，使用 mock fixture 继续开发，不得报告真实生成通过。
+`billing.actual` 缺失或为 `null` 时界面显示实际费用未知。`billing.estimated` 表示公开单图价格或操作者设置的预留。即使失败、取消或超时，成本状态和供应商是否已开始执行仍可能未知。详见 [模型与预算配置](DEPLOYMENT.md)。

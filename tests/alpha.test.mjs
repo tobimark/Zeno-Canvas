@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {join} from 'node:path';
+import {Readable} from 'node:stream';
+import {demoProject, validateProject} from '../src/model.js';
+import {mergeOptions, rememberVersion} from '../src/edit-stack.js';
+import {compositePixels, inspectPixels} from '../src/precision.js';
+import {fitTransport} from '../src/remote.js';
+import {mapUpstream, paidProviders, validateNodes} from '../backend/adapters.mjs';
+import {createGateway} from '../backend/gateway.mjs';
+
+const env = {ARK_API_KEY:'fixture-placeholder',OPENAI_API_KEY:'fixture-placeholder',ZENO_MAX_PAID_CALLS:'3',
+  ZENO_OPENAI_RESERVE_USD:'.25', ZENO_TEXT_RESERVE_USD:'.02'};
+const providers = paidProviders(env);
+const base = {version:1,id:'req_alpha-test',model:'seedream',operation:'image.generate',prompt:'An empty chair',
+  context:[],output:{count:1,ratio:'auto'},imageAssets:[],approved:true};
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0yQAAAAASUVORK5CYII=', 'base64');
+
+test('strict composite preserves decoded protected RGBA and respects soft selected edges', () => {
+  const before = Uint8ClampedArray.of(48,50,52,255,1,2,3,200,40,40,40,255);
+  const remote = Uint8ClampedArray.of(200,20,10,20,8,7,6,255,80,80,80,255);
+  const mask = Uint8ClampedArray.of(0,0,0,0,255,255,255,255,255,255,255,128);
+  const result = compositePixels(before,remote,mask);
+  assert.deepEqual([...result],[48,50,52,255,8,7,6,255,60,60,60,255]);
+  assert.deepEqual(inspectPixels(before,result,mask),{changed:2,protectedPixels:1,protectedChanges:0,editablePixels:2});
+});
+
+test('transport fitting preserves original aspect and centers the padded axes', () => {
+  assert.deepEqual(fitTransport(960,660,2560,1440),
+    {x:232,y:0,width:2095,height:1440,canvasWidth:2560,canvasHeight:1440});
+});
+
+test('archived versions remain available after canvas deletion, with safe size-compatible merge set', () => {
+  const project = demoProject();
+  const base = project.objects.find(o => o.id === 'source');
+  const donor = project.objects.find(o => o.id === 'sample_output');
+  rememberVersion(project, donor);
+  project.objects = project.objects.filter(o => o.id !== donor.id);
+  const imported = validateProject(JSON.parse(JSON.stringify(project)));
+  assert.deepEqual(mergeOptions(imported,base).map(o=>o.id),['sample_output']);
+  imported.versions[donor.id].pixelWidth = 100;
+  assert.deepEqual(mergeOptions(imported,base),[]);
+  project.versions[donor.id].src = 'https://other.invalid/image.png';
+  assert.throws(() => validateProject(project), /无效图片/);
+});
+
+test('OpenAI contract uses source first and multipart alpha mask, Seedream uses single-output reference JSON', () => {
+  const edit = {...base,operation:'image.edit',transportSize:[1024,1024],bindings:[{region:[.1,.2,.3,.4],intent:'Warm the chair'}]};
+  const mapped = mapUpstream({...edit,model:'openai'},providers.openai,[png,png],png);
+  assert.match(mapped.url,/\/v1\/images\/edits$/);
+  assert.equal(mapped.body.getAll('image[]').length,2);
+  assert.equal(mapped.body.get('image[]').name,'input-0.png');
+  assert.equal(mapped.body.get('mask').type,'image/png');
+  assert.equal(mapped.body.get('quality'),'low');
+  assert.match(mapped.body.get('prompt'),/Warm the chair/);
+  const ark = mapUpstream({...edit,transportSize:[2048,2048]},providers.seedream,[png,png]);
+  assert.match(ark.url,/ark\.cn-beijing\.volces\.com\/api\/v3/);
+  assert.equal(ark.body.image.length,2);
+  assert.equal(ark.body.size,'2048x2048');
+  assert.equal(ark.body.response_format,'b64_json');
+  assert.equal(ark.body.sequential_image_generation,undefined);
+  assert.match(ark.body.prompt,/\x3cbbox\x3e100 200 400 599\x3c\/bbox\x3e/);
+  assert.equal(ark.body.mask,undefined);
+});
+
+test('structured canvas output rejects unexpected operations and accepts editable nodes', () => {
+  const {body} = mapUpstream({...base,model:'openai-text',operation:'diagram'},providers['openai-text'],[]);
+  assert.equal(body.text.format.strict,true);
+  assert.equal(body.store,false);
+  assert.equal(validateNodes({title:'草案',nodes:[{kind:'rect',text:'入口'}]}).type,'nodes');
+  assert.throws(() => validateNodes({title:'草案',nodes:[{kind:'script',text:'x'}]}), /无效/);
+});
+
+async function request(gateway, method, path, value, overrides={}) {
+  const bytes = Buffer.isBuffer(value) ? value : value === undefined ? undefined : Buffer.from(JSON.stringify(value));
+  const req = Readable.from(bytes ? [bytes] : []);
+  req.method = method;
+  req.headers = {host:'127.0.0.1:4173', ...(bytes && {
+    'content-type':Buffer.isBuffer(value)?'image/png':'application/json','content-length':String(bytes.length),
+  }),...overrides};
+  const res = {
+    writeHead(status, headers) {this.status=status;this.headers=headers;this.headersSent=true;},
+    end(body) {this.body = this.headers['content-type'].startsWith('application/json') ? JSON.parse(body) : body;},
+  };
+  await gateway(req,res,path);
+  return res;
+}
+async function waitJob(gateway,id) {
+  for (let i=0;i<100;i++) {
+    const {body} = await request(gateway,'GET','/api/jobs/'+id);
+    if (body.status !== 'running') return body;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.fail('Job did not reach a terminal state');
+}
+
+test('gateway enforces same origin, authorization, idempotency, durable budget, cancellation and timeout', async t => {
+  const root = fileURLToPath(new URL('../test-results/', import.meta.url));
+  await mkdir(root,{recursive:true});
+  const directory = await mkdtemp(join(root,'zeno-gateway-'));
+  t.after(() => rm(directory,{force:true,recursive:true}));
+  let calls = 0;
+  const upstream = async (_url, options) => {
+    calls++;
+    if (calls > 1) {
+      return new Promise((resolve,reject) => options.signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));
+    }
+    return new Response(JSON.stringify({data:[{b64_json:png.toString('base64')}]}),{headers:{'x-tt-logid':'fixture-id'}});
+  };
+  const gateway = createGateway({directory,env,upstream,timeoutMs:100});
+  assert.equal((await request(gateway,'GET','/api/models',undefined,{origin:'https://external.invalid'})).status,403);
+  const registry = (await request(gateway,'GET','/api/models')).body;
+  assert.equal(registry.find(m=>m.id==='seedream').remaining,3);
+  assert.equal(JSON.stringify(registry).includes(env.ARK_API_KEY),false);
+  assert.equal((await request(gateway,'POST','/api/jobs',{...base,approved:false})).status,403);
+  assert.equal((await request(gateway,'POST','/api/assets',png)).status,201);
+  const submitted = await Promise.all([request(gateway,'POST','/api/jobs',base),request(gateway,'POST','/api/jobs',base)]);
+  assert.deepEqual(submitted.map(r=>r.status),[202,202]);
+  assert.equal((await request(gateway,'POST','/api/jobs',{...base,prompt:'Different'})).status,409);
+  const done = await waitJob(gateway,base.id);
+  assert.equal(done.status,'success');
+  assert.equal(done.providerRequestId,'fixture-id');
+  assert.equal(done.billing.actual,null);
+  assert.equal(done.billing.estimated,.12);
+  assert.equal(calls,1);
+  assert.deepEqual((await request(gateway,'GET','/api/jobs/'+base.id+'/result')).body,png);
+  const cancel = {...base,id:'req_cancel-job'};
+  await request(gateway,'POST','/api/jobs',cancel);
+  await request(gateway,'POST','/api/jobs/'+cancel.id+'/cancel',{});
+  assert.equal((await waitJob(gateway,cancel.id)).status,'cancelled');
+  const timeout = {...base,id:'req_timeout-job'};
+  await request(gateway,'POST','/api/jobs',timeout);
+  assert.match((await waitJob(gateway,timeout.id)).error,/超时/);
+  const reopened = createGateway({directory,env,upstream});
+  assert.equal((await request(reopened,'POST','/api/jobs',{...base,id:'req_budget-job'})).status,429);
+  assert.equal((await request(reopened,'GET','/api/jobs/'+base.id)).body.status,'success');
+  assert.equal(calls,3);
+});

@@ -25,7 +25,7 @@ with sync_playwright() as p:
     page.locator('[data-act="run"]').click();page.wait_for_selector('.result-badge',timeout=8000)
     page.locator('[data-act="undo"]').click();assert page.locator('.result-badge').count()==0
     page.locator('[data-act="redo"]').click();assert page.locator('.result-badge').count()==1
-    page.wait_for_function("document.querySelector('#save-state').innerText.includes('本地保存')")
+    page.locator("#save-state").get_by_text("本地保存").wait_for()
     page.reload();page.wait_for_selector('.result-badge',timeout=5000)
     page.locator('#mode').select_option('diagram');page.locator('#prompt').fill('将当前需求转换成流程图');page.locator('[data-act="run"]').click();page.wait_for_selector('.kind-rect',timeout=8000)
     assert page.locator('.kind-rect').count()==3

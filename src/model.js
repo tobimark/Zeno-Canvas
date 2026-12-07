@@ -1,6 +1,5 @@
 /** Canonical project model. Coordinates are in world units; image annotations are normalized [0,1]. */
 export const VERSION = 1;
-export const STORAGE_KEY = 'intelligence-canvas-v1';
 export const uid = (prefix='obj') => `${prefix}_${globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2)}`;
 export const clone = obj => JSON.parse(JSON.stringify(obj));
 export const clamp = (n,min,max) => Math.min(max,Math.max(min,n));
@@ -8,24 +7,32 @@ export const safeImage = src => typeof src==='string' && (/^assets\/[a-z\d._-]+\
 export const demoProject = () => ({
   version:VERSION,id:'studio-demo',name:'空间改造实验', updatedAt:Date.now(),
   objects:[
-    {id:'frame_ref',kind:'frame',x:0,y:0,w:300,h:442,title:'01 / 灵感与参考'},
-    {id:'ref1',kind:'image',x:16,y:26,w:268,h:184,title:'自然材质 · Reference 01',src:'assets/studio-reference.svg',pixelWidth:960,pixelHeight:660,parent:'frame_ref',annotations:[],demo:true},
+    {id:'frame_ref',kind:'frame',x:0,y:0,w:300,h:442,title:'参考素材'},
+    {id:'ref1',kind:'image',x:16,y:26,w:268,h:184,title:'自然材质',src:'assets/studio-reference.svg',pixelWidth:960,pixelHeight:660,parent:'frame_ref',annotations:[],demo:true},
     {id:'brief',kind:'text',x:16,y:241,w:268,h:175,title:'设计 Brief',text:'自然材质与柔和暖光。\n弱化色彩对比，保留原始空间比例、构图与家具轮廓。\n\n目标：局部替换沙发布艺。',parent:'frame_ref'},
-    {id:'frame_src',kind:'frame',x:334,y:0,w:464,h:442,title:'02 / 编辑工作区'},
+    {id:'frame_src',kind:'frame',x:334,y:0,w:464,h:442,title:'编辑工作区'},
     {id:'source',kind:'image',x:350,y:26,w:432,h:297,title:'原始设计 · V1',src:'assets/studio-original.svg',pixelWidth:960,pixelHeight:660,parent:'frame_src',annotations:[{id:'anno_demo',type:'ellipse',x:0.29,y:0.47,w:0.57,h:0.31,color:'#cb604e'}],demo:true},
     {id:'src_note',kind:'note',x:350,y:361,w:432,h:55,title:'修改目标',text:'圈选区域：将沙发换成浅米色布艺，其他保持不变。',parent:'frame_src'},
-    {id:'frame_out',kind:'frame',x:832,y:0,w:376,h:442,title:'03 / 生成与迭代'},
+    {id:'frame_out',kind:'frame',x:832,y:0,w:376,h:442,title:'版本对照'},
     {id:'sample_output',kind:'image',x:848,y:26,w:344,h:237,title:'示例方案 · V2',src:'assets/studio-cream.svg',pixelWidth:960,pixelHeight:660,parent:'frame_out',annotations:[],sourceId:'source',demo:true},
-    {id:'result_note',kind:'text',x:848,y:298,w:344,h:118,title:'设计评审',text:'示例对照素材（非 AI 生成）。\n在下方输入指令，体验真正的选区转换与本地 Mock 生成闭环。',parent:'frame_out'},
-  ],jobs:[],relations:[],settings:{defaultModel:'mock',theme:'light'},
+    {id:'result_note',kind:'text',x:848,y:298,w:344,h:118,title:'设计评审',text:'对照浅米色布艺与原始方案，观察沙发以外的光线和比例。',parent:'frame_out'},
+  ],jobs:[],relations:[],settings:{defaultModel:'mock',theme:'dark'},
 });
-export const emptyProject = () => ({version:VERSION,id:uid('project'),name:'未命名画布',updatedAt:Date.now(),objects:[],jobs:[],relations:[],settings:{defaultModel:'mock',theme:'light'}});
+export const emptyProject = () => ({version:VERSION,id:uid('project'),name:'未命名画布',updatedAt:Date.now(),objects:[],jobs:[],relations:[],settings:{defaultModel:'mock',theme:'dark'}});
 export function validateProject(p){
   if(!p||p.version!==VERSION||typeof p.name!=='string'||!Array.isArray(p.objects)||p.objects.length>2000) throw Error('不支持的项目格式');
   const ids=new Set(), allowed=new Set(['frame','text','note','image','rect','ellipse','stroke','arrow']);
-  for(const o of p.objects){
-    if(!o||typeof o.id!=='string'||ids.has(o.id)||!allowed.has(o.kind)||![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.w<1||o.h<1||o.w>1e5||o.h>1e5)throw Error('无效画布对象');
-    ids.add(o.id); if(o.kind==='image'&&!safeImage(o.src))throw Error('不支持的图片来源');
+  const archive=p.versions || {};
+  if (typeof archive !== 'object' || Array.isArray(archive) || Object.entries(archive).length > 4000 ||
+    !Object.entries(archive).every(([id,o]) => o?.kind === 'image' && o.id === id)) throw Error('无效版本档案');
+  const objectLists=[p.objects,Object.values(archive)];
+  for(const objects of objectLists){
+   ids.clear();
+   for(const o of objects){
+    if(!o||typeof o.id!=='string'||!o.id||o.id.length>120||ids.has(o.id)||!allowed.has(o.kind)||![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.w<1||o.h<1||o.w>1e5||o.h>1e5)throw Error('无效画布对象');
+    ids.add(o.id); if(o.kind==='image'&&(!safeImage(o.src) || !Number.isInteger(o.pixelWidth) ||
+      !Number.isInteger(o.pixelHeight) || o.pixelWidth < 1 || o.pixelHeight < 1 ||
+      o.pixelWidth * o.pixelHeight > 40e6)) throw Error('无效图片或不支持的图片来源');
     if(o.kind==='image'&&o.annotations){
       if(!Array.isArray(o.annotations)||o.annotations.length>500)throw Error('无效标注');
       const validTypes=new Set(['rect','ellipse','brush','lasso','point','arrow']);
@@ -36,11 +43,27 @@ export function validateProject(p){
         if(a.type==='point'&&![a.x,a.y].every(unit))throw Error('无效点选坐标');
         if(['brush','lasso','arrow'].includes(a.type)&&(!Array.isArray(a.points)||!a.points.length||a.points.length>100000||!a.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(unit))))throw Error('无效路径坐标');
         if(a.width!==undefined&&!unit(a.width))throw Error('无效画笔宽度');
+        if(a.role!==undefined&&!['edit','protect'].includes(a.role)) throw Error('无效选区用途');
+        if(a.intent!==undefined&&(typeof a.intent!=='string'||a.intent.length>160)) throw Error('无效区域指令');
+        if(a.referenceIds!==undefined&&(!Array.isArray(a.referenceIds)||a.referenceIds.length>20||
+          !a.referenceIds.every(id=>typeof id==='string'))) throw Error('无效区域参考');
       }
     }
     if(['arrow','stroke'].includes(o.kind)&&o.points&&(!Array.isArray(o.points)||!o.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))))throw Error('无效绘图路径');
   }
-  return {...clone(p),jobs:Array.isArray(p.jobs)?p.jobs.filter(j=>j&&typeof j.id==='string'&&j.request&&typeof j.request.operation==='string'&&typeof j.request.prompt==='string'):[],relations:Array.isArray(p.relations)?p.relations.filter(r=>r&&typeof r.from==='string'&&typeof r.to==='string'):[],settings:{defaultModel:'mock',theme:'light',...p.settings}};
+  }
+  const parents=new Map(p.objects.map(o=>[o.id,o]));
+  for(const object of p.objects){
+    const lineage=new Set([object.id]);
+    let parent=object.parent;
+    while(parent){
+      const node=parents.get(parent);
+      if(lineage.has(parent)||node?.kind!=='frame') throw Error('无效分组关系');
+      lineage.add(parent);
+      parent=node.parent;
+    }
+  }
+  return {...clone(p),versions:clone(archive),jobs:Array.isArray(p.jobs)?p.jobs.filter(j=>j&&typeof j.id==='string'&&j.request&&typeof j.request.operation==='string'&&typeof j.request.prompt==='string'):[],relations:Array.isArray(p.relations)?p.relations.filter(r=>r&&typeof r.from==='string'&&typeof r.to==='string'):[],settings:{defaultModel:'mock',theme:'dark',...p.settings}};
 }
 export function bounds(objects){
   if(!objects.length)return {x:0,y:0,w:1,h:1};

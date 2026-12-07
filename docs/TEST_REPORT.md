@@ -1,33 +1,39 @@
-# V0.1 交付验收记录
+# Zeno Canvas Alpha 验收报告
 
-## 环境与结论
-Node 22.16.0；Chromium（headless）与 Python Playwright。工程零运行时依赖。测试使用内置矢量示例，未连接、未调用任何付费或免费外部 AI 服务。
+版本 0.2.0-alpha.1。环境为 Windows、Node.js 22.22.2、Python 3.12 与 Chrome 158.0.8127.38。2026 年 12 月 7 日执行。
 
-受当前执行环境的浏览器导航策略限制，Chromium 对 localhost 和拦截测试 URL 返回 `net::ERR_BLOCKED_BY_ADMINISTRATOR`。因此浏览器冒烟测试使用 `page.set_content` 注入同一工程的 HTML/CSS/JS，并仅在测试夹具中内联示例图像、替换模块导入和 IndexedDB 为内存存储替身。真实 Node 静态服务另用 HTTP 请求核验。以下记录明确不将内存替身视为真实 IndexedDB 持久化通过。
+| 检查 | 结果 |
+| --- | --- |
+| `npm run check` | 语法检查覆盖前端、服务端和 JavaScript 测试 |
+| `npm test` | 16 项，通过。包括协议、像素、区域坐标、版本档案、输出约束、同源、预算、幂等、取消和超时 |
+| `tests/browser_smoke.py` | 本机真实 Chrome。原型流程、Mask 下载、Mock 回写、撤销、重做、刷新和取消通过 |
+| `tests/browser_alpha.py` | 本机真实 Chrome。两种桌面尺寸、三个区域工具、参考绑定、保护区域、版本恢复、局部合并、上传、备份、重新导入、旧存储迁移及项目切换通过 |
+| `tests/browser_gateway.py` | 本机真实 Chrome 与本地测试网关。测试响应通过 GPT Image 蒙版回写、刷新恢复、Seedream 文生图路径和结构化节点写回 |
+| 供应商真实调用 | 待凭据、账户权限和授权。无已验证的实付费用和供应商案例 |
 
-| 项目 | 结论 | 证据/说明 |
-|---|---|---|
-| JavaScript 语法检查 | PASS | npm run check |
-| 核心单元测试 | PASS | npm test，10 项通过；schema、坐标、历史、请求、Mock 文本和取消 |
-| 静态服务 | PASS | HTTP 200 /、/src/app.js；限制非静态路径 |
-| 初始工作台渲染 | PASS（内存浏览器夹具） | 9 个画布对象，1440×900 截图，未捕获页面 JS 异常 |
-| 矩形视觉标注 | PASS（同上） | 初始椭圆+新增框选，请求包含两个标注 |
-| 标准请求预览 | PASS（同上） | 自动/局部编辑正确映射到 image.edit |
-| Mask PNG 导出 | PASS（同上） | 捕获下载事件，文件名 mask-source.png |
-| Mock 局部处理 | PASS（同上） | 新增 1 个独立 MOCK 图像，原图保留 |
-| 撤销/重做 | PASS（同上） | Mock 结果移除及恢复 |
-| 保存调用 | PASS（内存替身） | 保存调用接收包含 Mock 结果的项目快照 |
-| 模型管理 | PASS（内存浏览器夹具） | 6 个供应商/模型项，仅 Mock 可用 |
-| 可编辑流程图 | PASS（同上） | 创建 3 个矩形节点及连线 |
-| 任务取消 | PASS（同上） | 状态 cancelled，未插入该任务结果 |
-| 图片导入 | PASS（同上） | 导入 PNG 对象并显示标题 |
-| JSON 导出 | PASS（同上） | 捕获项目 JSON 下载 |
-| 真实 localhost 页面及 IndexedDB 刷新恢复 | 待本地验证 | 受导航策略限制；tests/browser_smoke.py 提供实际浏览器测试脚本 |
-| 真实 API、质量、成本 | 未实施 | 不属于 V0.1 前端交付，模型配置均为候选 |
-| 大规模对象、移动端、各浏览器 | 未验收 | 后续专项验证 |
+浏览器解析 960×660 PNG 和蒙版。两次测量共同覆盖 552,250 个保护像素。Mock 编辑有 81,335 个变化像素，本地合并有 70,056 个变化像素。两次保护区域变化均为 0。Mock 结果可在画布、版本列表和对照窗中识别。本地网关场景使用确定性测试响应。
 
-## 截图
-`docs/screenshots/01-workspace.png`、`02-mock-result.png`、`03-model-registry.png` 均来自上述实际 Chromium 渲染夹具，不是设计图片。结果图上的视觉变化为确定性本地颜色处理，不代表任何真实 AI 模型质量。
+## 浏览器截图
 
-## 后续验收建议
-在用户本地启动 npm start，运行 `tests/browser_smoke.py` 或使用相同真实浏览器场景，验证 SVG 原始示例图、下载、IndexedDB 保存/恢复。当前无依赖设计使得本地运行无需 npm install。Python Playwright 是可选测试依赖，不是应用运行时依赖。
+- [1440×900 工作台](screenshots/alpha-workbench.png)
+- [1280×720 工作台](screenshots/alpha-workbench-1280.png)
+- [Mock 编辑对照与像素计数](screenshots/alpha-edit-inspector.png)
+- [实际本地合并及对照](screenshots/alpha-visual-merge.png)
+- [无密钥模型状态](screenshots/alpha-models.png)
+
+## 复验
+
+用 Node 启动服务，然后用单独终端运行浏览器脚本。安装 Playwright Python 包和 Chromium，或将 `CHROMIUM_PATH` 指向已安装的 Chrome/Edge。可用 `CANVAS_URL` 指定本机地址。截图默认输出到 `docs/screenshots`，也可用 `ZENO_SCREENSHOTS` 选择其他位置。
+
+```sh
+npm run check
+npm test
+npm start
+# 在另一终端执行
+python tests/browser_smoke.py
+python tests/browser_alpha.py
+```
+
+本地网关测试服务使用独立账本与测试响应。运行 `node tests/fixture-server.mjs` 后，在另一终端运行 `python tests/browser_gateway.py`。默认使用 4182 端口。测试账本保存在被 Git 忽略的 `test-results`。
+
+真实模型实测必须先获得凭据及预算授权。授权后，按 [部署配置](DEPLOYMENT.md) 启动真实服务，再将 `ZENO_LIVE_ACCEPTANCE` 设置为 `seedream-two-approved` 运行 `python tests/browser_live_seedream.py`。该脚本最多进行两次真实调用，案例证据输出到 `local-data/live-acceptance`。仅对已确认的模型、价格及调用额度执行。

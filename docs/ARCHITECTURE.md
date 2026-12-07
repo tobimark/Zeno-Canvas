@@ -1,48 +1,51 @@
-# V0.1 架构与功能边界
+# Zeno Canvas Alpha 架构
 
-## 产品定位
-Web 桌面优先、单用户本地 MVP。画布是上下文和执行结果的载体，模型是可替换能力。现阶段主要验证人机交互，而非模型质量。
+## 模块边界
 
-## 组件和依赖方向
+| 模块 | 职责 |
+| --- | --- |
+| `src/app.js` | 画布交互、指令输入、按需检查面板、项目切换、任务协调 |
+| `src/model.js` | 项目格式、对象与父子关系、撤销历史、导入校验 |
+| `src/visual.js` | 世界坐标归一化、矢量标注、蒙版及 Markup 栅格化 |
+| `src/precision.js` | 编辑和保护蒙版、RGBA 合成、写回验证及对比 |
+| `src/edit-stack.js` | 版本归档、同源判断、可合并版本、历史操作关联 |
+| `src/storage.js` | IndexedDB 多项目元数据、PNG 等 Blob 内容去重、旧项目加载 |
+| `src/registry.js` / `src/providers.js` | 模型能力声明、标准请求和 Mock |
+| `src/remote.js` | 图像传输、坐标映射、任务轮询与恢复 |
+| `backend/gateway.mjs` | 本地网关、资产上限、任务、预算、幂等以及恢复 |
+| `backend/adapters.mjs` | OpenAI Images、Responses 和 Seedream 的参数及响应转换 |
 
-```text
-src/app.js                 UI、交互控制、渲染、任务协调
-  ├─ src/model.js          Canonical Project / Object / History
-  ├─ src/visual.js         normalized geometry / mask / markup
-  ├─ src/providers.js      request builder / registry / Mock adapter
-  ├─ src/storage.js        IndexedDB save / restore
-  └─ src/icons.js          local icon collection
-src/styles.css             UI design tokens and components
-server.mjs                 localhost static file serving only
-assets/                    deterministic SVG demo material
+原型使用原生 ES Modules、DOM/SVG 和 Canvas，Alpha 沿用这套模型。架构保留现有对象和交互，运行时无第三方库。首个 Git 提交来自用户提供的独立原型目录。接手时该目录没有 Git 元数据，定向搜索未发现参考项目名称、代码依赖或资源。该审查覆盖当前工程和材料，文件在交付前的来源由其原作者确认。外部参考只作设计和公开接口调研。
+
+## 数据流
+
+```mermaid
+flowchart LR
+  Canvas[画布与选区] --> Request[统一编辑请求]
+  Request --> Gateway[本机模型网关]
+  Gateway --> Adapter[供应商适配器]
+  Adapter --> Gateway
+  Gateway --> Pixel[像素合成与验证]
+  Pixel --> History[独立结果与版本档案]
+  History --> Canvas
+  Canvas --> Local[本地项目与资产]
 ```
 
-`model.js` 不依赖 DOM。`visual.js` 的坐标计算是纯函数，栅格化使用浏览器 Canvas API。`providers.js` 使用统一内部请求，不直接控制 DOM。`app.js` 目前是 UI 协调器，后续拆成 viewport、object renderer、composer、dialogs、task controller；不应让供应商接口泄漏到 UI 或对象模型。
+项目格式保留 `version:1`，新增可选 `versions`、`settings.workspace` 与 `settings.creativeContext`。选区支持 `role`、`intent` 与 `referenceIds`；旧选区默认为编辑区。Canvas 像素尺寸与对象世界位置相互独立。历史中的图片记录持有不可变图像信息；画布对象可以改名、移动、删除和重新分支。任务保留输入 ID、选区、参考 ID、提示词、模型、参数、结果 ID、状态和可用的计费或保护信息。
 
-## 数据契约
+IndexedDB 仍使用旧库名 `intelligence-canvas`，数据库升级至 2。初次加载旧的 `current` 记录，写入时在同一事务建立多项目快照、项目索引、活动项目指针和独立 Blob 存储。图像 Blob 以 MIME 类型与内容 SHA-256 去重。JSON 导出使用便于移植的内联素材，内置示例 SVG 使用随工程分发的稳定路径。撤销栈保留在会话内，任务审计记录和版本档案独立保留。
 
-`Project`: version, id, name, updatedAt, objects[], jobs[], relations[], settings.
+## Pixel Lock 与合并
 
-`CanvasObject`: id, kind, x, y, w, h, title, optional text, parent, sourceId, requestId, mock, demo. `image` 额外保存 src, pixelWidth, pixelHeight, annotations[]. 画布世界坐标与原图像素坐标分离。`frame` 对象可作为 parent；移动框架时同时移动其后代；解组不删除子内容。
+白色蒙版表示允许编辑，零 alpha 表示保护。矩形、椭圆、自由圈选和笔划可形成编辑区；点和箭头在请求中提供定位。显式保护形状的任一像素覆盖都会使该像素强制锁定。边缘融合仅使用剩余编辑蒙版的非零覆盖值，Alpha 版采用 Canvas 原生栅格边缘覆盖，无额外羽化半径。
 
-`Annotation`: id, type, color; 矩形/椭圆用归一化 `x,y,w,h`; 点用 `x,y`; brush/lasso/arrow 用 `points: [u,v][]`; brush 的 `width` 为原图宽度比例。所有坐标 0..1，独立于平移、缩放、对象显示尺寸；暂不支持对象旋转和裁剪，因此无需旋转矩阵求逆。新增旋转/裁剪后必须更新坐标映射和测试。
+外部编辑先把源图等比放入供应商画布，地图记录精确的内容矩形。返回尺寸一致时，系统逆映射并与原始像素合成；尺寸不符时报告失败。PNG 编码后解码并逐像素比较保护区域的 RGBA，变化时拒绝写回。验证基于浏览器解码后的八位 sRGB Canvas 像素，透明像素颜色遵循 Canvas 的预乘规则。供审查的变化数来源于写回之后的 PNG。
 
-`Job`: id, createdAt, durationMs, status, request, resultId, note/error。已完成、失败或取消任务写入本地项目。运行中的状态仅在内存；刷新中断任务不是可恢复的后端作业。未来真实 API 需加入 durable job state、provider task id、幂等键、取消状态和重试策略。
-
-## 数据与存储
-目前项目快照放在 IndexedDB `intelligence-canvas` / `projects` / `current`。撤销历史最多 30 个内存快照，刷新不保留撤销栈。源文件和输出使用 data URL，适合原型但多图大图场景会使快照昂贵。下一阶段将媒体 Blob 与元数据分离，用 assetId、hash 和 object URL 渲染，历史只记录对象变化。导出应提供完整包与 schema migration，当前 JSON 仅在有工程内置 assets 的环境中可完全还原示例素材。
-
-## 前端设计系统
-- 视觉风格：暖灰点阵、白色浮动面板、石墨主色、低饱和紫色 AI/选择状态、暖红色视觉标注。
-- 核心布局：顶栏 61px；左侧悬浮工具栏；中央画布；按对象出现浮动工具栏；底部 Ask Canvas；小地图、撤销缩放；右侧按需展开对象与任务面板。
-- 状态语义：可用、待接入、运行、取消、失败、完成必须真实；Mock 结果带明确标记。避免默认常驻聊天栏，尽量保持画布空间。
-- UI 中文默认、英语简短产品标识。桌面 1440×900 为主要验证尺寸，1280×720 和更小窗口需后续正式测试。
-- 画布交互无需知道供应商的坐标或传输格式。模型选择变化只影响能力校验、可用参数及发送请求适配。
+Visual Merge 要求同尺寸且有共同版本祖先。用户明确选择覆盖来源及范围，保护区域仍以当前版本为准。输出是新版本，记录基底和覆盖来源。Alpha 版依赖同一坐标系，暂未提供内容特征自动配准、冲突自动解决或跨尺寸重映射。
 
 ## 已知技术债
-1. DOM/SVG 全量渲染和快照历史不适合几百至几千张复杂图像；暂无测量结论。后续可用成熟编辑器 SDK或细粒度状态重构。
-2. UI 控制集中在 app.js；先沿上述组件边界拆分，不把全部逻辑移动至 provider。
-3. 本地静态服务器非生产部署后端；仅提供明确允许的路径。真实网关必须增加鉴权/授权、限额、请求体大小限制、受控资产存储、私有地址防护、网络超时、错误脱敏。
-4. 项目导入基础校验并非生产级不可信文件沙箱；要强化 schema、图像解码上限、循环父关系检查、CSP 和大文件内存约束。
-5. 旋转、裁剪、多项目、多页、版本树、虚拟化、真实多轮对话、视频、协作不在本版验收范围。
-6. 适配器目前仅 Mock；能力表的候选模型不能视为已支持。
+
+- 全量 DOM/SVG 渲染和会话级快照适合小型工程。浏览器内存仍将图片读取为 data URL，高像素或长历史项目可能占据较多内存。资产暂未做跨项目垃圾回收。
+- 目前是单用户、本机、单网关进程模型。多个浏览器标签同时编辑同一项目时以最后一次保存为准。
+- Alpha 未包含旋转、裁切、GPU 虚拟化、多人协作和云部署。GIF 可作为素材，合成处理输出静态 PNG。
+- 供应商可能改变构图、位置或语义。像素保护可逐像素验证，选区内部的创作质量仍需人工比较。
