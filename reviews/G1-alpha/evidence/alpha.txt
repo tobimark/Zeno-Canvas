@@ -1,0 +1,4 @@
+Mock strict lock: 81,335 个变化像素 · 552,250 个保护像素 · 0 个保护像素变化
+Local merge strict lock: 70,056 个变化像素 · 552,250 个保护像素 · 0 个保护像素变化
+Browser Alpha checks passed: masks, bindings, strict lock, versions, merge, import/export, persistence, v1 migration, two viewport sizes.
+exit 0
