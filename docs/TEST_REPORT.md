@@ -10,6 +10,7 @@
 | `tests/browser_alpha.py` | 本机真实 Chrome。两种桌面尺寸、生效选区与 Mask 一致性、参考绑定、版本恢复、局部合并、上传、备份、旧存储迁移及项目切换 |
 | `tests/browser_gateway.py` | 本机真实 Chrome 与本地测试网关。通过 GPT Image 蒙版回写、刷新恢复、Seedream 5.0 Flash 文生图、Seedream 4.0 编辑和生图、结构化节点写回 |
 | `tests/browser_evolution.py` | 本机真实 Chrome 与本地测试网关。两轮串行编辑、第二条分支、可命名版本、合并来源及项目重开。3,804 个完整覆盖像素与合入版本一致，629,570 个保护像素与底图一致 |
+| `tests/browser_game_prop.py` | 本机 Chrome 从空白生成游戏画面并局部替换道具。1,944,985 个保护像素一致。80.64 秒连续 WebM 已验证播放。[真实录制验收](LIVE_GAME_PROP.md) |
 | 供应商真实调用 | Seedream 4.0 文生图、带保护区的局部编辑、三次真实分支编辑和局部合并均通过。实际费用待供应商结算核对。[首轮真实模型验收](LIVE_SEEDREAM_4.md) · [真实多轮验收](LIVE_SEEDREAM_EVOLUTION.md) |
 
 浏览器解析 960×660 PNG 和蒙版。两次测量共同覆盖 552,250 个保护像素。Mock 编辑有 81,335 个变化像素，本地合并有 70,056 个变化像素。两次保护区域变化均为 0。Mock 结果可在画布、版本列表和对照窗中识别。本地网关场景使用确定性测试响应。

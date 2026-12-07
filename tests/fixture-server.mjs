@@ -45,7 +45,7 @@ async function upstream(url,{body,signal}) {
     return new Response(null,{status:400});
   }
   const [width,height] = args.size.split('x').map(Number);
-  const value = args.prompt.includes('深陶土红') ? 146 : 166;
+  const value = args.prompt.includes('深陶土红') || args.prompt.includes('紧凑型手枪替换') ? 146 : 166;
   return Response.json({data:[{b64_json:solidPNG(width,height,value).toString('base64')}]},
     {headers:{'x-request-id':'browser-test-fixture'}});
 }
