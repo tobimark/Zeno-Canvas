@@ -41,6 +41,9 @@ async function upstream(url,{body,signal}) {
     ]})}]},
   ]});
   const args = body instanceof FormData ? Object.fromEntries(body) : JSON.parse(body);
+  if (args.model === 'doubao-seedream-4-0-20260415' && args.sequential_image_generation !== 'disabled') {
+    return new Response(null,{status:400});
+  }
   const [width,height] = args.size.split('x').map(Number);
   return Response.json({data:[{b64_json:solidPNG(width,height).toString('base64')}]},
     {headers:{'x-request-id':'browser-test-fixture'}});

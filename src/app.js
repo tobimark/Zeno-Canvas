@@ -139,7 +139,8 @@ function renderComposer(){
  const operation=mode==='auto'?(getObject(activeSource)?.annotations?.length?'image.edit':selected.id==='openai-text'?'text.generate':'image.generate'):mode;
  $('.ratio-wrap').hidden=selected.id==='mock'||!operation.startsWith('image.');
  $('#ratio').value=ratio;
- $('#mock-label').textContent=selected.id==='mock'?'Mock · ¥0':selected.ready?`费用预留 ${money(selected.reserve,selected.currency)}`:'未启用';
+ const priceLabel=selected.priceSource==='published-price'?'按量价':'费用预留';
+ $('#mock-label').textContent=selected.id==='mock'?'Mock · ¥0':selected.ready?`${priceLabel} ${money(selected.reserve,selected.currency)}`:'未启用';
  const run=$('#run-button');
  run.innerHTML=icon(busy?'stop':'send',20);
  run.title=busy?'停止等待':'执行指令（Ctrl+Enter）';
@@ -251,7 +252,7 @@ async function projectMenu(){
 function settingsMenu(){
  openModal('模型',MODELS.map(item=>`<div class="provider-row">
  <div class="provider-copy"><strong>${esc(item.name)}</strong><small>${esc(item.provider)} · ${esc(item.detail)}</small></div>
- <span class="provider-state ${item.ready?'ready':''}">${item.id==='mock'?'本地测试':item.ready?`已配置 · 剩余 ${item.remaining} 次`:item.configured?'预算配置缺失':'未启用'}</span>
+ <span class="provider-state ${item.ready?'ready':''}">${item.id==='mock'?'本地测试':item.ready?`已配置 · 剩余 ${item.remaining} 次`:item.excluded?'本次未启用':item.configured?'预算配置缺失':'未启用'}</span>
  ${item.ready?`<button class="secondary-btn compact" data-model-choice="${item.id}">使用</button>`:''}</div>`).join(''),true);
 }
 function referenceMenu(){openModal('引用画布对象',`<button class="text-btn" data-act="creative-context">项目风格与约束</button><div class="reference-list">${project.objects.map(o=>`<label class="reference-row"><input type="checkbox" data-ref-check="${attr(o.id)}" ${(explicitRefs.has(o.id)||(!targetPinned&&selection.has(o.id)))?'checked':''}/>${o.kind==='image'?`<img src="${safeImage(o.src)?attr(o.src):''}" alt=""/>`:icon(o.kind==='frame'?'frame':o.kind==='note'?'note':'text',18)}<span>${esc(o.title||o.kind)}</span></label>`).join('')||'<p class="muted">画布中暂无对象</p>'}</div><div class="modal-actions"><button class="primary-btn" data-act="close-modal">完成</button></div>`);}
@@ -353,7 +354,7 @@ async function run(){
   if(req.context.length>30){toast('外部模型最多接收 30 个上下文对象');return;}
   if(selected.remaining<=0){toast('网关授权调用次数已用完');return;}
   const cost=money(selected.reserve,selected.currency);
-  const billing=selected.id==='seedream'?`按公开单图价格预计 ${cost}`:`本地预留 ${cost}，供应商按实际用量计费`;
+  const billing=selected.priceSource==='published-price'?`按量价 ${cost}，适用的免费额度由供应商抵扣`:`本地预留 ${cost}，供应商按实际用量计费`;
   if(!confirm(`将向 ${selected.provider} 发送指令与 ${req.referenceIds.length+(req.sourceId?1:0)} 张图片。${billing}，实际费用以供应商账单为准。继续？`))return;
  }
  const snapshot=clone(taskAssets(req));

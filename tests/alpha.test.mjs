@@ -65,6 +65,22 @@ test('OpenAI contract uses source first and multipart alpha mask, Seedream uses 
   assert.equal(ark.body.mask,undefined);
 });
 
+test('Seedream 4.0 uses the activated revision and one output with prompt-guided image editing', () => {
+  const request = {...base,model:'seedream-4',output:{count:1,ratio:'16:9'}};
+  const provider = providers['seedream-4'];
+  const generated = mapUpstream(request,provider,[]);
+  assert.equal(generated.body.model,'doubao-seedream-4-0-20260415');
+  assert.equal(generated.body.size,'2048x1152');
+  assert.equal(generated.body.sequential_image_generation,'disabled');
+  assert.equal(generated.body.image,undefined);
+  const edited = mapUpstream({...request,operation:'image.edit',transportSize:[2048,1152],
+    bindings:[{region:[.1,.2,.3,.4],intent:'Warm the chair'}]},provider,[png]);
+  assert.match(edited.body.image,/^data:image\/png;base64,/);
+  assert.match(edited.body.prompt,/相对边界.*Warm the chair/);
+  assert.doesNotMatch(edited.body.prompt,/<bbox>|<point>/);
+  assert.equal(edited.body.mask,undefined);
+});
+
 test('structured canvas output rejects unexpected operations and accepts editable nodes', () => {
   const {body} = mapUpstream({...base,model:'openai-text',operation:'diagram'},providers['openai-text'],[]);
   assert.equal(body.text.format.strict,true);
@@ -137,4 +153,17 @@ test('gateway enforces same origin, authorization, idempotency, durable budget, 
   assert.equal((await request(reopened,'POST','/api/jobs',{...base,id:'req_budget-job'})).status,429);
   assert.equal((await request(reopened,'GET','/api/jobs/'+base.id)).body.status,'success');
   assert.equal(calls,3);
+});
+
+test('single-model acceptance mode blocks other externally configured models', async t => {
+  const root = fileURLToPath(new URL('../test-results/', import.meta.url));
+  await mkdir(root,{recursive:true});
+  const directory = await mkdtemp(join(root,'zeno-model-gate-'));
+  t.after(() => rm(directory,{force:true,recursive:true}));
+  const gateway = createGateway({directory,env:{...env,ZENO_MAX_PAID_CALLS:'2',ZENO_ONLY_MODEL:'seedream-4'},
+    upstream:async () => assert.fail('Out-of-scope request reached upstream')});
+  const registry = (await request(gateway,'GET','/api/models')).body;
+  assert.deepEqual(registry.filter(m=>m.ready).map(m=>m.id),['mock','seedream-4']);
+  assert.equal(registry.find(m=>m.id==='seedream-4').remaining,2);
+  assert.equal((await request(gateway,'POST','/api/jobs',base)).status,503);
 });

@@ -41,6 +41,7 @@ v1 新增的可选字段有 `role`、`intent`、`referenceIds` 与 `creativeCont
 
 - 原有内部蒙版用不透明区域标明编辑区。GPT Image 转为编辑区透明的 PNG，并保证尺寸与第一张输入相同。首张图为目标，其余图像为明确指定的参考。固定传输尺寸用比例居中算法映射。本地合成以原始选区为准。
 - Seedream 5.0 Flash 使用 `图1<point>…</point>` 或 `图1<bbox>…</bbox>`，由传输图像坐标换算到 0–999。自由圈选和笔划转换为边框引导，最终仍以逐像素本地蒙版合成和验证。Seedream 接口的固定尺寸和响应编码在服务侧转换。 [官方坐标标签](https://docs.volcengine.com/docs/ark/seedream-5-0-pro-editing-guide?lang=zh) · [官方图像 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=en)
+- Seedream 4.0 注册为 `seedream-4`，保持已有 `seedream` 的 Flash 含义。4.0 以图生图配合自然语言区域提示，显式关闭组图。Pixel Lock 使用与 Flash 相同的本地蒙版和最终 PNG 验证。 [官方图像 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh)
 - 文本模型返回限定为文本、矩形和椭圆的结构化节点。网关再次验证类型和长度，画布将有效节点一次写入分组。
 - 严格像素验证适用合成完成并再次解码的最终 PNG。模型拟合程度、局部视觉一致性与边界质量由真实案例验证。
 

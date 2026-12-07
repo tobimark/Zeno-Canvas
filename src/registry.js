@@ -5,6 +5,9 @@ export const MODELS = [
   {id:'seedream', name:'Seedream 5.0 Flash', provider:'火山方舟', ready:false, verification:'documented',
     operations:['image.generate','image.edit'], mask:'system', references:3, currency:'CNY',
     detail:'参考图与坐标引导 · 本地蒙版合成'},
+  {id:'seedream-4', name:'Seedream 4.0', provider:'火山方舟', ready:false, verification:'documented',
+    operations:['image.generate','image.edit'], mask:'system', references:3, currency:'CNY',
+    detail:'图生图提示 · 本地蒙版合成'},
   {id:'openai', name:'GPT Image 2.6 Flare', provider:'OpenAI', ready:false, verification:'documented',
     operations:['image.generate','image.edit'], mask:'native', references:3, currency:'USD',
     detail:'原生蒙版引导 · 本地蒙版合成'},
@@ -17,7 +20,7 @@ export const allowedRatios = ['auto', '1:1', '16:9', '9:16'];
 
 export function imageSize(model, ratio, width = 1, height = 1) {
   const shape = ratio === 'auto' ? (width / height > 1.18 ? '16:9' : height / width > 1.18 ? '9:16' : '1:1') : ratio;
-  const sizes = model === 'seedream'
+  const sizes = model === 'seedream' || model === 'seedream-4'
     ? {'1:1':[2048,2048], '16:9':[2048,1152], '9:16':[1152,2048]}
     : {'1:1':[1024,1024], '16:9':[1536,864], '9:16':[864,1536]};
   return sizes[shape];

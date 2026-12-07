@@ -78,6 +78,7 @@ const json = (res, status, value) => {
 export function createGateway({directory, env = process.env, upstream, timeoutMs = 150_000}) {
   const providers = paidProviders(env);
   const maxCalls = Number(env.ZENO_MAX_PAID_CALLS);
+  const selectedModel = env.ZENO_ONLY_MODEL?.trim();
   const enabled = Number.isInteger(maxCalls) && maxCalls > 0 && maxCalls <= 100;
   const jobs = new Map();
   const running = new Map();
@@ -85,7 +86,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
   let initialized;
   let queue = Promise.resolve();
   let assetBytes = 0;
-  const ready = provider => !!(enabled && provider?.key && provider?.reserve);
+  const ready = (id, provider) => !!(enabled && provider?.key && provider?.reserve && (!selectedModel || selectedModel === id));
 
   async function record(job) {
     const target = join(directory, job.id + '.json');
@@ -150,7 +151,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
     }
     const model = MODELS.find(item => item.id === request?.model);
     const provider = providers[model?.id];
-    requireValue(model && ready(provider), '当前模型尚未启用或缺少预算配置', 503);
+    requireValue(model && ready(model.id, provider), '当前模型尚未启用或缺少预算配置', 503);
     requireValue(request.approved === true, '该请求需要费用授权', 403);
     validate(request, model);
     requireValue(jobs.size < maxCalls, '网关授权调用次数已用完', 429);
@@ -167,7 +168,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
     }
     const mapped = mapUpstream(request, provider, inputs.map(input => input.bytes), mask?.bytes);
     const job = {id:request.id, status:'running', model:model.id, signature, createdAt:Date.now(),
-      billing:{estimated:provider.reserve,actual:null,currency:provider.currency,source:model.id === 'seedream' ? 'published-price' : 'operator-reservation'}};
+      billing:{estimated:provider.reserve,actual:null,currency:provider.currency,source:provider.priceSource || 'operator-reservation'}};
     await record(job);
     const controller = new AbortController();
     running.set(job.id, controller);
@@ -185,12 +186,13 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         if (enabled) await load();
         return json(res,200,MODELS.map(item => {
           const provider = providers[item.id];
-          return provider ? {...item,ready:ready(provider),configured:!!provider.key,
-            reserve:provider.reserve,remaining:ready(provider) ? Math.max(0, maxCalls - jobs.size) : 0} : item;
+          return provider ? {...item,ready:ready(item.id,provider),configured:!!provider.key,
+            excluded:!!selectedModel && selectedModel !== item.id,priceSource:provider.priceSource,
+            reserve:provider.reserve,remaining:ready(item.id,provider) ? Math.max(0, maxCalls - jobs.size) : 0} : item;
         }));
       }
       if (req.method === 'POST' && path === '/api/assets') {
-        requireValue(Object.values(providers).some(ready), '当前未启用外部模型', 503);
+        requireValue(Object.entries(providers).some(([id,provider]) => ready(id,provider)), '当前未启用外部模型', 503);
         const bytes = await body(req, 'image/png', maxAssetBytes);
         const size = pngDimensions(bytes);
         for (const [id, asset] of assets) if (asset.expires <= Date.now()) {

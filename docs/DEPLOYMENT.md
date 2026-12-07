@@ -4,13 +4,28 @@
 
 运行 `npm start`，打开 [Zeno Canvas](http://127.0.0.1:4173/)。默认是 Canvas Mock。网关仅监听本机，依赖同源访问。多人或远程部署需要另行加入身份认证、用户隔离、TLS、持久队列与端点授权。
 
-## 启用 Seedream 5.0 Flash
+## Seedream 4.0 免费额度验收
+
+在火山方舟「开通管理 → 视觉模型」核对 `doubao-seedream-4-0-20260415`，确认至少还有两张可用于在线 API 的免费额度。有可抵扣额度时由方舟结算，按量价为 ¥0.20/张。网关控制调用次数，账户抵扣结果以方舟账单为准。
+
+在已经配置 `ARK_API_KEY` 的 PowerShell 终端中，停止旧版 Zeno 服务后运行以下命令。该进程只启用 Seedream 4.0 外部模型，按当前网关账本累计最多接受两次外部调用。
+
+```powershell
+$env:ZENO_ONLY_MODEL = "seedream-4"
+$env:ZENO_MAX_PAID_CALLS = "2"
+npm start
+```
+
+终端还没有密钥时，可以用 `$env:ARK_API_KEY = Read-Host "火山方舟 API Key" -MaskInput` 在本机输入。启动后保留该终端，让浏览器通过本地服务执行两项验收。按量价只是费用上限估算，免费额度与实际费用由方舟控制台核对。[官方开通管理](https://console.volcengine.com/ark/region%3Acn-beijing/openManagement) · [官方定价](https://docs.volcengine.com/docs/ark/model-pricing?lang=zh&redirect=1)
+
+## Seedream 5.0 Flash
 
 1. 在火山方舟控制台开通 `doubao-seedream-5-0-flash-260915`。确认账号可调用、额度和计费规则。服务使用北京区 Ark 官方接口。
-2. 用 PowerShell 7 从工程目录执行。下例将网关账本上的累计授权次数设置为两次，按单张输出公开价 ¥0.12 预计合计至多 ¥0.24。供应商最终账单由账户查看。
+2. 取得付费授权后，用 PowerShell 7 从工程目录执行。下例将网关账本上的累计授权次数设置为两次，按单张输出公开价 ¥0.12 预计合计至多 ¥0.24。供应商最终账单由账户查看。
 
 ```powershell
 $env:ARK_API_KEY = Read-Host "火山方舟 API Key" -MaskInput
+$env:ZENO_ONLY_MODEL = "seedream"
 $env:ZENO_MAX_PAID_CALLS = "2"
 npm start
 ```

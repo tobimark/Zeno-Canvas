@@ -6,7 +6,8 @@ const ark = 'https://ark.cn-beijing.volces.com/api/v3';
 export function paidProviders(env) {
   const dollars = key => Number(env[key]) > 0 && Number.isFinite(Number(env[key])) ? Number(env[key]) : null;
   return {
-    seedream:{key:env.ARK_API_KEY, model:'doubao-seedream-5-0-flash-260915', reserve:0.12, currency:'CNY'},
+    seedream:{key:env.ARK_API_KEY, model:'doubao-seedream-5-0-flash-260915', reserve:0.12, currency:'CNY', priceSource:'published-price'},
+    'seedream-4':{key:env.ARK_API_KEY, model:'doubao-seedream-4-0-20260415', reserve:0.20, currency:'CNY', priceSource:'published-price'},
     openai:{key:env.OPENAI_API_KEY, model:'gpt-image-2.6-flare', reserve:dollars('ZENO_OPENAI_RESERVE_USD'), currency:'USD'},
     'openai-text':{key:env.OPENAI_API_KEY, model:'gpt-5.4-mini-2026-03-17', reserve:dollars('ZENO_TEXT_RESERVE_USD'), currency:'USD'},
   };
@@ -70,9 +71,10 @@ export function mapUpstream(request, provider, images, mask) {
     }};
   }
   const size = request.transportSize?.join('x') || imageSize(request.model, request.output.ratio).join('x');
-  if (request.model === 'seedream') {
+  if (request.model === 'seedream' || request.model === 'seedream-4') {
     return {url:ark + '/images/generations', body:{
       model:provider.model, prompt, size, response_format:'b64_json', watermark:false,
+      ...(request.model === 'seedream-4' && {sequential_image_generation:'disabled'}),
       ...(images.length && {image:images.length === 1 ? asPNG(images[0]) : images.map(asPNG)}),
     }};
   }
