@@ -1,0 +1,67 @@
+{
+  "http": {
+    ".env": 404,
+    "local-data/gateway/": 404,
+    "docs/REVIEW_HANDOFF.md": 404,
+    "assets/../backend/gateway.mjs": 404,
+    ".git/config": 404,
+    "src/app.js": 200,
+    "crossSite": 403
+  },
+  "dialogs": [
+    {
+      "mentionsEdit": true,
+      "mentionsGenerate": false,
+      "mentionsPrice": true
+    },
+    {
+      "mentionsEdit": true,
+      "mentionsGenerate": false,
+      "mentionsPrice": true
+    }
+  ],
+  "sequence": [
+    {
+      "op": "image.edit",
+      "target": true,
+      "annotations": 1,
+      "images": 2,
+      "creative": "保留空间关系",
+      "bindingCount": 1,
+      "refs": 1
+    },
+    {
+      "op": "image.edit",
+      "target": true,
+      "annotations": 1,
+      "images": 2,
+      "creative": "保留空间关系",
+      "bindingCount": 1,
+      "refs": 1
+    }
+  ],
+  "protectedTotal": 14716068,
+  "releaseProtected": 9702474,
+  "tracked": 80,
+  "textFiles": 56,
+  "referenceNameHits": 0,
+  "secretPatternHits": 0,
+  "archiveMismatches": 0,
+  "base": "bb73c513c5f02c691601aab9a54c4f91e5fccb79",
+  "design": {
+    "interface-standards.png": {
+      "size": [
+        886,
+        438
+      ],
+      "sha256": "97ffa8d8f5b76a59d186972822566127beb299551b0f0a07aed6282705d5a94f"
+    },
+    "workbench-reference.png": {
+      "size": [
+        1586,
+        992
+      ],
+      "sha256": "af1e3e4bc937a88f84759440fab8f018e30e27995ee12fbdde890c65b5c05c09"
+    }
+  }
+}

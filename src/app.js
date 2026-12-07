@@ -1,22 +1,26 @@
-import {demoProject,emptyProject,validateProject,clone,uid,bounds,descendants,groupObjects,deleteObjects,makeHistory,clamp,safeImage} from './model.js';
-import {normalizePoint,rectFrom,rasterizeAnnotations,loadImage} from './visual.js';
-import {MODELS,buildRequest,describeConversions,executeRequest} from './providers.js';
-import {loadProject,saveProject,listProjects} from './storage.js';
+import {demoProject,emptyProject,exceedsProjectLimits,MAX_OBJECTS,clone,uid,bounds,descendants,groupObjects,deleteObjects,makeHistory,clamp,safeImage} from './model.js';
+import {addAsset,readInlineAsset,retainAssetURLs,assetForURL} from './assets.js';
+import {exportProjectFile,importProjectFile,prepareProject} from './project-file.js';
+import {normalizePoint,rectFrom,rasterizeAnnotations,loadImage,brushDiameter,sourcePoints} from './visual.js';
+import {MODELS,buildRequest,executeRequest} from './providers.js';
+import {loadProjectEntry,saveProject,listProjects,activateProject,readWorkspace,saveWorkspace} from './storage.js';
 import {icon} from './icons.js';
 import {composeSelection,editableAreas,inspectImages,selectionMask,selectionPreview} from './precision.js';
 import {refreshModels,recoverRemote} from './remote.js';
-import {availableVersions,canvasVersion,findEdit,mergeOptions,rememberVersion} from './edit-stack.js';
+import {availableVersions,canvasVersion,findEdit,mergeOptions,rememberVersion,orderedVersions} from './edit-stack.js';
+import {buildOperationPlan,operationLabels,providerPrompt,resolveOperation} from './operation.js';
+import {wireCompareView} from './compare-view.js';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const attr=esc;const btn=(action,ico,label='',extra='')=>`<button type="button" class="icon-btn ${extra}" data-act="${action}" title="${attr(label)}" aria-label="${attr(label)}">${icon(ico)}</button>`;
 const toolbar=[['select','cursor','选择','V'],['hand','hand','平移','H'],['text','text','文本','T'],['note','note','便签','N'],['image','image','导入图片','I'],['rect','square','矩形','R'],['ellipse','circle','椭圆','E'],['stroke','pen','画笔','P'],['arrow','arrow','箭头','A'],['frame','frame','分组框','F'],['annotate','scan','AI 视觉标注','M']];
 const annotationTools=[['ellipse','circle','圈选'],['rect','square','矩形框选'],['brush','brush','涂抹'],['lasso','lasso','自由圈选'],['point','point','点选'],['arrow','arrow','箭头标注']];
-const modes=[['auto','自动识别'],['image.generate','图像生成'],['image.edit','局部编辑'],['text.generate','文本卡片'],['diagram','结构图'],['layout','整理布局']];
+const modes=[['auto','自动识别'],...Object.entries(operationLabels)];
 let project;let history;let selection=new Set();let explicitRefs=new Set();let activeSource=null;let targetPinned=false;let annoRole='edit';let replacingRegion=null;let expanded=true;let tool='select';let annoTool='ellipse';let view={x:0,y:0,z:1};let pointer=null;let draft=null;let prompt='将圈选的沙发改为浅米色布艺，其他保持不变。';let mode='auto';let model='mock';let ratio='auto';let busy=null;let panel='';let tab='objects';let showAnnotMenu=false;let space=false;let copyBuffer=[];let saveChain=Promise.resolve();let saveTimer;let saveGeneration=0;let switching=false;let toastTimer;
 const app=$('#app');
 app.innerHTML=`
 <header class="topbar"><div class="brand"><img src="assets/zeno-symbol.svg" alt=""/><strong>Zeno Canvas</strong></div><div class="top-divider"></div><button class="project-name" data-act="project-menu">${icon('folder',17)}<span id="project-name"></span>${icon('chevron',13)}</button><div class="save-state" id="save-state"><span class="status-dot"></span>本地保存</div><div class="top-spacer"></div><button class="quiet-btn" data-act="export">${icon('download',16)}<span>导出</span></button><button class="quiet-btn" data-act="settings">${icon('settings',17)}<span>模型</span></button><button class="quiet-btn" data-act="composer" aria-controls="composer" aria-expanded="true">${icon('spark',16)}<span>指令</span></button><button class="quiet-btn" data-act="panel">${icon('panel',17)}<span>工作台</span></button><div class="top-divider short"></div>${btn('help','info','帮助')}</header>
-<main id="viewport" tabindex="0" aria-label="无限画布"><div id="world"></div><div id="marquee" hidden></div></main>
+<main id="viewport" tabindex="0" aria-label="无限画布"><div id="world"></div><div class="empty-canvas" id="empty-canvas" hidden><button class="quiet-btn" data-act="empty-import">导入图片</button><span>拖入或粘贴图片</span><button class="icon-btn" data-act="dismiss-empty" aria-label="关闭提示">×</button></div><div id="marquee" hidden></div></main>
 <aside id="tools" class="toolbar" aria-label="画布工具"></aside><div id="annot-menu" class="popover" hidden></div>
 <div id="floating" class="object-toolbar" hidden></div>
 <div class="hint-bar" id="hint-bar" hidden></div>
@@ -24,12 +28,14 @@ app.innerHTML=`
 <div class="bottom-left"><div class="nav-controls">${btn('undo','undo','撤销 Ctrl+Z')}${btn('redo','redo','重做 Ctrl+Shift+Z')}<span class="tiny-sep"></span>${btn('zoom-out','minus','缩小')}<button id="zoom-label" class="zoom-label" data-act="fit" title="适应画布">100%</button>${btn('zoom-in','plus','放大')}${btn('fit','fit','适应全部对象')}</div></div>
 <div class="mini-map" id="minimap" title="点击定位画布"></div>
 <aside class="inspector" id="inspector" hidden></aside><div id="modal-root"></div><div class="toast" id="toast" role="status" hidden></div>
-<input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><input id="project-input" type="file" accept="application/json,.json" hidden>
+<input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><input id="project-input" type="file" accept="application/json,.json,.zeno" hidden>
 `;
 const vp=$('#viewport'), world=$('#world');
 let coveragePreview;
 let objectNodes=new Map();
 let lineageLinks;
+let documentState;
+let dismissedEmpty=false;
 function getObject(id){return project.objects.find(o=>o.id===id);}
 function getSelected(){return project.objects.filter(o=>selection.has(o.id));}
 function contexts(){
@@ -42,37 +48,82 @@ function contexts(){
  for(const id of ids)if(!getObject(id)){const version=canvasVersion(project,id);if(version)objects.push(version);}
  return objects;
 }
-function rememberWorkspace(){
- project.settings={...project.settings,workspace:{prompt,mode,model,ratio,activeSource,targetPinned,explicitRefs:[...explicitRefs],view:{...view},expanded}};
+function workspace(){
+ return {prompt,mode,model,ratio,activeSource,targetPinned,explicitRefs:[...explicitRefs],expanded};
+}
+function save(){
+ saveWorkspace(project.id,{...workspace(),view:{...view}});
+}
+function documentSnapshot(){
+ return {...project,settings:{...project.settings,workspace:workspace()}};
 }
 function setActiveSource(id,pinned=false){activeSource=id;targetPinned=pinned;}
 function showComposer(value=true){expanded=value;renderComposer();if(value)$('#prompt').focus();}
-function persist(snapshot=structuredClone(project)){
+function saveStatus(label,kind=''){
+ $('#save-state').innerHTML=`<span class="status-dot ${kind}"></span>${esc(label)}`;
+}
+function persist(){
+ clearTimeout(saveTimer);
+ const state=documentState;
+ if(state.recovery||state.saved===state.changed)return saveChain.catch(()=>{});
+ const snapshot=structuredClone(documentSnapshot());
+ const change=state.changed;
  const generation=++saveGeneration;
- $('#save-state').innerHTML='<span class="status-dot pending"></span>保存中';
- saveChain=saveChain.catch(()=>{}).then(()=>saveProject(snapshot)).then(()=>{
-  if(generation===saveGeneration)$('#save-state').innerHTML='<span class="status-dot"></span>本地保存';
+ saveStatus('保存中','pending');
+ saveChain=saveChain.catch(()=>{}).then(async()=>{
+  if(state.saved>=change)return;
+  const saved=await saveProject({...snapshot,id:state.id,name:snapshot.id===state.id?snapshot.name:state.conflictName||snapshot.name,
+    ...(state.conflictOf&&{conflictOf:state.conflictOf})},
+  {expectedRevision:state.revision,legacy:state.legacy,activate:state.activate});
+  Object.assign(state,{id:saved.id,revision:saved.revision,legacy:false,activate:false,saved:change});
+  if(saved.conflict){
+   state.conflictName=saved.name;
+   state.conflictOf=saved.conflictOf;
+   if(documentState===state){
+    project.id=saved.id;
+    project.name=saved.name;
+    project.conflictOf=saved.conflictOf;
+    $('#project-name').textContent=project.name;
+    save();
+    toast('另一标签已保存新修改，当前工作已另存为冲突副本。');
+   }
+  }
+  if(documentState===state&&generation===saveGeneration&&state.saved===state.changed)saveStatus('本地保存');
  });
  saveChain.catch(()=>{
-  if(generation===saveGeneration)$('#save-state').innerHTML='<span class="status-dot error"></span>保存失败';
-  toast('本地存储失败，请导出项目备份。');
+  if(documentState===state&&generation===saveGeneration){
+   saveStatus('保存失败','error');
+   toast('本地存储失败，当前修改仍可导出。');
+  }
  });
  return saveChain;
 }
-function save(){
+function queueDocument(){
+ if(documentState.recovery)return;
+ documentState.changed++;
+ save();
  clearTimeout(saveTimer);
  saveGeneration++;
- rememberWorkspace();
- $('#save-state').innerHTML='<span class="status-dot pending"></span>保存中';
- saveTimer=setTimeout(()=>persist(),180);
+ saveStatus('保存中','pending');
+ saveTimer=setTimeout(()=>void persist().catch(()=>{}),180);
 }
-function flush(){
- clearTimeout(saveTimer);
- rememberWorkspace();
- return persist();
+function commit(){
+ project.updatedAt=Date.now();
+ try{
+  if(documentState.recovery)throw Error('此项目以只读方式打开，请先另存可编辑副本。');
+  prepareProject(documentSnapshot());
+ }catch(error){
+  project={...history.current,id:documentState.id};
+  selection=new Set([...selection].filter(id=>getObject(id)));
+  if(!getObject(activeSource))setActiveSource(null);
+  render();toast(error.message);return false;
+ }
+ history.commit(documentSnapshot());
+ queueDocument();
+ render();
+ return true;
 }
-function commit(){project.updatedAt=Date.now();rememberWorkspace();history.commit(project);save();render();}
-function restore(p){if(!p)return;p.versions={...p.versions,...project.versions};p.jobs=project.jobs;project=p;selection=new Set([...selection].filter(id=>getObject(id)));explicitRefs=new Set([...explicitRefs].filter(id=>getObject(id)));if(!getObject(activeSource))setActiveSource(null);save();render();}
+function restore(p){if(!p||documentState.recovery)return;p.versions={...p.versions,...project.versions};p.jobs=project.jobs;if(p.id!==project.id)p.name=project.name;p.id=project.id;p.conflictOf=project.conflictOf;project=p;selection=new Set([...selection].filter(id=>getObject(id)));explicitRefs=new Set([...explicitRefs].filter(id=>getObject(id)));if(!getObject(activeSource))setActiveSource(null);queueDocument();render();}
 function toast(msg){const t=$('#toast');t.innerHTML=`${icon('info',17)}<span>${esc(msg)}</span>`;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,2800);}
 function setTool(t){if(t!=='annotate')replacingRegion=null;tool=t;showAnnotMenu=t==='annotate';renderTools();renderFloating();renderHint();vp.dataset.tool=t;}
 function renderTools(){
@@ -80,7 +131,7 @@ function renderTools(){
  const menu=$('#annot-menu');menu.hidden=!showAnnotMenu;menu.innerHTML=`<div class="popover-title">${annoRole==='protect'?'绘制保护区':'绘制编辑区'}</div>${annotationTools.filter(([t])=>annoRole!=='protect'||!['point','arrow'].includes(t)).map(([t,i,l])=>`<button class="menu-row ${annoTool===t?'active':''}" data-anno="${t}">${icon(i,17)}<span>${l}</span>${annoTool===t?icon('check',15):''}</button>`).join('')}<div class="menu-divider"></div><button class="menu-row" data-act="clear-annotations">${icon('trash',16)} 清除选中图片标注</button>`;
 }
 function renderHint(){const h=$('#hint-bar');h.hidden=tool!=='annotate';h.innerHTML=`${icon('scan',16)} <span>${annoRole==='protect'?'保护区':'编辑区'} · ${esc(annotationTools.find(t=>t[0]===annoTool)?.[2])}</span><button data-act="exit-annot" title="退出标注">Esc ${icon('x',13)}</button>`;}
-function selectionSvg(a){const color=a.role==='protect'?'#9caefe':a.type==='point'||a.type==='arrow'?'#f0aa68':'#b7fa52';const st=`stroke="${color}" stroke-width="2.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"`;if(a.type==='rect')return `<rect x="${a.x*1000}" y="${a.y*1000}" width="${a.w*1000}" height="${a.h*1000}" fill="${color}" fill-opacity=".08" ${st} stroke-dasharray="6 4"/>`;if(a.type==='ellipse')return `<ellipse cx="${(a.x+a.w/2)*1000}" cy="${(a.y+a.h/2)*1000}" rx="${a.w*500}" ry="${a.h*500}" fill="${color}" fill-opacity=".04" ${st}/>`;if(a.type==='point')return `<circle cx="${a.x*1000}" cy="${a.y*1000}" r="19" fill="${color}" fill-opacity=".18" ${st}/><circle cx="${a.x*1000}" cy="${a.y*1000}" r="4" fill="${color}"/>`;const pts=(a.points||[]).map(p=>`${p[0]*1000},${p[1]*1000}`).join(' ');if(a.type==='lasso')return `<polygon points="${pts}" fill="${color}" fill-opacity=".08" ${st}/>`;if(a.type==='brush')return `<polyline points="${pts}" stroke="${color}" stroke-opacity=".42" stroke-width="${(a.width||.035)*1000}" stroke-linejoin="round" stroke-linecap="round" fill="none"/>`;if(a.type==='arrow'){const end=a.points?.at(-1)||[0,0],start=a.points?.[0]||[0,0];const ang=Math.atan2(end[1]-start[1],end[0]-start[0]);const a1=[end[0]-.035*Math.cos(ang-.5),end[1]-.035*Math.sin(ang-.5)],a2=[end[0]-.035*Math.cos(ang+.5),end[1]-.035*Math.sin(ang+.5)];return `<polyline points="${pts}" ${st} fill="none"/><polyline points="${a1[0]*1000},${a1[1]*1000} ${end[0]*1000},${end[1]*1000} ${a2[0]*1000},${a2[1]*1000}" ${st} fill="none"/>`;}return '';}
+function selectionSvg(a,image){const color=a.role==='protect'?'#9caefe':a.type==='point'||a.type==='arrow'?'#f0aa68':'#b7fa52';const st=`stroke="${color}" stroke-width="2.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"`;if(a.type==='rect')return `<rect x="${a.x*1000}" y="${a.y*1000}" width="${a.w*1000}" height="${a.h*1000}" fill="${color}" fill-opacity=".08" ${st} stroke-dasharray="6 4"/>`;if(a.type==='ellipse')return `<ellipse cx="${(a.x+a.w/2)*1000}" cy="${(a.y+a.h/2)*1000}" rx="${a.w*500}" ry="${a.h*500}" fill="${color}" fill-opacity=".04" ${st}/>`;if(a.type==='point')return `<circle cx="${a.x*1000}" cy="${a.y*1000}" r="19" fill="${color}" fill-opacity=".18" ${st}/><circle cx="${a.x*1000}" cy="${a.y*1000}" r="4" fill="${color}"/>`;const pts=(a.points||[]).map(p=>`${p[0]*1000},${p[1]*1000}`).join(' ');if(a.type==='lasso')return `<polygon points="${pts}" fill="${color}" fill-opacity=".08" ${st}/>`;if(a.type==='brush'){const {pixelWidth:w,pixelHeight:h}=image;const path=sourcePoints(a.points,w,h).map(point=>point.join(',')).join(' ');return `<svg width="1000" height="1000" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${path}" stroke="${color}" stroke-opacity=".42" stroke-width="${brushDiameter(a,w)}" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>`;}if(a.type==='arrow'){const end=a.points?.at(-1)||[0,0],start=a.points?.[0]||[0,0];const ang=Math.atan2(end[1]-start[1],end[0]-start[0]);const a1=[end[0]-.035*Math.cos(ang-.5),end[1]-.035*Math.sin(ang-.5)],a2=[end[0]-.035*Math.cos(ang+.5),end[1]-.035*Math.sin(ang+.5)];return `<polyline points="${pts}" ${st} fill="none"/><polyline points="${a1[0]*1000},${a1[1]*1000} ${end[0]*1000},${end[1]*1000} ${a2[0]*1000},${a2[1]*1000}" ${st} fill="none"/>`;}return '';}
 function refreshCoverage(image){
  const preview=coveragePreview;
  if(!preview?.width||preview.id!==image.id||!selection.has(image.id))return null;
@@ -119,7 +170,7 @@ function objectHTML(o,isDraft=false){
   const drawing=draft?.annotation&&draft.targetId===o.id;
   const anns=[...(o.annotations||[]),...(drawing?[draft.annotation]:[])];
   const coverage=drawing?null:refreshCoverage(o);
-  return `<div ${common}><div class="image-body"><img draggable="false" src="${safeImage(o.src)?attr(o.src):''}" alt="${attr(o.title||'图片')}"/>${coverage?`<img class="selection-coverage" src="${coverage.src}" alt="" aria-hidden="true"/>`:''}<svg class="annotation-layer${coverage?' with-coverage':''}" viewBox="0 0 1000 1000" preserveAspectRatio="none">${anns.map(selectionSvg).join('')}</svg>${anns.length?`<span class="annotation-indicator">${icon('scan',11)} ${anns.length} 个标注</span>`:''}${o.mock?'<span class="result-badge">MOCK</span>':''}</div><div class="object-label"><span>${esc(o.title||'图片')}</span><span class="label-meta">${o.demo?'示例素材':o.mock?'模拟结果':`${o.pixelWidth||''} × ${o.pixelHeight||''}`}</span></div>${handles}</div>`;
+  return `<div ${common}><div class="image-body"><img draggable="false" src="${safeImage(o.src)?attr(o.src):''}" alt="${attr(o.title||'图片')}"/>${coverage?`<img class="selection-coverage" src="${coverage.src}" alt="" aria-hidden="true"/>`:''}<svg class="annotation-layer${coverage?' with-coverage':''}" viewBox="0 0 1000 1000" preserveAspectRatio="none">${anns.map(a=>selectionSvg(a,o)).join('')}</svg>${anns.length?`<span class="annotation-indicator">${icon('scan',11)} ${anns.length} 个标注</span>`:''}${o.mock?'<span class="result-badge">MOCK</span>':''}</div><div class="object-label"><span>${esc(o.title||'图片')}</span><span class="label-meta">${o.demo?'示例素材':o.mock?'模拟结果':`${o.pixelWidth||''} × ${o.pixelHeight||''}`}</span></div>${handles}</div>`;
  }
  if(['text','note'].includes(o.kind))return `<div ${common}><div class="card-head"><span>${icon(o.kind==='note'?'note':o.mock?'spark':'text',15)}</span><strong>${esc(o.title|| (o.kind==='note'?'便签':'文本'))}</strong>${o.mock?'<span class="card-meta">MOCK</span>':''}</div><div class="card-text" data-editable="true">${esc(o.text||'双击编辑内容').replace(/\n/g,'<br>')}</div>${handles}</div>`;
  if(o.kind==='arrow'||o.kind==='stroke'){const pts=(o.points||[[0,0],[1,1]]).map(p=>`${p[0]*o.w},${p[1]*o.h}`).join(' ');let arrow='';if(o.kind==='arrow'){const p=o.points||[[0,0],[1,1]],end=p.at(-1),start=p[0],x=end[0]*o.w,y=end[1]*o.h,a=Math.atan2((end[1]-start[1])*o.h,(end[0]-start[0])*o.w);arrow=`<path d="M${x-13*Math.cos(a-.5)} ${y-13*Math.sin(a-.5)} L${x} ${y} L${x-13*Math.cos(a+.5)} ${y-13*Math.sin(a+.5)}" fill="none" stroke="#a3aaa1" stroke-width="2.4" stroke-linecap="round"/>`;}
@@ -143,20 +194,33 @@ function updateObjectGeometry(object){
  Object.assign(node.style,{left:object.x+'px',top:object.y+'px',width:object.w+'px',height:object.h+'px'});
 }
 function updateView(chrome=true){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.z})`;const s=20*view.z;vp.style.backgroundSize=`${s}px ${s}px`;vp.style.backgroundPosition=`${view.x}px ${view.y}px`;$('#zoom-label').textContent=`${Math.round(view.z*100)}%`;if(chrome){renderFloating();renderMinimap();}}
-function fitAll(){
- const b=bounds(project.objects);
+function usableCanvas(){
  const r=vp.getBoundingClientRect();
  const composer=$('#composer');
- const top=90;
+ const inspector=$('#inspector');
+ const left=95,top=90;
+ const right=inspector.hidden?r.width-95:Math.max(left+180,inspector.getBoundingClientRect().left-r.left-16);
  const bottom=composer.hidden?r.height-76:composer.getBoundingClientRect().top-r.top-22;
- const availableW=Math.max(180,r.width-190);
- const availableH=Math.max(110,bottom-top);
+ return {left,top,width:right-left,height:Math.max(110,bottom-top)};
+}
+function fitAll(){
+ const b=bounds(project.objects);
+ const {left,top,width:availableW,height:availableH}=usableCanvas();
  view.z=clamp(Math.min(availableW/Math.max(b.w,1),availableH/Math.max(b.h,1),1.1),.1,2.4);
- view.x=(r.width-b.w*view.z)/2-b.x*view.z;
+ view.x=left+(availableW-b.w*view.z)/2-b.x*view.z;
  view.y=top+(availableH-b.h*view.z)/2-b.y*view.z;
  updateView();
 }
-function focusObject(o){const r=vp.getBoundingClientRect(),x=o.x*view.z+view.x,y=o.y*view.z+view.y;const visible=x>70&&x+o.w*view.z<r.width-60&&y>65&&y+o.h*view.z<r.height-210;if(!visible){view.x=r.width*.5-(o.x+o.w/2)*view.z;view.y=(r.height-200)*.5-(o.y+o.h/2)*view.z;updateView();}}
+function focusObject(o){
+ if(!o)return;
+ const {left,top,width,height}=usableCanvas();
+ const x=o.x*view.z+view.x,y=o.y*view.z+view.y;
+ if(x>=left&&x+o.w*view.z<=left+width&&y>=top&&y+o.h*view.z<=top+height)return;
+ view.z=Math.max(.1,Math.min(view.z,width/o.w,height/o.h));
+ view.x=left+width/2-(o.x+o.w/2)*view.z;
+ view.y=top+height/2-(o.y+o.h/2)*view.z;
+ updateView();
+}
 function renderMinimap(){const r=vp.getBoundingClientRect(),b=bounds(project.objects),s=Math.min(122/(b.w+60),62/(b.h+60)),ox=8+(122-b.w*s)/2-b.x*s,oy=7+(62-b.h*s)/2-b.y*s;$('#minimap').innerHTML=`<svg viewBox="0 0 138 77" width="138" height="77">${project.objects.map(o=>`<rect x="${o.x*s+ox}" y="${o.y*s+oy}" width="${Math.max(1,o.w*s)}" height="${Math.max(1,o.h*s)}" rx="1" fill="${o.kind==='frame'?'#2a2e28':selection.has(o.id)?'#b7fa52':o.kind==='image'?'#7e847a':'#555b52'}" stroke="${o.kind==='frame'?'#3b4239':'none'}"/>`).join('')}<rect x="${-view.x/view.z*s+ox}" y="${-view.y/view.z*s+oy}" width="${r.width/view.z*s}" height="${r.height/view.z*s}" stroke="#a3aaa1" stroke-width="1" fill="none" rx="1"/></svg>`;$('#minimap').onclick=e=>{const svg=e.target.closest('svg');if(!svg)return;const rr=svg.getBoundingClientRect();const wx=((e.clientX-rr.left)*138/rr.width-ox)/s,wy=((e.clientY-rr.top)*77/rr.height-oy)/s;view.x=r.width/2-wx*view.z;view.y=r.height/2-wy*view.z;updateView();save();};}
 function renderFloating(){const el=$('#floating'),sels=getSelected();el.hidden=!sels.length||!!pointer||tool==='annotate';if(el.hidden)return;const b=bounds(sels);const r=vp.getBoundingClientRect();let x=view.x+(b.x+b.w/2)*view.z,y=view.y+b.y*view.z-13;const parent=sels.length===1&&getObject(sels[0].parent);if(parent&&b.y-parent.y<48)y=view.y+parent.y*view.z-30;el.style.left=`${clamp(x,180,r.width-180)}px`;el.style.top=`${r.top+Math.max(30,y)}px`;let actions=sels.length>1?`<button data-act="group">${icon('group',16)} 分组</button><button data-act="layout">${icon('align',16)} 整理</button>`:sels[0].kind==='image'?`<button class="ai-action" data-act="edit-image">${icon('spark',16)} 局部编辑</button><button data-act="image-inspector" title="检查图像">${icon('panel',16)} 检查</button><button data-act="add-reference">${icon('plus',16)} 引用</button>${sels[0].sourceId&&canvasVersion(project,sels[0].sourceId)?`<button data-act="go-source" title="查看原图">${icon('link',16)} 原图</button>`:''}<button data-act="download-image" title="下载图片" aria-label="下载图片">${icon('download',16)}</button>`:sels[0].kind==='frame'?`<button data-act="edit-object">${icon('edit',16)} 重命名</button><button data-act="ungroup">${icon('layers',16)} 解组</button>`:`<button data-act="edit-object">${icon('edit',16)} 编辑</button><button data-act="add-reference">${icon('plus',16)} 引用</button>`;el.innerHTML=actions+`<i></i><button data-act="duplicate" title="复制">${icon('copy',16)}</button><button data-act="delete" title="删除">${icon('trash',16)}</button>`;}
 function renderChips(){
@@ -182,14 +246,23 @@ function renderComposer(){
  $('#model').innerHTML=MODELS.map(item=>`<option value="${item.id}">${esc(item.name)}${item.ready?'':' · 未启用'}</option>`).join('');
  $('#model').value=selected.id;
  for(const option of $('#mode').options)option.disabled=option.value!=='auto'&&!selected.operations.includes(option.value);
- const operation=mode==='auto'?(getObject(activeSource)?.annotations?.length?'image.edit':selected.id==='openai-text'?'text.generate':'image.generate'):mode;
+ const source=getObject(activeSource);
+ const operation=resolveOperation(mode,selected.id,source);
+ const count=editableAreas(source?.annotations||[]).length;
+ const operationLabel=operation==='image.edit'&&source?.inheritedEdit?'继续编辑':operationLabels[operation];
+ if(!$('#effective-operation')){
+  const label=document.createElement('span');
+  label.id='effective-operation';label.className='effective-operation';
+  $('#run-button').before(label);
+ }
+ $('#effective-operation').textContent=operation==='image.edit'?`${operationLabel} · ${count} 区`:operationLabel;
  $('.ratio-wrap').hidden=selected.id==='mock'||!operation.startsWith('image.');
  $('#ratio').value=ratio;
  const priceLabel=selected.priceSource==='published-price'?'按量价':'费用预留';
  $('#mock-label').textContent=selected.id==='mock'?'Mock · ¥0':selected.ready?`${priceLabel} ${money(selected.reserve,selected.currency)}`:'未启用';
  const run=$('#run-button');
  run.innerHTML=icon(busy?'stop':'send',20);
- run.title=busy?'停止等待':'执行指令（Ctrl+Enter）';
+ run.title=busy?'停止等待':operationLabel+'（Ctrl+Enter）';
  run.setAttribute('aria-label',run.title);
  run.classList.toggle('running',!!busy);
  $('#job-progress').hidden=!busy;
@@ -218,16 +291,18 @@ function inspectorContent(image){
  <span>${esc(o.title||o.kind)}</span>${o.mock?'<small>MOCK</small>':''}</button>`).join('')||'<p class="muted">暂无对象</p>';
  if(tab==='jobs')return project.jobs.slice().reverse().map(j=>`<div class="job-row"><div>
  <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','image.merge':'合并版本','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
- <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败'})[j.status]||'未知')}</span></div>
+ <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败',unknown:'状态未知'})[j.status]||'未知')}</span></div>
  <p>${esc(j.request.prompt)}</p><small>${esc(j.request.model)}${j.billing?' · 预留 '+esc(money(j.billing.estimated,j.billing.currency))+' · 实际费用未知':''}</small>
  ${j.error?`<p>${esc(j.error)}</p>`:''}
  <div class="row-actions"><button class="text-btn" data-job="${attr(j.id)}">详情</button>
  ${['error','cancelled'].includes(j.status)?`<button class="text-btn" data-retry="${attr(j.id)}">恢复指令</button>`:''}
- ${j.status==='error'&&j.billing?`<button class="text-btn" data-recover="${attr(j.id)}">查询原任务</button>`:''}</div></div>`).join('')||'<p class="muted">暂无任务</p>';
- if(tab==='versions')return availableVersions(project).slice().reverse().map(o=>`<div class="version-row">
- <button class="object-row" data-version="${attr(o.id)}"><img src="${attr(o.src)}" alt=""/>
- <span>${esc(o.title)}${o.sourceId?`<small>${esc(versionProvenance(o))}</small>`:''}</span></button>
- ${o.sourceId?`<button class="text-btn" data-compare="${attr(o.id)}">对照</button>`:''}</div>`).join('')||'<p class="muted">暂无图像版本</p>';
+ ${['unknown','error','cancelled'].includes(j.status)&&j.billing?`<button class="${j.status==='unknown'?'secondary-btn compact':'text-btn'}" data-recover="${attr(j.id)}">查询原任务</button>`:''}</div>
+ ${j.status==='unknown'?`<code class="task-id">${esc(j.request.id)}</code>`:''}</div>`).join('')||'<p class="muted">暂无任务</p>';
+ if(tab==='versions')return orderedVersions(project).map(({object:o,number,record})=>`<div class="version-row">
+ <button class="object-row ${selection.has(o.id)?'active':''}" data-version="${attr(o.id)}" ${selection.has(o.id)?'aria-current="true"':''}><img src="${attr(o.src)}" alt=""/>
+ <span>${number?`<span class="version-number">V${number}</span> `:''}${esc(o.title)}
+ ${o.sourceId?`<small>${esc(versionProvenance(o))}</small>`:''}</span></button>
+ ${o.sourceId?`<button class="text-btn" data-compare="${attr(o.id)}" title="${record?.createdAt?attr(new Date(record.createdAt).toLocaleString()):'编辑对照'}">对照</button>`:''}</div>`).join('')||'<p class="muted">暂无图像版本</p>';
  const annotations=image.annotations||[];
  const hasRegions=editableAreas(annotations).length>0;
  const preview=hasRegions&&coveragePreview?.id===image.id?coveragePreview:null;
@@ -245,7 +320,7 @@ function inspectorContent(image){
  <button class="text-btn" aria-label="删除选区 ${i+1}" data-remove-region="${i}">${icon('trash',15)}</button></div>`).join('')}
  ${editableAreas(annotations).length&&mergeOptions(project,image).length?'<button class="secondary-btn merge-trigger" data-act="merge">从历史版本合并选区</button>':''}`;
 }
-function render(){if(!project)return;$('#project-name').textContent=project.name;renderWorld();renderTools();renderFloating();renderComposer();renderInspector();renderMinimap();renderHint();$('#app').querySelector('[data-act="undo"]').disabled=!history.canUndo;$('#app').querySelector('[data-act="redo"]').disabled=!history.canRedo;}
+function render(){if(!project)return;$('#empty-canvas').hidden=!!project.objects.length||dismissedEmpty;$('#project-name').textContent=project.name;renderWorld();renderTools();renderFloating();renderComposer();renderInspector();renderMinimap();renderHint();$('#app').querySelector('[data-act="undo"]').disabled=!history.canUndo;$('#app').querySelector('[data-act="redo"]').disabled=!history.canRedo;}
 function worldPoint(e){const r=vp.getBoundingClientRect();return [(e.clientX-r.left-view.x)/view.z,(e.clientY-r.top-view.y)/view.z];}
 function screenPoint(e){const r=vp.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
 function zoomAt(factor,x,y){const nz=clamp(view.z*factor,.1,4);const wx=(x-view.x)/view.z,wy=(y-view.y)/view.z;view.x=x-wx*nz;view.y=y-wy*nz;view.z=nz;updateView();}
@@ -253,6 +328,7 @@ vp.addEventListener('wheel',e=>{e.preventDefault();const [x,y]=screenPoint(e);if
 function makeShape(kind,x,y,w,h){return {id:uid(),kind,x,y,w:Math.max(w,1),h:Math.max(h,1),title:kind==='frame'?'新分组':kind==='text'?'文本卡片':kind==='note'?'便签':kind==='arrow'?'箭头':kind==='stroke'?'自由绘图':kind==='rect'?'矩形':'椭圆',...(['text','note'].includes(kind)?{text:kind==='note'?'记录一个想法…':'双击编辑文本…'}:{})};}
 function selectObject(id,shift=false){if(!shift)selection.clear();if(shift&&selection.has(id))selection.delete(id);else selection.add(id);const o=getObject(id);if(!targetPinned)activeSource=o?.kind==='image'?id:null;render();save();}
 vp.addEventListener('pointerdown',e=>{
+ if(e.target.closest('#empty-canvas'))return;
  if(e.button!==0&&e.button!==1)return;e.preventDefault();vp.focus();showAnnotMenu=false;renderTools();const w=worldPoint(e),s=screenPoint(e);const el=e.target.closest('[data-obj]');const o=el&&getObject(el.dataset.obj);const resize=e.target.closest('[data-resize]');
  if(space||tool==='hand'||e.button===1){pointer={type:'pan',start:s,view:{...view}};}
  else if(tool==='annotate'){
@@ -274,13 +350,19 @@ vp.addEventListener('pointermove',e=>{
  if(p.type==='drag'){const dx=w[0]-p.start[0],dy=w[1]-p.start[1];if(Math.abs(dx)+Math.abs(dy)>2)p.moved=true;if(p.moved){for(const ori of p.originals){const o=getObject(ori.id);o.x=ori.x+dx;o.y=ori.y+dy;updateObjectGeometry(o);}renderLinks();}}
  if(p.type==='resize'){const o=getObject(p.id),a=p.original,dx=w[0]-p.start[0],dy=w[1]-p.start[1];let nw=Math.max(40,a.w+(p.corner.includes('e')?dx:-dx)),nh=Math.max(30,a.h+(p.corner.includes('s')?dy:-dy));if(o.kind==='image'){const scale=Math.max(.15,nw/a.w);nw=a.w*scale;nh=a.h*scale;}o.x=p.corner.includes('w')?a.x+a.w-nw:a.x;o.y=p.corner.includes('n')?a.y+a.h-nh:a.y;o.w=nw;o.h=nh;updateObjectGeometry(o);renderLinks();}
  if(p.type==='marquee'){const b=rectFrom(p.start,s),el=$('#marquee');el.hidden=false;Object.assign(el.style,{left:b.x+'px',top:b.y+'px',width:b.w+'px',height:b.h+'px'});const wb=rectFrom(p.worldStart,w);selection=new Set([...p.prior,...project.objects.filter(o=>o.kind!=='frame'&&o.x>=wb.x&&o.y>=wb.y&&o.x+o.w<=wb.x+wb.w&&o.y+o.h<=wb.y+wb.h).map(o=>o.id)]);renderWorld();}
- if(p.type==='annot'){const o=getObject(p.id),a=draft.annotation,q=normalizePoint(...w,o);if(['rect','ellipse'].includes(a.type))Object.assign(a,rectFrom(p.start,q));else if(a.type==='arrow')a.points=[p.start,q];else if(a.type!=='point')a.points.push(q);const layer=objectNodes.get(o.id)?.querySelector('.annotation-layer');if(layer)layer.innerHTML=[...(o.annotations||[]),a].map(selectionSvg).join('');}
+ if(p.type==='annot'){const o=getObject(p.id),a=draft.annotation,q=normalizePoint(...w,o);if(['rect','ellipse'].includes(a.type))Object.assign(a,rectFrom(p.start,q));else if(a.type==='arrow')a.points=[p.start,q];else if(a.type!=='point')a.points.push(q);const layer=objectNodes.get(o.id)?.querySelector('.annotation-layer');if(layer)layer.innerHTML=[...(o.annotations||[]),a].map(annotation=>selectionSvg(annotation,o)).join('');}
  if(p.type==='draw'){const o=draft.object;if(['stroke','arrow'].includes(p.kind)){if(p.kind==='arrow')draft.raw=[p.start,w];else draft.raw.push(w);const pts=draft.raw,x=Math.min(...pts.map(q=>q[0])),y=Math.min(...pts.map(q=>q[1]));o.x=x;o.y=y;o.w=Math.max(1,Math.max(...pts.map(q=>q[0]))-x);o.h=Math.max(1,Math.max(...pts.map(q=>q[1]))-y);o.points=pts.map(q=>[(q[0]-x)/o.w,(q[1]-y)/o.h]);}else Object.assign(o,rectFrom(p.start,w),{w:Math.max(1,Math.abs(w[0]-p.start[0])),h:Math.max(1,Math.abs(w[1]-p.start[1]))});renderWorld();}
 });
 function finishPointer(){if(!pointer)return;const p=pointer;pointer=null;$('#marquee').hidden=true;if(p.type==='annot'){const o=getObject(p.id),a=draft.annotation;if(a.type==='point'||(['rect','ellipse'].includes(a.type)?a.w>.008&&a.h>.008:a.points?.length>(a.type==='lasso'?2:1))){if(replacingRegion&&o.annotations?.some(area=>area.id===replacingRegion.id)){
   o.annotations=o.annotations.map(area=>area.id===replacingRegion.id?a:area);
   setTool('select');
- }else o.annotations=[...(o.annotations||[]),a];
+ }else{
+  if(o.inheritedEdit&&a.role!=='protect'&&!['point','arrow'].includes(a.type)){
+   o.annotations=o.annotations.filter(area=>area.role==='protect');
+   delete o.inheritedEdit;
+  }
+  o.annotations=[...(o.annotations||[]),a];
+ }
  draft=null;commit();}else{draft=null;render();}}
  else if(p.type==='draw'){const o=draft.object;draft=null;if(o.w>5||o.h>5){if(o.kind==='frame')for(const c of project.objects)if(c.kind!=='frame'&&c.x>=o.x&&c.y>=o.y&&c.x+c.w<=o.x+o.w&&c.y+c.h<=o.y+o.h)c.parent=o.id;project.objects.push(o);selection=new Set([o.id]);setTool('select');commit();}else render();}
  else if((p.type==='drag'&&p.moved)||p.type==='resize')commit();else{render();save();}}
@@ -306,28 +388,69 @@ async function projectMenu(){
  <button class="menu-row" data-act="restore-demo">${icon('grid',18)} 打开新的示例</button>
  <button class="menu-row" data-act="import-project">${icon('upload',18)} 导入项目副本</button>
  <button class="menu-row" data-act="export">${icon('download',18)} 导出当前项目</button>
+ ${documentState.recovery?`<p class="recovery-note">${esc(documentState.recovery)}</p><button class="menu-row" data-act="rescue-copy">${icon('copy',18)} ${exceedsProjectLimits(project)?'另存选中对象':'另存可编辑副本'}</button>`:''}
  ${projects.filter(item=>item.id!==project.id).map(item=>`<button class="menu-row" data-project="${attr(item.id)}">${icon('folder',18)} ${esc(item.name)}</button>`).join('')}`);
 }
 function settingsMenu(){
  openModal('模型',MODELS.map(item=>`<div class="provider-row">
  <div class="provider-copy"><strong>${esc(item.name)}</strong><small>${esc(item.provider)} · ${esc(item.detail)}</small></div>
  <span class="provider-state ${item.ready?'ready':''}">${item.id==='mock'?'本地测试':item.ready?`已配置 · 剩余 ${item.remaining} 次`:item.excluded?'本次未启用':item.configured?'预算配置缺失':'未启用'}</span>
- ${item.ready?`<button class="secondary-btn compact" data-model-choice="${item.id}">使用</button>`:''}</div>`).join(''),true);
+ ${item.ready?`<button class="secondary-btn compact" data-model-choice="${item.id}">使用</button>`:''}</div>`).join('')+'<div class="modal-actions"><button class="text-btn" data-act="model-setup">本机配置说明</button></div>',true);
+}
+function modelSetup(){
+ openModal('本机模型配置',`<p>在运行 Zeno Canvas 的 PowerShell 终端设置模型 Key 和已授权的调用次数，然后重启网关。</p>
+ <pre class="json-view">ARK_API_KEY
+OPENAI_API_KEY
+ZENO_MAX_PAID_CALLS
+ZENO_MODEL_CALL_LIMITS</pre><p>OpenAI 模型另需设置相应预算预留。详细步骤见工程的 <code>docs/DEPLOYMENT.md</code>。</p>
+ <div class="modal-actions"><button class="secondary-btn" data-act="settings">返回模型</button></div>`);
 }
 function referenceMenu(){openModal('引用画布对象',`<button class="text-btn" data-act="creative-context">项目风格与约束</button><div class="reference-list">${project.objects.map(o=>`<label class="reference-row"><input type="checkbox" data-ref-check="${attr(o.id)}" ${(explicitRefs.has(o.id)||(!targetPinned&&selection.has(o.id)))?'checked':''}/>${o.kind==='image'?`<img src="${safeImage(o.src)?attr(o.src):''}" alt=""/>`:icon(o.kind==='frame'?'frame':o.kind==='note'?'note':'text',18)}<span>${esc(o.title||o.kind)}</span></label>`).join('')||'<p class="muted">画布中暂无对象</p>'}</div><div class="modal-actions"><button class="primary-btn" data-act="close-modal">完成</button></div>`);}
 function requestNow(){return buildRequest({prompt:prompt.trim(),mode,model,objects:contexts(),sourceId:activeSource,ratio,explicit:true,creativeContext:project.settings.creativeContext});}
+function planNow(){
+ const request=requestNow();
+ return buildOperationPlan(request,MODELS.find(item=>item.id===model),getObject(request.sourceId));
+}
 let previewReq=null;
-function requestPreview(req=requestNow()){previewReq=req;const conv=describeConversions(req);openModal('标准化请求预览',`<div class="notice">${icon('info',18)}<span>以下为独立于供应商的内部请求。标注坐标与蒙版可以导出；真实 API 参数转换由后端适配器完成。</span></div><div class="section-label">Image / Agent Request</div><pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre>${req.annotations?.length?`<div class="section-label">选区转换 · 0–999 示例</div><pre class="json-view small">${esc(JSON.stringify(conv.boxes999,null,2))}</pre>`:''}<div class="modal-actions wrap"><button class="secondary-btn" data-act="copy-request">${icon('copy',15)} 复制 JSON</button><button class="secondary-btn" data-act="download-request">${icon('download',15)} 下载 JSON</button>${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出 Mask PNG</button>':''}${req.annotations?.length?'<button class="secondary-btn" data-act="download-markup">导出 Markup PNG</button>':''}</div>`,true);}
+function requestPreview(request){
+ const plan=request?null:planNow();
+ const req=request||plan.request;
+ previewReq=req;
+ const compiled=plan?.providerPrompt||(req.planVersion===1&&req.model!=='mock'&&req.context
+   ?providerPrompt({...req,bindings:req.plan?.bindings}):'');
+ openModal('请求预览',`<div class="request-scope">${esc(operationLabels[req.operation]||req.operation)}
+ ${req.sourceId?` · ${esc(canvasVersion(project,req.sourceId)?.title||'图像')}`:''}
+ ${req.operation==='image.edit'?` · ${editableAreas(req.annotations||[]).length} 区`:''}</div>
+ ${plan?.error?`<p class="request-error" role="status">${esc(plan.error)}</p>`:''}
+ <pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre>
+ ${compiled?`<details><summary>发送给模型的完整文字</summary><pre class="json-view small">${esc(compiled)}</pre></details>`:''}
+ <div class="modal-actions wrap"><button class="secondary-btn" data-act="copy-request">复制 JSON</button>
+ <button class="secondary-btn" data-act="download-request">下载 JSON</button>
+ ${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出 Mask PNG</button>':''}
+ ${req.annotations?.length?'<button class="secondary-btn" data-act="download-markup">导出 Markup PNG</button>':''}</div>`,true);
+}
 function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑。选中图片后点击「局部编辑」，选择标注工具。滚轮缩放，空格拖拽平移。</p>`);}
 function download(data,name,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function downloadSrc(src,name){const a=document.createElement('a');a.href=src;a.download=name;a.click();}
 async function exportAnnotation(kind){const req=previewReq||requestNow();const o=canvasVersion(project,req.sourceId);if(!o?.src||!req.annotations?.length){toast('当前请求没有可导出的图片标注');return;}if(kind==='mask'&&!editableAreas(req.annotations).length){toast('当前请求没有可导出的编辑区');return;}try{const im=await loadImage(o.src);const c=kind==='mask'?selectionMask(req.annotations,im.naturalWidth,im.naturalHeight):rasterizeAnnotations(req.annotations,im.naturalWidth,im.naturalHeight,kind);c.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);downloadSrc(url,`${kind}-${o.id}.png`);setTimeout(()=>URL.revokeObjectURL(url),2000);}});}catch(e){toast(e.message);}}
-function exportProject(){rememberWorkspace();download(JSON.stringify(project,null,2),`${project.name.replace(/[\\/:*?"<>|]/g,'-')}.canvas.json`,'application/json');toast('已导出项目文件');}
-function openProject(p){
+async function exportProject(){
+ try{
+  const {blob,suffix}=await exportProjectFile(documentSnapshot());
+  const url=URL.createObjectURL(blob);
+  downloadSrc(url,project.name.replace(/[\\/:*?"<>|]/g,'-')+suffix);
+  setTimeout(()=>URL.revokeObjectURL(url),30_000);
+  toast('项目备份已生成');
+ }catch(error){toast(error.message||'无法导出项目');}
+}
+function openProject(p,{revision=0,recovery=null,legacy=false,activate=false}={}){
  project=p;
+ documentState={id:p.id,revision,recovery,legacy,activate,changed:0,saved:0};
  coveragePreview=null;
+ dismissedEmpty=false;
  history.reset(project);
- const workspace=project.settings.workspace;
+ retainAssetURLs(project);
+ copyBuffer=[];
+ const workspace=readWorkspace(p.id)||project.settings.workspace;
  selection=new Set();
  explicitRefs=new Set(Array.isArray(workspace?.explicitRefs)?workspace.explicitRefs:[]);
  activeSource=typeof workspace?.activeSource==='string'?workspace.activeSource:getObject('source')?.id||null;
@@ -343,24 +466,35 @@ function openProject(p){
  const stored=workspace?.view;
  if(stored&&[stored.x,stored.y,stored.z].every(Number.isFinite)&&stored.z>=.1&&stored.z<=4){view={...stored};updateView();}
  else fitAll();
+ saveStatus(recovery?'只读恢复':'本地保存',recovery?'error':'');
+ if(recovery)toast(recovery);
 }
 async function newProject(p,existing=false){
  if(switching)return;
  if(busy){toast('请先停止运行中的任务');return;}
  switching=true;
  try{
-  await flush();
-  if(existing)p=await loadProject(p);
-  else p={...p,id:uid('project'),jobs:p.jobs.map(job=>job.status==='running'?{...job,status:'error',error:'导入副本中断的任务，可恢复指令'}:job)};
-  if(!p)throw Error('项目无法读取');
-  openProject(p);save();void resumePending();
+  await persist();
+  if(existing){
+   const entry=await loadProjectEntry(p);
+   if(!entry)throw Error('项目无法读取');
+   await activateProject(entry.project.id);
+   openProject(entry.project,entry);
+  }else{
+   const copy={...p,id:uid('project'),jobs:p.jobs.map(job=>job.status==='running'?{...job,status:'error',error:'导入副本中断的任务，可恢复指令'}:job)};
+   const recovery=exceedsProjectLimits(copy)?'项目超出当前编辑上限，已打开只读副本。可导出原项目或拆分后继续。':null;
+   openProject(copy,{recovery,activate:true});
+   if(!recovery)queueDocument();
+  }
+  void resumePending();
  }catch(error){toast(error.message||'无法打开项目');}
  finally{switching=false;}
 }
-async function importImages(files,position){const target=project;const allowed=[...files].filter(f=>['image/png','image/jpeg','image/webp','image/gif'].includes(f.type));if(!allowed.length){toast('请选择 PNG、JPEG、WebP 或 GIF 图片');return;}let ids=[];let pos=position||[(-view.x+vp.clientWidth/2)/view.z-150,(-view.y+vp.clientHeight/2-100)/view.z-100];for(const [i,f] of allowed.entries()){try{if(f.size>16*1024*1024)throw Error('单张图片不能超过 16 MB');const src=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(f);});if(!safeImage(src))throw Error('图片格式不受支持');const im=await loadImage(src);if(im.naturalWidth*im.naturalHeight>40e6)throw Error('图片像素过大');const w=Math.min(380,Math.max(100,im.naturalWidth));const o={id:uid('img'),kind:'image',title:f.name.replace(/\.[^.]+$/,''),src,pixelWidth:im.naturalWidth,pixelHeight:im.naturalHeight,x:pos[0]+i*32,y:pos[1]+i*32,w,h:Math.max(1,w*im.naturalHeight/im.naturalWidth),annotations:[]};if(project!==target)return;project.objects.push(o);ids.push(o.id);}catch(e){toast(e.message||'图片导入失败');}}
+async function importImages(files,position){const state=documentState;const allowed=[...files].filter(f=>['image/png','image/jpeg','image/webp','image/gif'].includes(f.type));if(!allowed.length){toast('请选择 PNG、JPEG、WebP 或 GIF 图片');return;}if(state.recovery||allowed.length+project.objects.length>MAX_OBJECTS){toast('此项目只读或已达到对象上限');return;}let ids=[];const objects=[];let pos=position||[(-view.x+vp.clientWidth/2)/view.z-150,(-view.y+vp.clientHeight/2-100)/view.z-100];for(const [i,f] of allowed.entries()){try{if(f.size>16*1024*1024)throw Error('单张图片不能超过 16 MB');const {src}=await addAsset(f);const im=await loadImage(src);if(im.naturalWidth*im.naturalHeight>40e6)throw Error('图片像素过大');const w=Math.min(380,Math.max(100,im.naturalWidth));const o={id:uid('img'),kind:'image',title:f.name.replace(/\.[^.]+$/,''),src,pixelWidth:im.naturalWidth,pixelHeight:im.naturalHeight,x:pos[0]+i*32,y:pos[1]+i*32,w,h:Math.max(1,w*im.naturalHeight/im.naturalWidth),annotations:[]};if(documentState!==state)return;objects.push(o);ids.push(o.id);}catch(e){toast(e.message||'图片导入失败');}}
+ project.objects.push(...objects);
  if(ids.length){selection=new Set(ids);if(!targetPinned)activeSource=ids.at(-1);setTool('select');commit();toast(`已导入 ${ids.length} 张图片`);}}
-function duplicateObjects(){const originals=getSelected();if(!originals.length)return;const ids=descendants(project.objects,originals.map(o=>o.id));const map=new Map(ids.map(id=>[id,uid()]));const copies=project.objects.filter(o=>ids.includes(o.id)).map(o=>({...clone(o),id:map.get(o.id),x:o.x+24,y:o.y+24,title:(o.title||o.kind)+' 副本',...(map.has(o.parent)?{parent:map.get(o.parent)}:{parent:undefined})}));project.objects.push(...copies);selection=new Set(originals.map(o=>map.get(o.id)));commit();}
-function deleteSelected(){if(!selection.size)return;for(const image of getSelected())rememberVersion(project,image);deleteObjects(project,[...selection]);selection.clear();if(!getObject(activeSource))setActiveSource(null);explicitRefs=new Set([...explicitRefs].filter(id=>getObject(id)));commit();}
+function duplicateObjects(){const originals=getSelected();if(!originals.length)return;const ids=descendants(project.objects,originals.map(o=>o.id));if(project.objects.length+ids.length>MAX_OBJECTS){toast('复制后将超过 2,000 个对象，本次未复制。');return;}const map=new Map(ids.map(id=>[id,uid()]));const copies=project.objects.filter(o=>map.has(o.id)).map(o=>({...clone(o),id:map.get(o.id),x:o.x+24,y:o.y+24,title:(o.title||o.kind)+' 副本',...(map.has(o.parent)?{parent:map.get(o.parent)}:{parent:undefined})}));project.objects.push(...copies);selection=new Set(originals.map(o=>map.get(o.id)));commit();}
+function deleteSelected(){if(!selection.size)return;for(const image of getSelected())rememberVersion(project,image,{updateDraft:true});deleteObjects(project,[...selection]);selection.clear();if(!getObject(activeSource))setActiveSource(null);explicitRefs=new Set([...explicitRefs].filter(id=>getObject(id)));commit();}
 function arrangeObjects(ids){const objs=project.objects.filter(o=>ids.includes(o.id)&&o.kind!=='frame'&&!ids.includes(o.parent));if(objs.length<2)return;const b=bounds(objs);let x=b.x,y=b.y,rowH=0;const maxW=Math.max(500,b.w);for(const o of objs){if(x>b.x&&x+o.w>b.x+maxW){x=b.x;y+=rowH+42;rowH=0;}o.x=x;o.y=y;x+=o.w+24;rowH=Math.max(rowH,o.h);}for(const f of project.objects.filter(o=>o.kind==='frame')){const children=project.objects.filter(o=>o.parent===f.id);if(children.length){const cb=bounds(children);f.x=Math.min(f.x,cb.x-16);f.y=Math.min(f.y,cb.y-26);f.w=Math.max(f.w,cb.x+cb.w+16-f.x);f.h=Math.max(f.h,cb.y+cb.h+34-f.y);}}}
 function insertResult(result,req){
  const b=bounds(project.objects);
@@ -370,9 +504,11 @@ function insertResult(result,req){
  if(result.type==='image'){
   const w=Math.min(432,Math.max(180,result.width));
   const title=req.operation==='image.merge'?'合并版本':req.operation==='image.edit'?'编辑版本':'生成图像';
+  const inherits=req.operation==='image.edit'&&editableAreas(req.annotations||[]).length>0;
   obj={id:uid('img'),kind:'image',title:(isMock?'Mock · ':'')+title,...pos,w,
    h:Math.max(1,w*result.height/result.width),src:result.src,pixelWidth:result.width,pixelHeight:result.height,
-   annotations:[],sourceId:result.sourceId,mock:isMock,requestId:req.id};
+   annotations:inherits?clone(req.annotations):[],...(inherits&&{inheritedEdit:true}),
+   sourceId:result.sourceId,mock:isMock,requestId:req.id};
   project.objects.push(obj);rememberVersion(project,obj);
  }else if(result.type==='text'){
   obj={id:uid('text'),kind:'text',title:result.title,text:result.text,...pos,w:355,h:225,mock:isMock,requestId:req.id};
@@ -401,21 +537,32 @@ function taskAssets(request) {
 async function run(){
  if(busy){busy.controller.abort();return;}
  if(switching)return;
+ if(documentState.recovery){toast('请先另存可编辑副本');return;}
  if(!prompt.trim()){showComposer();toast('请输入任务指令');return;}
- const req=requestNow();
+ const plan=planNow();
+ const req=plan.request;
  const selected=MODELS.find(item=>item.id===req.model);
  if(!selected?.ready){settingsMenu();toast('请选择已启用的模型');return;}
- if(!selected.operations.includes(req.operation)){toast('请选择模型支持的任务类型');return;}
- if(req.operation==='image.edit'&&!req.sourceId){toast('请先设置编辑目标');return;}
- if(req.operation==='image.edit'&&!editableAreas(req.annotations).length){toast('请先绘制编辑区');return;}
- if(req.operation==='layout'&&req.context.length<2){toast('请至少选择两个对象');return;}
+ if(plan.error){toast(plan.error);return;}
+ if(project.objects.length>=MAX_OBJECTS&&req.operation!=='layout'){toast('项目已达到对象上限，请先移除对象');return;}
  if(req.model!=='mock'){
-  if(req.referenceIds.length>selected.references){toast(`当前模型最多接收 ${selected.references} 张参考图`);return;}
-  if(req.context.length>30){toast('外部模型最多接收 30 个上下文对象');return;}
+  const unfinished=project.jobs.some(job=>job.status==='unknown'&&job.request.model===req.model&&
+   job.request.sourceId===req.sourceId&&job.request.operation===req.operation&&job.request.prompt===req.prompt);
+  if(unfinished){panel='open';tab='jobs';renderInspector();toast('相同指令已有状态未知的任务，请先查询原任务。');return;}
   if(selected.remaining<=0){toast('网关授权调用次数已用完');return;}
+  if(req.operation==='image.edit'){
+   const target=getObject(req.sourceId);
+   const mask=selectionMask(req.annotations,target.pixelWidth,target.pixelHeight);
+   const rgba=mask.getContext('2d').getImageData(0,0,mask.width,mask.height).data;
+   mask.width=0;
+   if(!rgba.some((value,index)=>index%4===3&&value)){toast('编辑区已被完全保护');return;}
+  }
   const cost=money(selected.reserve,selected.currency);
   const billing=selected.priceSource==='published-price'?`按量价 ${cost}，适用的免费额度由供应商抵扣`:`本地预留 ${cost}，供应商按实际用量计费`;
-  if(!confirm(`将向 ${selected.provider} 发送指令与 ${req.referenceIds.length+(req.sourceId?1:0)} 张图片。${billing}，实际费用以供应商账单为准。继续？`))return;
+  const scope=req.operation==='image.edit'
+   ?`「${getObject(req.sourceId).title||'图像'}」 · ${plan.areaCount} 个编辑区，保护其余像素。\n`
+   :'';
+  if(!confirm(`${operationLabels[req.operation]}\n${scope}将向 ${selected.provider} 发送指令和 ${req.referenceIds.length+(req.sourceId?1:0)} 张图片。\n${billing}，实际费用以供应商账单为准。继续？`))return;
  }
  const snapshot=clone(taskAssets(req));
  for(const image of snapshot)rememberVersion(project,image);
@@ -427,26 +574,34 @@ async function performJob(job,objects,recovering=false){
  const paid=req.model!=='mock';
  busy={controller,event:recovering?'恢复执行记录':'准备执行',id:job.id};
  renderComposer();
- const options={objects,signal:controller.signal,onEvent:event=>{
+ const options={objects,signal:controller.signal,assetOutput:true,onEvent:event=>{
   if(busy?.id===job.id){busy.event=event;renderComposer();}
  },onSubmitted:async({fit})=>{
   job.fit=fit;
   job.billing={estimated:MODELS.find(item=>item.id===req.model).reserve,actual:null,currency:MODELS.find(item=>item.id===req.model).currency};
   if(!project.jobs.some(item=>item.id===job.id))project.jobs.push(job);
-  await flush();
+  queueDocument();
+  await persist();
  }};
  try{
   const result=recovering?await recoverRemote(req,{...options,fit:job.fit}):await executeRequest(req,options);
   controller.signal.throwIfAborted();
+  if(result.type==='image'&&result.src.startsWith('data:'))result.src=(await readInlineAsset(result.src)).src;
   const obj=insertResult(result,req);
   Object.assign(job,{status:'success',error:undefined,resultId:obj?.id||null,note:result.note,precision:result.precision,
     providerRequestId:result.providerRequestId,billing:result.billing||job.billing});
   setTool('select');
-  if(obj){focusObject(obj);if(obj.kind==='image')mode='auto';}
+  if(obj){
+   focusObject(obj);
+   if(obj.kind==='image'){
+    mode=obj.inheritedEdit?'image.edit':'auto';
+    if(obj.inheritedEdit)setActiveSource(obj.id,true);
+   }
+  }
   toast(result.note||'已添加到画布');
  }catch(error){
   const cancelled=error.name==='AbortError';
-  Object.assign(job,{status:cancelled?'cancelled':'error',error:cancelled?(paid?'本地已停止等待，远端执行与费用未知':'已停止'):(error.message||'执行失败'),
+  Object.assign(job,{status:error.name==='AdmissionUnknown'?'unknown':cancelled?'cancelled':'error',error:cancelled?(paid?'本地已停止等待，远端执行与费用未知':'已停止'):(error.message||'执行失败'),
     billing:error.billing||job.billing});
   toast(job.error);
  }finally{
@@ -492,30 +647,44 @@ function editRegion(object,index){
 }
 function pickVersion(id){
  const visible=getObject(id);
- if(visible){selectObject(id);focusObject(visible);save();return;}
+ if(visible){setActiveSource(id,true);selectObject(id);focusObject(visible);save();return;}
  const original=canvasVersion(project,id);
  if(!original)return;
  const obj={...clone(original),id:uid('img'),parent:undefined,restoredFrom:id,title:original.title+' · 分支'};
  obj.x=bounds(project.objects).x+bounds(project.objects).w+65;
- project.objects.push(obj);selection=new Set([obj.id]);setActiveSource(obj.id);commit();focusObject(obj);save();
+ project.objects.push(obj);selection=new Set([obj.id]);setActiveSource(obj.id,true);if(commit()){focusObject(obj);save();}
 }
 async function compareVersion(id){
  const result=canvasVersion(project,id);
  const source=canvasVersion(project,result?.sourceId);
  if(!source||!result){toast('该版本缺少源图');return;}
  const record=findEdit(project,result);
- openModal('编辑对照',`<div class="compare-grid">
- <figure><figcaption>源图</figcaption><img src="${attr(source.src)}" alt="编辑前"/></figure>
- <figure><figcaption>${result.mock?'Mock 结果':'当前版本'}</figcaption><img src="${attr(result.src)}" alt="编辑后"/></figure>
- <figure><figcaption>差异 <span class="compare-legend">橙色变化 · 蓝紫色保护</span></figcaption><div id="diff-preview" class="diff-preview">计算像素差异…</div></figure>
- </div><div class="compare-stats" id="compare-stats" role="status"></div>`,true);
+ const annotations=record?.request.annotations||[];
+ const image=(src,label)=>`<img src="${attr(src)}" alt="${label}"/>`;
+ openModal('编辑对照',`<div id="compare-view"><div class="compare-controls" aria-label="对照工具">
+ <button class="secondary-btn compact" data-compare-view="fit">适应</button>
+ <button class="secondary-btn compact" data-compare-view="actual">1:1</button>
+ <button class="secondary-btn compact" data-compare-view="region">定位编辑区</button>
+ <button class="secondary-btn compact" data-compare-view="overlay" aria-pressed="true">差异叠加</button>
+ ${record?`<button class="secondary-btn compact" data-compare-view="revise">修订选区</button>`:''}
+ <output aria-label="对照缩放"></output></div><div class="compare-grid">
+ <figure><figcaption>源图</figcaption><div class="compare-viewport" tabindex="0"><div class="compare-stage">${image(source.src,'编辑前')}</div></div></figure>
+ <figure><figcaption>${result.mock?'Mock 结果':'当前版本'}</figcaption><div class="compare-viewport" tabindex="0"><div class="compare-stage">${image(result.src,'编辑后')}</div></div></figure>
+ <figure><figcaption>差异 <span class="compare-legend">橙色变化 · 蓝紫色保护</span></figcaption><div class="compare-viewport" tabindex="0">
+ <div id="diff-preview" class="compare-stage">${image(result.src,'编辑后')}</div></div></figure>
+ </div><div class="compare-stats" id="compare-stats" role="status">计算像素差异…</div></div>`,true);
  const preview=$('#diff-preview');
+ wireCompareView($('#compare-view'),{width:result.pixelWidth,height:result.pixelHeight,annotations,onRevise:()=>{
+  closeModal();
+  restoreIntent(record);
+  beginAnnotation('edit');
+ }});
  try{
-  const metrics=await inspectImages(source,result.src,record?.request.annotations||[]);
+  const metrics=await inspectImages(source,result.src,annotations);
   if(!preview.isConnected)return;
-  preview.innerHTML=`<img src="${attr(result.src)}" alt=""/><img class="diff-overlay" src="${metrics.diffSrc}" alt="橙色为变化像素，蓝紫色为保护区域"/>`;
+  preview.insertAdjacentHTML('beforeend',`<img class="diff-overlay" src="${metrics.diffSrc}" alt="橙色为变化像素，蓝紫色为保护区域"/>`);
   $('#compare-stats').textContent=`${metrics.changed.toLocaleString()} 个变化像素${metrics.protectedPixels?` · ${metrics.protectedPixels.toLocaleString()} 个保护像素 · ${metrics.protectedChanges} 个保护像素变化`:''}`;
- }catch(error){preview.textContent=error.message;}
+ }catch(error){if(preview.isConnected)$('#compare-stats').textContent=error.message;}
 }
 function mergeDialog(){
  const base=getSelected().find(o=>o.kind==='image');
@@ -528,6 +697,7 @@ function mergeDialog(){
  <div class="modal-actions"><button type="submit" class="primary-btn">创建合并版本</button></div></form>`);
 }
 async function mergeVersion(baseId,donorId){
+ if(documentState.recovery){toast('请先另存可编辑副本');return;}
  if(busy){toast('请等待当前任务结束');return;}
  const base=getObject(baseId);
  const donor=base&&mergeOptions(project,base).find(o=>o.id===donorId);
@@ -540,7 +710,7 @@ async function mergeVersion(baseId,donorId){
   referenceIds:[donor.id],annotations:clone(base.annotations),prompt:'从 '+donor.title+' 合并所选区域'};
  closeModal();renderComposer();
  try{
-  const output=await composeSelection(base,donor.src,req.annotations);
+  const output=await composeSelection(base,donor.src,req.annotations,undefined,{assetOutput:true});
   controller.signal.throwIfAborted();
   rememberVersion(project,base);rememberVersion(project,donor);
   const obj=insertResult({type:'image',...output,sourceId:base.id},req);
@@ -571,8 +741,20 @@ app.addEventListener('click',e=>{
  if(recover){const job=project.jobs.find(item=>item.id===recover.dataset.recover);if(job&&!busy)void performJob(job,clone(taskAssets(job.request)),true);return;}
  const retry=e.target.closest('[data-retry]');if(retry){restoreIntent(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
  const a=e.target.closest('[data-act]');if(!a)return;if(a.classList.contains('modal-backdrop')&&e.target!==a)return;switch(a.dataset.act){
-  case 'project-menu':projectMenu();break;case 'settings':void refreshModels(MODELS).catch(()=>{}).then(()=>{settingsMenu();renderComposer();});break;case 'help':helpMenu();break;case 'panel':panel=panel?'':'open';renderInspector();break;case 'export':exportProject();break;case 'close-modal':closeModal();break;case 'new-project':newProject(emptyProject());break;case 'restore-demo':newProject(demoProject());break;case 'import-project':if(busy){toast('请先停止运行中的任务');break;}$('#project-input').click();break;case 'composer':showComposer(!expanded);save();break;
-  case 'image-inspector':panel='open';tab='image';renderInspector();break;
+  case 'project-menu':projectMenu();break;case 'settings':void refreshModels(MODELS).catch(()=>{}).then(()=>{settingsMenu();renderComposer();});break;case 'help':helpMenu();break;case 'panel':panel=panel?'':'open';renderInspector();if(panel)focusObject(getSelected()[0]);break;case 'export':exportProject();break;case 'empty-import':$('#image-input').click();break;case 'dismiss-empty':dismissedEmpty=true;$('#empty-canvas').hidden=true;break;case 'model-setup':modelSetup();break;case 'close-modal':closeModal();break;case 'new-project':newProject(emptyProject());break;case 'restore-demo':newProject(demoProject());break;case 'import-project':if(busy){toast('请先停止运行中的任务');break;}$('#project-input').click();break;case 'composer':showComposer(!expanded);save();break;
+  case 'rescue-copy':{
+   const snapshot=documentSnapshot();
+   if(exceedsProjectLimits(snapshot)){
+    const objects=getSelected();
+    if(!objects.length||objects.length>MAX_OBJECTS){toast('请选择至多 2,000 个要救援的对象');break;}
+    const ids=new Set(objects.map(object=>object.id));
+    const copy={...snapshot,objects:objects.map(object=>({...object,parent:ids.has(object.parent)?object.parent:undefined})),jobs:[],versions:{},relations:[]};
+    if(exceedsProjectLimits(copy)){toast('所选对象仍超出可编辑上限，完整档案可从原项目导出。');break;}
+    void newProject({...copy,name:project.name+' · 救援对象'});
+   }else void newProject({...snapshot,name:project.name+' · 恢复副本'});
+   break;
+  }
+  case 'image-inspector':panel='open';tab='image';renderInspector();focusObject(getSelected()[0]);break;
   case 'rename-image':{const image=getSelected().find(o=>o.kind==='image');if(image)editObject(image);break;}
   case 'creative-context':contextDialog();break;
   case 'target-image':{const image=getSelected().find(o=>o.kind==='image');if(image){setActiveSource(image.id,true);render();save();}break;}
@@ -582,7 +764,7 @@ app.addEventListener('click',e=>{
   case 'merge':mergeDialog();break;
   case 'undo':if(busy){toast('请先停止任务再撤销');break;}restore(history.undo());break;case 'redo':if(busy){toast('请先停止任务再重做');break;}restore(history.redo());break;case 'zoom-in':centerZoom(1.2);break;case 'zoom-out':centerZoom(1/1.2);break;case 'fit':fitAll();save();break;
   case 'reference-menu':referenceMenu();break;case 'add-reference':for(const id of selection)explicitRefs.add(id);renderChips();save();toast('已固定引用');break;case 'edit-image':beginAnnotation('edit');break;case 'exit-annot':setTool('select');break;case 'clear-annotations':{let changed=false;for(const o of getSelected())if(o.kind==='image'&&o.annotations?.length){o.annotations=[];changed=true;}showAnnotMenu=false;setTool('select');if(changed)commit();else toast('当前图片没有标注');break;}
-  case 'go-source':{const id=getSelected()[0]?.sourceId;if(id){setActiveSource(null);pickVersion(id);}break;}case 'edit-object':if(getSelected()[0])editObject(getSelected()[0]);break;case 'download-image':{const o=getSelected()[0];if(o?.kind==='image'){const ext=o.src.endsWith('.svg')?'svg':o.src.match(/^data:image\/([a-z]+);/)?.[1]||'png';downloadSrc(o.src,(o.title||'image')+'.'+ext);}break;}case 'duplicate':duplicateObjects();break;case 'delete':deleteSelected();break;case 'group':{const id=groupObjects(project,[...selection]);if(id){selection=new Set([id]);commit();}break;}case 'ungroup':{const id=[...selection][0];deleteObjects(project,[id]);selection.clear();commit();break;}case 'layout':arrangeObjects([...selection]);commit();break;
+  case 'go-source':{const id=getSelected()[0]?.sourceId;if(id){setActiveSource(null);pickVersion(id);}break;}case 'edit-object':if(getSelected()[0])editObject(getSelected()[0]);break;case 'download-image':{const o=getSelected()[0];if(o?.kind==='image'){const ext=o.src.endsWith('.svg')?'svg':assetForURL(o.src)?.blob.type.split('/')[1]||o.src.match(/^data:image\/([a-z]+);/)?.[1]||'png';downloadSrc(o.src,(o.title||'image')+'.'+ext);}break;}case 'duplicate':duplicateObjects();break;case 'delete':deleteSelected();break;case 'group':{const id=groupObjects(project,[...selection]);if(id){selection=new Set([id]);commit();}break;}case 'ungroup':{const id=[...selection][0];deleteObjects(project,[id]);selection.clear();commit();break;}case 'layout':arrangeObjects([...selection]);commit();break;
   case 'request-preview':requestPreview();break;case 'copy-request':navigator.clipboard?.writeText(JSON.stringify(previewReq,null,2)).then(()=>toast('已复制请求')).catch(()=>toast('无法复制，请下载 JSON'));break;case 'download-request':download(JSON.stringify(previewReq,null,2),'canvas-request.json','application/json');break;case 'download-mask':exportAnnotation('mask');break;case 'download-markup':exportAnnotation('markup');break;case 'run':run();break;
  }
 });
@@ -633,7 +815,7 @@ app.addEventListener('submit',e=>{e.preventDefault();
   closeModal();return;
  }
  if(e.target.id==='edit-form'){const o=getObject(e.target.dataset.id);if(o){o.title=$('#edit-title').value.trim()||o.title;if($('#edit-text'))o.text=$('#edit-text').value;commit();}closeModal();}else if(e.target.id==='rename-form'){project.name=$('#rename').value.trim()||project.name;commit();closeModal();}});
-app.addEventListener('change',e=>{const el=e.target;if(el.dataset.refCheck){if(el.checked)explicitRefs.add(el.dataset.refCheck);else{explicitRefs.delete(el.dataset.refCheck);selection.delete(el.dataset.refCheck);}renderWorld();renderChips();renderFloating();save();return;}if(el.id==='mode'){mode=el.value;renderComposer();save();}if(el.id==='model')setModel(el.value);if(el.id==='ratio'){ratio=el.value;save();}if(el.id==='image-input'){importImages(el.files);el.value='';}if(el.id==='project-input'){const f=el.files[0];if(f){if(f.size>100*1024*1024){toast('项目文件过大');}else f.text().then(JSON.parse).then(validateProject).then(newProject).catch(e=>toast(e.message||'导入失败'));}el.value='';}});
+app.addEventListener('change',e=>{const el=e.target;if(el.dataset.refCheck){if(el.checked)explicitRefs.add(el.dataset.refCheck);else{explicitRefs.delete(el.dataset.refCheck);selection.delete(el.dataset.refCheck);}renderWorld();renderChips();renderFloating();save();return;}if(el.id==='mode'){mode=el.value;renderComposer();save();}if(el.id==='model')setModel(el.value);if(el.id==='ratio'){ratio=el.value;save();}if(el.id==='image-input'){importImages(el.files);el.value='';}if(el.id==='project-input'){const f=el.files[0];if(f)void importProjectFile(f).then(newProject).catch(e=>toast(e.message||'导入失败'));el.value='';}});
 $('#prompt').addEventListener('input',e=>{prompt=e.target.value;save();});
 vp.addEventListener('dragover',e=>{e.preventDefault();vp.classList.add('drop-hover');});vp.addEventListener('dragleave',()=>vp.classList.remove('drop-hover'));vp.addEventListener('drop',e=>{e.preventDefault();vp.classList.remove('drop-hover');importImages(e.dataTransfer.files,worldPoint(e));});
 function isTyping(e){return ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)||e.target?.isContentEditable;}
@@ -654,6 +836,7 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('paste',e=>{if(isTyping(e))return;const files=[...e.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile());if(files.length){e.preventDefault();importImages(files);return;}if(copyBuffer.length){e.preventDefault();const copies=copyBuffer.map(o=>({...clone(o),id:uid(),parent:undefined,x:o.x+32,y:o.y+32,title:(o.title||o.kind)+' 副本'}));project.objects.push(...copies);selection=new Set(copies.map(o=>o.id));commit();}});
 window.addEventListener('resize',()=>{if(project)updateView();});
 async function resumePending(){
+ if(documentState.recovery)return;
  const active=project;
  for(const job of active.jobs.filter(item=>item.status==='running')){
   if(active!==project||busy)return;
@@ -661,11 +844,21 @@ async function resumePending(){
  }
 }
 (async()=>{
- let saved;
- try{saved=await loadProject();}catch{saved={...demoProject(),id:uid('project')};toast('无法读取原项目，已打开新的示例');}
- if(!saved)saved=demoProject();
- history=makeHistory(saved,30);
- openProject(saved);save();
+ let entry;
+ try{entry=await loadProjectEntry();}catch{
+  entry={project:{...demoProject(),id:uid('project')},recovery:'原项目无法读取，已保留原记录。请从项目菜单打开其他项目或导入备份。'};
+ }
+ const initial=!entry;
+ if(initial)entry={project:demoProject(),activate:true};
+ history=makeHistory(entry.project,30);
+ openProject(entry.project,entry);
+ if(initial||entry.legacy){documentState.activate=true;queueDocument();}
  void refreshModels(MODELS).then(renderComposer).catch(()=>{});
  void resumePending();
 })();
+window.addEventListener('beforeunload',event=>{
+ if(!documentState?.recovery&&documentState?.saved!==documentState?.changed){
+  event.preventDefault();
+  event.returnValue='';
+ }
+});

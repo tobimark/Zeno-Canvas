@@ -1,9 +1,16 @@
 /** Canonical project model. Coordinates are in world units; image annotations are normalized [0,1]. */
+import {isAssetURL} from './assets.js';
+
 export const VERSION = 1;
+export const MAX_OBJECTS = 2000;
+export const MAX_VERSIONS = 4000;
+export const MAX_ANNOTATIONS = 500;
 export const uid = (prefix='obj') => `${prefix}_${globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2)}`;
-export const clone = obj => JSON.parse(JSON.stringify(obj));
+export const clone = structuredClone;
 export const clamp = (n,min,max) => Math.min(max,Math.max(min,n));
-export const safeImage = src => typeof src==='string' && (/^assets\/[a-z\d._-]+\.(svg|png|jpe?g|webp)$/i.test(src) || /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(src));
+export const safeImage = (src, runtime = true) => typeof src==='string' && (
+  (runtime && isAssetURL(src)) || /^assets\/[a-z\d._-]+\.(svg|png|jpe?g|webp)$/i.test(src) ||
+  /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(src));
 export const demoProject = () => ({
   version:VERSION,id:'studio-demo',name:'空间改造实验', updatedAt:Date.now(),
   objects:[
@@ -19,22 +26,29 @@ export const demoProject = () => ({
   ],jobs:[],relations:[],settings:{defaultModel:'mock',theme:'dark'},
 });
 export const emptyProject = () => ({version:VERSION,id:uid('project'),name:'未命名画布',updatedAt:Date.now(),objects:[],jobs:[],relations:[],settings:{defaultModel:'mock',theme:'dark'}});
-export function validateProject(p){
-  if(!p||p.version!==VERSION||typeof p.name!=='string'||!Array.isArray(p.objects)||p.objects.length>2000) throw Error('不支持的项目格式');
+export function exceedsProjectLimits(p){
+  return p.objects.length>MAX_OBJECTS || Object.keys(p.versions||{}).length>MAX_VERSIONS ||
+    [...p.objects,...Object.values(p.versions||{})].some(o=>o?.annotations?.length>MAX_ANNOTATIONS);
+}
+export function validateProject(p,{runtime=false,recovery=false,copy=true}={}){
+  if(!p||p.version!==VERSION||typeof p.name!=='string'||!Array.isArray(p.objects)) throw Error('不支持的项目格式');
   const ids=new Set(), allowed=new Set(['frame','text','note','image','rect','ellipse','stroke','arrow']);
   const archive=p.versions || {};
-  if (typeof archive !== 'object' || Array.isArray(archive) || Object.entries(archive).length > 4000 ||
+  if (typeof archive !== 'object' || Array.isArray(archive) ||
     !Object.entries(archive).every(([id,o]) => o?.kind === 'image' && o.id === id)) throw Error('无效版本档案');
+  if (!recovery && exceedsProjectLimits(p)) throw Error('达到项目上限（2,000 个对象、4,000 个版本或每图 500 条标注）');
   const objectLists=[p.objects,Object.values(archive)];
+  const imageSources=new Set();
   for(const objects of objectLists){
    ids.clear();
    for(const o of objects){
     if(!o||typeof o.id!=='string'||!o.id||o.id.length>120||ids.has(o.id)||!allowed.has(o.kind)||![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.w<1||o.h<1||o.w>1e5||o.h>1e5)throw Error('无效画布对象');
-    ids.add(o.id); if(o.kind==='image'&&(!safeImage(o.src) || !Number.isInteger(o.pixelWidth) ||
+    ids.add(o.id); if(o.kind==='image'&&((!imageSources.has(o.src) && !safeImage(o.src,runtime)) || !Number.isInteger(o.pixelWidth) ||
       !Number.isInteger(o.pixelHeight) || o.pixelWidth < 1 || o.pixelHeight < 1 ||
       o.pixelWidth * o.pixelHeight > 40e6)) throw Error('无效图片或不支持的图片来源');
+    if(o.kind==='image')imageSources.add(o.src);
     if(o.kind==='image'&&o.annotations){
-      if(!Array.isArray(o.annotations)||o.annotations.length>500)throw Error('无效标注');
+      if(!Array.isArray(o.annotations))throw Error('无效标注');
       const validTypes=new Set(['rect','ellipse','brush','lasso','point','arrow']);
       const unit=n=>Number.isFinite(n)&&n>=0&&n<=1;
       for(const a of o.annotations){
@@ -63,7 +77,9 @@ export function validateProject(p){
       parent=node.parent;
     }
   }
-  return {...clone(p),versions:clone(archive),jobs:Array.isArray(p.jobs)?p.jobs.filter(j=>j&&typeof j.id==='string'&&j.request&&typeof j.request.operation==='string'&&typeof j.request.prompt==='string'):[],relations:Array.isArray(p.relations)?p.relations.filter(r=>r&&typeof r.from==='string'&&typeof r.to==='string'):[],settings:{defaultModel:'mock',theme:'dark',...p.settings}};
+  if(!copy)return p;
+  const document=clone(p);
+  return {...document,versions:document.versions||{},jobs:Array.isArray(document.jobs)?document.jobs.filter(j=>j&&typeof j.id==='string'&&j.request&&typeof j.request.operation==='string'&&typeof j.request.prompt==='string'):[],relations:Array.isArray(document.relations)?document.relations.filter(r=>r&&typeof r.from==='string'&&typeof r.to==='string'):[],settings:{defaultModel:'mock',theme:'dark',...document.settings}};
 }
 export function bounds(objects){
   if(!objects.length)return {x:0,y:0,w:1,h:1};
@@ -83,10 +99,23 @@ export function deleteObjects(project,ids){
   const set=new Set(ids);project.objects=project.objects.filter(o=>!set.has(o.id));for(const o of project.objects)if(set.has(o.parent))delete o.parent;
   project.relations=project.relations.filter(r=>!set.has(r.from)&&!set.has(r.to));
 }
+function shareSnapshot(previous,next){
+  if(previous===next || next===null || typeof next!=='object')return next;
+  if(!previous || typeof previous!=='object' || Array.isArray(previous)!==Array.isArray(next))return clone(next);
+  const keys=Object.keys(next);
+  let unchanged=Object.keys(previous).length===keys.length;
+  const entries=keys.map(key=>{
+    const value=shareSnapshot(Object.hasOwn(previous,key)?previous[key]:undefined,next[key]);
+    unchanged=unchanged&&Object.hasOwn(previous,key)&&previous[key]===value;
+    return [key,value];
+  });
+  if(unchanged)return previous;
+  return Array.isArray(next)?entries.map(([,value])=>value):Object.fromEntries(entries);
+}
 export function makeHistory(initial,max=50){
   let past=[],future=[],current=clone(initial);return {
     get current(){return clone(current)},get canUndo(){return past.length>0},get canRedo(){return future.length>0},
-    commit(next){if(JSON.stringify(next)===JSON.stringify(current))return false;past.push(current);if(past.length>max)past.shift();current=clone(next);future=[];return true;},
+    commit(next){const snapshot=shareSnapshot(current,next);if(snapshot===current)return false;past.push(current);if(past.length>max)past.shift();current=snapshot;future=[];return true;},
     undo(){if(!past.length)return null;future.push(current);current=past.pop();return clone(current);},
     redo(){if(!future.length)return null;past.push(current);current=future.pop();return clone(current);},
     reset(next){past=[];future=[];current=clone(next);}

@@ -1,0 +1,110 @@
+{
+  "undo": {
+    "start": {
+      "name": "未命名画布",
+      "n": 40,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "undo": {
+      "name": "未命名画布",
+      "n": 10,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "redo": {
+      "name": "未命名画布",
+      "n": 40,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "reopened": {
+      "name": "未命名画布",
+      "n": 40,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "disabled": true
+  },
+  "staleTab": {
+    "before": {
+      "name": "空间改造实验",
+      "n": 10,
+      "jobs": 1,
+      "versions": 2,
+      "context": "G1-保持窗光",
+      "results": 1
+    },
+    "after": {
+      "name": "空间改造实验",
+      "n": 9,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "reopened": {
+      "name": "空间改造实验",
+      "n": 9,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "nextContext": "G1-保持窗光",
+    "nextOperation": "image.generate",
+    "nextRegions": 0
+  },
+  "limit": {
+    "n": 2048,
+    "saved": "本地保存",
+    "reload": "无法读取原项目，已打开新的示例",
+    "reimport": "不支持的项目格式",
+    "backupBytes": 566819
+  },
+  "large": {
+    "objects": 32,
+    "distinct": 1,
+    "bytes": 171090356,
+    "exportMs": 2175,
+    "error": "项目文件过大"
+  },
+  "lostReply": {
+    "admissions": [
+      202
+    ],
+    "first": "局部编辑\n失败\n\n将圈选的沙发改为浅米色布艺，其他保持不变。\n\nseedream-4 · 预留 ¥0.20 · 实际费用未知\n\nFailed to fetch\n\n详情\n恢复指令\n查询原任务",
+    "recovered": {
+      "name": "空间改造实验",
+      "n": 10,
+      "jobs": 1,
+      "versions": 2,
+      "context": null,
+      "results": 0
+    }
+  },
+  "binding": {
+    "annotations": 21,
+    "bindings": 20,
+    "images": 2,
+    "firstHasRef": false,
+    "lastIntent": "区域19",
+    "overlap": true,
+    "result": {
+      "name": "G1-多区域",
+      "n": 10,
+      "jobs": 1,
+      "versions": 3,
+      "context": null,
+      "results": 0
+    }
+  }
+}

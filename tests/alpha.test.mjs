@@ -10,6 +10,7 @@ import {compositePixels, inspectPixels} from '../src/precision.js';
 import {fitTransport} from '../src/remote.js';
 import {mapUpstream, paidProviders, validateNodes} from '../backend/adapters.mjs';
 import {createGateway} from '../backend/gateway.mjs';
+import {buildOperationPlan,providerPrompt,resolveOperation} from '../src/operation.js';
 
 const env = {ARK_API_KEY:'fixture-placeholder',OPENAI_API_KEY:'fixture-placeholder',ZENO_MAX_PAID_CALLS:'3',
   ZENO_OPENAI_RESERVE_USD:'.25', ZENO_TEXT_RESERVE_USD:'.02'};
@@ -196,4 +197,28 @@ test('model ceilings independently reserve and recover authorized calls', async 
   }
   const finalRegistry = (await request(reopened,'GET','/api/models')).body;
   assert.ok(finalRegistry.filter(m=>m.ready&&m.id!=='mock').every(m=>m.remaining===0));
+});
+
+test('one operation plan preserves binding text and rejects unsupported scope before submission', () => {
+  const source={id:'source',kind:'image',title:'Image',pixelWidth:320,pixelHeight:90};
+  const model={id:'fixture-image',operations:['image.edit','image.generate'],references:3,mask:'system'};
+  const annotation={type:'brush',points:[[.2,.5],[.4,.5]],width:.045,intent:'细'.repeat(160),referenceIds:['reference']};
+  const request={...base,model:model.id,operation:'image.edit',sourceId:source.id,context:[source],
+    annotations:[annotation],referenceIds:['reference']};
+  const plan=buildOperationPlan(request,model,source);
+  assert.equal(plan.error,null);
+  const bindings=plan.request.plan.bindings;
+  assert.equal(bindings[0].intent,annotation.intent);
+  assert.deepEqual(bindings[0].referenceSlots,[2]);
+  assert.equal(plan.providerPrompt,providerPrompt({...plan.request,bindings}));
+  assert.match(plan.providerPrompt,new RegExp(annotation.intent+'，参考图 2'));
+  assert.ok(bindings[0].region[3]>0,'brush bounds must include actual coverage');
+  assert.match(buildOperationPlan({...request,annotations:Array(21).fill(annotation)},model,source).error,/20 条/);
+  assert.match(buildOperationPlan({...request,referenceIds:[]},model,source).error,/引用缺失/);
+  assert.match(buildOperationPlan({...request,annotations:[annotation,{...annotation,intent:'冲突'}]},model,source).error,/重叠/);
+  const longContext=Array.from({length:4},()=>({kind:'note',title:'Note',text:'写'.repeat(1900)}));
+  assert.match(buildOperationPlan({...request,context:longContext},model,source).error,/7,500/);
+  assert.equal(resolveOperation('auto',model.id,source),'image.edit');
+  assert.equal(resolveOperation('image.generate',model.id,source),'image.generate');
+  assert.match(buildOperationPlan({...request,annotations:[]},model,source).error,/明确切换/);
 });

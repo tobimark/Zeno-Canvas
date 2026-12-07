@@ -1,8 +1,28 @@
 """Run against tests/fixture-server.mjs only. No external model is contacted."""
 import os
+from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
 
 URL = os.environ.get("CANVAS_URL", "http://127.0.0.1:4182/")
+ADDRESS = urlparse(URL)
+if ADDRESS.scheme != "http" or ADDRESS.hostname not in {"127.0.0.1", "localhost"} or ADDRESS.path not in {"", "/"}:
+    raise SystemExit("Use the local fixture gateway.")
+
+
+def verify_fixture(request):
+    models = request.get(URL.rstrip("/") + "/api/models", max_redirects=0)
+    if not models.ok or models.headers.get("x-zeno-fixture") != "1":
+        raise SystemExit("Expected the fixture gateway. No jobs submitted.")
+    enabled = {item["id"] for item in models.json() if item["ready"]}
+    if enabled != {"mock", "openai", "openai-text", "seedream", "seedream-4"}:
+        raise SystemExit("Unexpected fixture capabilities. No jobs submitted.")
+
+
+def confirm_fixture(dialog):
+    if dialog.type == "confirm" and any(name in dialog.message for name in ("火山方舟", "OpenAI")):
+        dialog.accept()
+    else:
+        dialog.dismiss()
 
 
 def click(page, action):
@@ -15,10 +35,11 @@ with sync_playwright() as p:
         config["executable_path"] = os.environ["CHROMIUM_PATH"]
     browser = p.chromium.launch(**config)
     page = browser.new_page(viewport={"width":1440,"height":900})
+    verify_fixture(page.request)
     page.set_default_timeout(10000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on("dialog", lambda dialog: dialog.accept())
+    page.on("dialog", confirm_fixture)
     page.goto(URL)
     expect(page.locator('[data-obj="source"]')).to_be_visible()
     expect(page.locator('#model option[value="openai"]')).to_have_text("GPT Image 2.6 Flare")
@@ -54,9 +75,10 @@ with sync_playwright() as p:
 
     # Seedream 4.0 uses the same browser entry point with image-to-image and local protection.
     seed4 = browser.new_page(viewport={"width":1440,"height":900})
+    verify_fixture(seed4.request)
     seed4.set_default_timeout(10000)
     seed4.on("pageerror", lambda error: errors.append(str(error)))
-    seed4.on("dialog", lambda dialog: dialog.accept())
+    seed4.on("dialog", confirm_fixture)
     seed4.goto(URL)
     expect(seed4.locator('[data-obj="source"]')).to_be_visible()
     expect(seed4.locator('#model option[value="seedream-4"]')).to_have_text("Seedream 4.0")

@@ -1,4 +1,10 @@
 import {loadImage, rasterizeAnnotations} from './visual.js';
+import {addAsset} from './assets.js';
+
+export function pngBlob(canvas) {
+  return new Promise((resolve,reject)=>canvas.toBlob(
+    blob=>blob?resolve(blob):reject(Error('无法编码 PNG')),'image/png'));
+}
 
 export const areaAnnotations = annotations => annotations.filter(a => a.type !== 'point' && a.type !== 'arrow');
 export const editableAreas = annotations => areaAnnotations(annotations).filter(a => a.role !== 'protect');
@@ -88,19 +94,26 @@ export function compositePixels(before, candidate, mask) {
   if (before.length !== candidate.length || before.length !== mask.length || before.length % 4) {
     throw Error('像素数据尺寸不匹配');
   }
-  const output = new Uint8ClampedArray(before);
+  const output = new Uint8ClampedArray(candidate);
+  compositeInto(before,output,mask);
+  return output;
+}
+
+function compositeInto(before, output, mask) {
   for (let i = 0; i < output.length; i += 4) {
     const coverage = mask[i + 3] / 255;
-    if (!coverage) continue;
+    if (!coverage) {
+      for (let channel = 0; channel < 4; channel++) output[i + channel]=before[i + channel];
+      continue;
+    }
     // Interpolate premultiplied color, then return to straight RGBA.
     const a = before[i + 3] * (1 - coverage);
-    const b = candidate[i + 3] * coverage;
+    const b = output[i + 3] * coverage;
     output[i + 3] = a + b;
     for (let channel = 0; channel < 3; channel++) {
-      output[i + channel] = a + b ? (before[i + channel] * a + candidate[i + channel] * b) / (a + b) : 0;
+      output[i + channel] = a + b ? (before[i + channel] * a + output[i + channel] * b) / (a + b) : 0;
     }
   }
-  return output;
 }
 
 async function pair(source, resultSrc, mapping) {
@@ -135,21 +148,32 @@ export async function inspectImages(source, resultSrc, annotations) {
   return {...metrics, diffSrc: overlay.toDataURL('image/png')};
 }
 
-export async function composeSelection(source, resultSrc, annotations, mapping) {
+export async function composeSelection(source, resultSrc, annotations, mapping, {assetOutput=false}={}) {
   const {base, candidate, width, height} = await pair(source, resultSrc, mapping);
-  const original = base.getImageData(0, 0, width, height);
-  const proposed = candidate.getImageData(0, 0, width, height);
-  const mask = selectionMask(annotations, width, height).getContext('2d').getImageData(0, 0, width, height).data;
-  proposed.data.set(compositePixels(original.data, proposed.data, mask));
-  const maskMetrics = inspectPixels(original.data, proposed.data, mask);
-  if (!maskMetrics.editablePixels) throw Error('编辑区已被完全保护');
-  base.putImageData(proposed, 0, 0);
-  const src = base.canvas.toDataURL('image/png');
-  // Verify the exact decoded result that will be persisted and used by later edits.
-  const finalImage = await loadImage(src);
-  candidate.clearRect(0, 0, width, height);
-  candidate.drawImage(finalImage, 0, 0);
-  const precision = inspectPixels(original.data, candidate.getImageData(0, 0, width, height).data, mask);
-  if (precision.protectedChanges) throw Error('像素保护验证失败，已保留原图');
-  return {src, width, height, precision};
+  let temporary,maskCanvas;
+  try{
+    const original = base.getImageData(0, 0, width, height);
+    maskCanvas=selectionMask(annotations,width,height);
+    const mask = maskCanvas.getContext('2d').getImageData(0,0,width,height).data;
+    maskCanvas.width=0;
+    if(!mask.some((value,index)=>index%4===3&&value))throw Error('编辑区已被完全保护');
+    let proposed = candidate.getImageData(0, 0, width, height);
+    compositeInto(original.data,proposed.data,mask);
+    base.putImageData(proposed,0,0);
+    proposed=null;
+    const blob=assetOutput?await pngBlob(base.canvas):null;
+    const src=blob?(temporary=URL.createObjectURL(blob)):base.canvas.toDataURL('image/png');
+    // Verify the exact decoded result that will be persisted and used by later edits.
+    const finalImage = await loadImage(src);
+    candidate.clearRect(0,0,width,height);
+    candidate.drawImage(finalImage,0,0);
+    const precision=inspectPixels(original.data,candidate.getImageData(0,0,width,height).data,mask);
+    if (precision.protectedChanges) throw Error('像素保护验证失败，已保留原图');
+    return {src:blob?(await addAsset(blob)).src:src,width,height,precision};
+  }finally{
+    if(temporary)URL.revokeObjectURL(temporary);
+    if(maskCanvas)maskCanvas.width=0;
+    base.canvas.width=0;
+    candidate.canvas.width=0;
+  }
 }

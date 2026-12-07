@@ -1,4 +1,5 @@
 import {imageSize} from '../src/registry.js';
+import {providerPrompt} from '../src/operation.js';
 
 const openai = 'https://api.openai.com/v1';
 const ark = 'https://ark.cn-beijing.volces.com/api/v3';
@@ -11,28 +12,6 @@ export function paidProviders(env) {
     openai:{key:env.OPENAI_API_KEY, model:'gpt-image-2.6-flare', reserve:dollars('ZENO_OPENAI_RESERVE_USD'), currency:'USD'},
     'openai-text':{key:env.OPENAI_API_KEY, model:'gpt-5.4-mini-2026-03-17', reserve:dollars('ZENO_TEXT_RESERVE_USD'), currency:'USD'},
   };
-}
-
-function summarize(request) {
-  const lines = [request.prompt];
-  if (request.creativeContext) lines.push('项目风格与约束：' + request.creativeContext);
-  const notes = request.context.filter(item => item.kind !== 'image' && item.text);
-  for (const note of notes) lines.push(note.title + '：' + note.text);
-  if (request.bindings?.length) {
-    for (const binding of request.bindings) {
-      const area = binding.region;
-      if (request.model === 'seedream') {
-        const [x,y,w,h] = area;
-        const coord = value => Math.max(0,Math.min(999,Math.round(value * 999)));
-        const token = binding.kind === 'point' ? 'point' : 'bbox';
-        const values = token === 'point' ? [x,y] : [x,y,x+w,y+h];
-        lines.push(`图1<${token}>${values.map(coord).join(' ')}</${token}>：${binding.intent}`);
-      } else {
-        lines.push(`编辑区域（以第一张图左上角为原点，相对边界 x/y/w/h）[${area.join(', ')}]：${binding.intent}`);
-      }
-    }
-  }
-  return lines.join('\n').slice(0, 7500);
 }
 
 const asPNG = bytes => 'data:image/png;base64,' + bytes.toString('base64');
@@ -58,10 +37,7 @@ export function validateNodes(value) {
 }
 
 export function mapUpstream(request, provider, images, mask) {
-  let prompt = summarize(request);
-  if (request.operation === 'image.edit') {
-    prompt += '\n仅在第一张图的指定区域编辑，保持原构图、位置与边缘对齐。第一张图的留白边栏保持原样。后续图片仅作参考。';
-  }
+  const prompt = providerPrompt(request);
   if (request.model === 'openai-text') {
     return {url:openai + '/responses', body:{
       model:provider.model, store:false, max_output_tokens:1600,

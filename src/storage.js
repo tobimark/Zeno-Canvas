@@ -1,11 +1,11 @@
-import {validateProject} from './model.js';
+import {assetByKey, hashAsset, projectImages, registerAsset, localizeProject} from './assets.js';
+import {exceedsProjectLimits, uid, validateProject} from './model.js';
+import {prepareProject} from './project-file.js';
 
-let legacySourceId;
-const assetCache = new Map();
-const assetCacheLimit = 64 * 1024 * 1024;
-let cachedAssetBytes = 0;
+const projectKey = id => 'project:' + id;
+const checkpointKey = id => 'checkpoint:' + id;
+const openProjectKey = 'zeno:active-project';
 
-// Keep the original database name so existing projects migrate in place.
 function openDB() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('intelligence-canvas', 2);
@@ -34,116 +34,133 @@ function completed(transaction) {
   });
 }
 
-function projectImages(project) {
-  return [...project.objects, ...Object.values(project.versions || {})].filter(object => object.kind === 'image');
+function sessionGet(key) {
+  try {return sessionStorage.getItem(key);} catch {return null;}
 }
 
-function asDataURL(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
+function sessionSet(key,value) {
+  try {sessionStorage.setItem(key,value);} catch {/* Document saves are independent of session preferences. */}
 }
 
-async function encodeAsset(src) {
-  const cached = assetCache.get(src);
-  if (cached) {
-    assetCache.delete(src);
-    assetCache.set(src, cached);
-    return cached;
-  }
-  const blob = await (await fetch(src)).blob();
-  const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-  const key = blob.type + ':' + [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  const size = blob.size + src.length * 2;
-  const encoded = {key, blob, size};
-  if (assetCache.has(src)) return assetCache.get(src);
-  if (size <= assetCacheLimit) {
-    while (cachedAssetBytes + size > assetCacheLimit) {
-      const oldestSource = assetCache.keys().next().value;
-      cachedAssetBytes -= assetCache.get(oldestSource).size;
-      assetCache.delete(oldestSource);
+export function readWorkspace(id) {
+  try {return JSON.parse(sessionGet('zeno:workspace:' + id));} catch {return null;}
+}
+
+export function saveWorkspace(id,workspace) {
+  sessionSet('zeno:workspace:' + id,JSON.stringify(workspace));
+}
+
+async function unpack(db,record) {
+  const project = record.project ?? record;
+  if (!Array.isArray(project.objects)) throw Error('项目文档缺失');
+  const needed = new Set(projectImages(project).map(image=>image.assetKey).filter(Boolean));
+  if (needed.size) {
+    const store = db.transaction('assets','readonly').objectStore('assets');
+    const blobs = await Promise.all([...needed].map(async key=>[key,await valueOf(store.get(key))]));
+    const urls = new Map();
+    for (const [key,blob] of blobs) {
+      if (!blob) throw Error('项目图片素材缺失');
+      const cached=assetByKey(key);
+      if (!cached && await hashAsset(blob)!==key) throw Error('本地素材校验失败');
+      urls.set(key,(cached || registerAsset(key,blob)).src);
     }
-    assetCache.set(src, encoded);
-    cachedAssetBytes += size;
+    for (const image of projectImages(project)) {
+      if (!image.assetKey)continue;
+      image.src = urls.get(image.assetKey);
+      delete image.assetKey;
+    }
   }
-  return encoded;
+  const normalized = validateProject(project,{runtime:true,recovery:true});
+  await localizeProject(normalized);
+  return normalized;
+}
+
+export async function loadProjectEntry(id) {
+  const db = await openDB();
+  try {
+    const tx = db.transaction(['projects','meta'],'readonly');
+    const active = id ?? sessionGet(openProjectKey) ?? await valueOf(tx.objectStore('meta').get('active'));
+    const records = tx.objectStore('projects');
+    const [head,checkpoint] = await Promise.all([
+      valueOf(records.get(active ? projectKey(active) : 'current')),
+      active ? valueOf(records.get(checkpointKey(active))) : Promise.resolve(null)
+    ]);
+    if (!head && !checkpoint) return null;
+    const revision = head?.revision ?? 0;
+    try {
+      if (!head) throw Error('缺少最新项目记录');
+      const project = await unpack(db,head);
+      return {project,revision,legacy:!active&&!head.project,
+        recovery:exceedsProjectLimits(project)?'该旧项目超出当前编辑上限，已打开只读副本。可导出原项目或拆分后继续。':null};
+    } catch (error) {
+      if (!checkpoint) throw error;
+      const project = await unpack(db,checkpoint);
+      return {project,revision,recovery:'最新记录无法读取，已打开上一份有效检查点。另存副本后可以继续编辑。'};
+    }
+  } finally {db.close();}
 }
 
 export async function loadProject(id) {
+  return (await loadProjectEntry(id))?.project ?? null;
+}
+
+export async function activateProject(id) {
   const db = await openDB();
   try {
-    const tx = db.transaction(['projects', 'meta'], 'readonly');
-    const active = id ?? await valueOf(tx.objectStore('meta').get('active'));
-    const record = await valueOf(tx.objectStore('projects').get(active ? 'project:' + active : 'current'));
-    if (!record) return null;
-    const project = record.project ?? record;
-    if (record.project) {
-      const assets = db.transaction('assets', 'readonly').objectStore('assets');
-      const images = projectImages(project).filter(object => object.assetKey);
-      const blobs = new Map([...new Set(images.map(object => object.assetKey))]
-        .map(key => [key, valueOf(assets.get(key))]));
-      const urls = new Map([...blobs].map(([key, blob]) => [key, blob.then(data => {
-        if (!data) throw Error('项目图片资产缺失');
-        return asDataURL(data);
-      })]));
-      await Promise.all(images.map(async object => {
-        object.src = await urls.get(object.assetKey);
-        delete object.assetKey;
-      }));
-    }
-    const validated = validateProject(project);
-    if (!active && !record.project) legacySourceId = validated.id;
-    return validated;
-  } finally {
-    db.close();
-  }
+    const tx = db.transaction('meta','readwrite');
+    const done = completed(tx);
+    tx.objectStore('meta').put(id,'active');
+    await done;
+    sessionSet(openProjectKey,id);
+  } finally {db.close();}
 }
 
 export async function listProjects() {
   const db = await openDB();
   try {
-    const keys = await valueOf(db.transaction('meta', 'readonly').objectStore('meta').getAll());
+    const keys = await valueOf(db.transaction('meta','readonly').objectStore('meta').getAll());
     return keys.filter(item => item && typeof item === 'object')
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-  } finally {
-    db.close();
-  }
+      .sort((a,b)=>b.updatedAt-a.updatedAt);
+  } finally {db.close();}
 }
 
-export async function saveProject(snapshot) {
-  const project = structuredClone(snapshot);
-  const assets = new Map();
-  const bySource = new Map();
-  for (const object of projectImages(project)) {
-    if (!object.src?.startsWith('data:')) continue;
-    if (!bySource.has(object.src)) {
-      const {key,blob} = await encodeAsset(object.src);
-      bySource.set(object.src, key);
-      assets.set(key, blob);
-    }
-    object.assetKey = bySource.get(object.src);
-    delete object.src;
-  }
+export async function saveProject(snapshot,{expectedRevision=0, legacy=false, activate=false}={}) {
+  const {project,assets} = prepareProject(snapshot);
   const db = await openDB();
+  let tx,done;
   try {
-    const tx = db.transaction(['projects', 'assets', 'meta'], 'readwrite');
-    const saved = completed(tx);
-    tx.objectStore('projects').put({project}, 'project:' + project.id);
-    // Retire the v1 snapshot in the same transaction that installs its replacement.
-    if (legacySourceId === project.id) tx.objectStore('projects').delete('current');
-    const store = tx.objectStore('assets');
-    for (const [key, blob] of assets) store.getKey(key).onsuccess = event => {
-      if (event.target.result === undefined) store.put(blob, key);
-    };
+    tx = db.transaction(['projects','assets','meta'],'readwrite');
+    done = completed(tx);
+    void done.catch(()=>{});
+    const documents = tx.objectStore('projects');
     const meta = tx.objectStore('meta');
-    meta.put(project.id, 'active');
-    meta.put({id: project.id, name: project.name, updatedAt: project.updatedAt}, 'project:' + project.id);
-    await saved;
-    if (legacySourceId === project.id) legacySourceId = undefined;
-  } finally {
-    db.close();
-  }
+    const assetStore = tx.objectStore('assets');
+    const head = await valueOf(documents.get(projectKey(project.id)));
+    const conflict = (head?.revision ?? 0)!==expectedRevision;
+    if (conflict) {
+      project.conflictOf = project.id;
+      project.id = uid('project');
+      project.name += ' · 冲突副本';
+    }
+    const revision = conflict ? 1 : expectedRevision+1;
+    if (head && !conflict) documents.put(head,checkpointKey(project.id));
+    documents.put({project,revision},projectKey(project.id));
+    if (legacy && !conflict) documents.delete('current');
+    for (const [key,asset] of assets) assetStore.getKey(key).onsuccess = event => {
+      try {
+        if (event.target.result === undefined) assetStore.put(asset.blob,key);
+      } catch {
+        tx.abort();
+      }
+    };
+    meta.put({id:project.id,name:project.name,updatedAt:project.updatedAt},projectKey(project.id));
+    if (activate || conflict) meta.put(project.id,'active');
+    await done;
+    if (activate || conflict) sessionSet(openProjectKey,project.id);
+    return {revision,id:project.id,name:project.name,conflict,conflictOf:project.conflictOf};
+  } catch(error) {
+    try {tx?.abort();} catch {/* A completed or aborted transaction cannot roll back again. */}
+    await done?.catch(()=>{});
+    throw error;
+  } finally {db.close();}
 }

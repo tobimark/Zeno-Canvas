@@ -202,7 +202,10 @@ def run_case(browser,spec,model):
         assert payload["model"]==model and payload["operation"]=="image.edit"
         if key=="person":
             assert len(payload["imageAssets"])==3 and len(payload["bindings"])==2
-            assert "参考图 2" in payload["bindings"][0]["intent"] and "参考图 3" in payload["bindings"][1]["intent"]
+            if payload.get("planVersion")==1:
+                assert [binding["referenceSlots"] for binding in payload["bindings"]]==[[2],[3]]
+            else:
+                assert "参考图 2" in payload["bindings"][0]["intent"] and "参考图 3" in payload["bindings"][1]["intent"]
         deadline=monotonic()+160
         while job["status"]=="running" and monotonic()<deadline:
             page.wait_for_timeout(650)

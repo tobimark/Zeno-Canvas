@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {mkdir, readFile, readdir, rename, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {MODELS, allowedRatios, imageSize} from '../src/registry.js';
+import {buildOperationPlan,MAX_GATEWAY_JOB_BYTES} from '../src/operation.js';
 import {callProvider, mapUpstream, paidProviders, resultFromUpstream} from './adapters.mjs';
 
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452','hex');
@@ -68,6 +69,21 @@ function validate(request, model) {
     requireValue(Array.isArray(request.transportSize) &&
       allowedRatios.slice(1).some(ratio => imageSize(model.id, ratio).join('x') === request.transportSize.join('x')), '不支持的编辑尺寸');
   } else requireValue(request.transportSize === undefined, '此任务不接受自定义尺寸');
+  if(request.planVersion!==undefined){
+    requireValue(request.planVersion===1 && Array.isArray(request.referenceIds) && Array.isArray(request.annotations), '无效操作计划');
+    const source=request.context.find(item=>item.id===request.sourceId&&item.kind==='image');
+    if(request.operation==='image.edit'){
+      requireValue(source&&Number.isInteger(source.pixelWidth)&&Number.isInteger(source.pixelHeight)&&
+        source.pixelWidth>0&&source.pixelHeight>0&&source.pixelWidth*source.pixelHeight<=40e6, '无效编辑源尺寸');
+    }
+    let plan;
+    try {plan=buildOperationPlan(request,model,source);}
+    catch {throw new RequestError(400,'无效操作计划');}
+    requireValue(!plan.error,plan.error);
+    requireValue(request.imageAssets.length===request.referenceIds.length+(source?1:0), '引用素材与上传顺序不一致');
+    requireValue(JSON.stringify(request.bindings)===JSON.stringify(plan.request.plan?.bindings)&&
+      JSON.stringify(request.transportSize)===JSON.stringify(plan.request.plan?.transportSize), '区域绑定或坐标与操作计划不一致');
+  }
 }
 
 const json = (res, status, value) => {
@@ -231,7 +247,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         return json(res,201,{id,width:size[0],height:size[1]});
       }
       if (req.method === 'POST' && path === '/api/jobs') {
-        const request = asJson(await body(req,'application/json',96 * 1024));
+        const request = asJson(await body(req,'application/json',MAX_GATEWAY_JOB_BYTES));
         await load();
         const admission = queue.then(() => admit(request));
         queue = admission.catch(() => {});
