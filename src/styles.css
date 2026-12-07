@@ -294,7 +294,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .inspector-tabs { gap: 3px; }
 .inspector-tabs button { padding: 6px 3px; }
 .inspector-tabs button svg { width: 12px; }
-.image-inspector { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 0; }
+.image-inspector { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.image-inspector strong { min-width: 0; overflow-wrap: anywhere; }
+.image-inspector small { margin-left: auto; white-space: nowrap; }
 .image-inspector small, .version-row small { color: var(--muted); }
 .version-row, .region-row { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
 .version-row .object-row > span { display: grid; flex: 1; gap: 3px; overflow: hidden; white-space: normal; }
@@ -315,3 +317,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   .compare-grid { grid-template-columns: minmax(0,1fr); }
 }
 .compare-legend { margin-left: 7px; color: var(--muted); font-size: 10px; }
+.selection-coverage { position: absolute; inset: 0; }
+.annotation-layer.with-coverage :is(rect, ellipse, polygon, polyline[stroke-opacity]) { visibility: hidden; }
+.coverage-stats { display: grid; gap: 4px; color: var(--muted); font-size: 11px; margin: 8px 0 10px; }
+.coverage-stats i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 7px; background: var(--accent); }
+.coverage-stats [data-coverage-overlap] i { background: #9daefe; }
+button[data-act="selection-coverage"][aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }

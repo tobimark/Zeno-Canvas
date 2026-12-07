@@ -43,3 +43,5 @@ npm start
 ## 运行实际验收
 
 先用项目自带示例做一张纯文生图和一次带编辑区及保护区的局部编辑。保存供应商请求 ID、源图、选区、结果、对比截图、运行时间及账单可用性。测试矩阵和案例记录模板见 [Alpha 里程碑](ALPHA_ACCEPTANCE.md)。
+
+多轮与合并验收需要 Seedream 4.0 至少三张可用于在线 API 的免费额度。首轮两次已记录在同一个账本时，将 `ZENO_MAX_PAID_CALLS` 设为 `5` 并重启。运行 `tests/browser_evolution.py` 时使用 `ZENO_EVOLUTION_ACCEPTANCE=seedream-4-three-approved`，脚本只在该模型独占网关且正好剩三次授权时执行。每次编辑成功后写入项目备份，最后的合并与刷新恢复在本机完成。网关计数与免费资源包余额可分别在 Zeno 和方舟查看。

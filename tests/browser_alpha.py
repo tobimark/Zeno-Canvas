@@ -83,6 +83,13 @@ with sync_playwright() as p:
     page.locator('[data-anno="ellipse"]').click()
     draw(page, "source", (.51, .53), (.65, .67))
     page.keyboard.press("Escape")
+    click(page, "selection-coverage")
+    expect(page.locator('[data-obj="source"] .selection-coverage')).to_be_visible()
+    editable = int(page.locator('[data-coverage-editable]').get_attribute('data-coverage-editable'))
+    overlap = int(page.locator('[data-coverage-overlap]').get_attribute('data-coverage-overlap'))
+    assert editable > 0 and overlap > 0
+    saved(page)
+    screenshot(page, "alpha-effective-selection.png")
     page.locator('[data-region="1"]').click()
     page.locator("#region-intent").fill("将沙发换成浅米色布艺")
     page.locator('input[name="region-ref"][value="ref1"]').check()
@@ -103,8 +110,26 @@ with sync_playwright() as p:
     with page.expect_download() as downloaded:
         click(page, "download-mask")
     with open(downloaded.value.path(), "rb") as file:
-        assert struct.unpack(">2I", file.read(24)[16:24]) == (960, 660)
+        png = file.read()
+    assert struct.unpack(">2I", png[16:24]) == (960, 660)
+    mask_count = page.evaluate('''async (encoded) => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + encoded;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let total = 0;
+      for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) total++;
+      return total;
+    }''', base64.b64encode(png).decode())
+    assert mask_count == editable, (mask_count, editable)
     click(page, "close-modal")
+    click(page, "selection-coverage")
+    expect(page.locator('[data-obj="source"] .selection-coverage')).to_have_count(0)
     click(page, "run")
     expect(page.locator(".result-badge")).to_have_count(1, timeout=10000)
     saved(page)
@@ -180,6 +205,16 @@ with sync_playwright() as p:
     expect(narrow.get_by_role("dialog").get_by_text("Seedream 5.0 Flash")).to_be_visible()
     screenshot(narrow, "alpha-models.png")
 
+    click(narrow, "close-modal")
+    click(narrow, "image-inspector")
+    narrow.locator('[data-remove-region="0"]').click()
+    click(narrow, "protect-region")
+    narrow.locator('[data-anno="rect"]').click()
+    draw(narrow, "source", (.35,.52), (.6,.65))
+    narrow.keyboard.press("Escape")
+    click(narrow, "request-preview")
+    expect(narrow.locator('[data-act="download-mask"]')).to_have_count(0)
+    expect(narrow.locator('[data-act="download-markup"]')).to_be_visible()
     click(narrow, "close-modal")
     click(narrow, "project-menu")
     click(narrow, "new-project")

@@ -13,22 +13,47 @@ export function pixelCanvas(width, height) {
   return canvas;
 }
 
-// An edge pixel touched by a protection region is fully protected.
 export function selectionMask(annotations, width, height) {
+  return renderSelection(annotations, width, height).canvas;
+}
+
+export function selectionPreview(annotations, width, height) {
+  const {canvas, editablePixels, overlappingPixels} = renderSelection(annotations, width, height, true);
+  return {src: canvas.toDataURL('image/png'), editablePixels, overlappingPixels};
+}
+
+function renderSelection(annotations, width, height, preview = false) {
   const regions = editableAreas(annotations);
   if (!regions.length) throw Error('请添加矩形、椭圆、涂抹或自由圈选作为编辑区');
-  const mask = rasterizeAnnotations(regions, width, height);
-  const protect = areaAnnotations(annotations).filter(a => a.role === 'protect');
-  if (protect.length) {
-    const ctx = mask.getContext('2d');
-    const editable = ctx.getImageData(0, 0, width, height);
-    const locked = rasterizeAnnotations(protect, width, height).getContext('2d').getImageData(0, 0, width, height);
-    for (let i = 3; i < editable.data.length; i += 4) {
-      if (locked.data[i]) editable.data[i] = 0;
+  const canvas = rasterizeAnnotations(regions, width, height);
+  const protections = areaAnnotations(annotations).filter(a => a.role === 'protect');
+  if (!preview && !protections.length) return {canvas};
+  const ctx = canvas.getContext('2d');
+  const pixels = ctx.getImageData(0, 0, width, height);
+  const locks = protections.length
+    ? rasterizeAnnotations(protections, width, height).getContext('2d').getImageData(0, 0, width, height).data
+    : null;
+  const rgba = pixels.data;
+  let editablePixels = 0;
+  let overlappingPixels = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    const coverage = rgba[i + 3];
+    if (!coverage) continue;
+    // Any coverage by a protection shape locks the entire pixel.
+    const locked = !!locks?.[i + 3];
+    if (preview) {
+      rgba[i] = locked ? 157 : 183;
+      rgba[i + 1] = locked ? 174 : 250;
+      rgba[i + 2] = locked ? 254 : 82;
+      rgba[i + 3] = locked ? 175 : Math.max(70, Math.round(coverage * .55));
+      if (locked) overlappingPixels++;
+      else editablePixels++;
+    } else if (locked) {
+      rgba[i + 3] = 0;
     }
-    ctx.putImageData(editable, 0, 0);
   }
-  return mask;
+  ctx.putImageData(pixels, 0, 0);
+  return {canvas, editablePixels, overlappingPixels};
 }
 
 export function inspectPixels(before, after, mask, diff) {

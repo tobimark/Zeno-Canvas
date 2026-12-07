@@ -13,10 +13,13 @@
 
 品牌文件保存在 [符号](../assets/zeno-symbol.svg) 和 [深色标志](../assets/zeno-lockup-dark.svg)。主界面使用符号配合短字标。绿色突出当前工具、执行入口和选区，蓝紫色用于显式保护。所选对象外浮动工具栏避开分组标题。差异图橙色表示变化，蓝紫色表示受保护范围。
 
+图像检查的「生效选区」直接在画布上叠加合成蒙版。绿色表示将参与合成的像素，蓝紫色表示被保护规则排除的重叠像素。计数和导出的蒙版使用同一份栅格化规则。工具关闭时恢复常规选区轮廓。
+
 | 原始参考 | Alpha 浏览器对照 |
 | --- | --- |
 | [高保真设计稿](design/workbench-reference.png) 的深色工作区、左侧工具条、节点画布和绿色选择 | [1440×900](screenshots/alpha-workbench.png)，[1280×720](screenshots/alpha-workbench-1280.png) |
 | [开发标准](design/interface-standards.png) 的操作优先、单一空间、按需 AI | [局部编辑检查](screenshots/alpha-edit-inspector.png)，[版本合并检查](screenshots/alpha-visual-merge.png) |
+| 编辑前确认合成区域 | [生效选区与重叠保护](screenshots/alpha-effective-selection.png) |
 | 参考图中的模型入口 | [实际模型注册](screenshots/alpha-models.png)，状态来自本机网关 |
 
 检查尺寸为 1440×900 和 1280×720。已验证工作区、图像和分组边框与底部指令输入的独立空间。高保真参考中的酒店素材和预设界面状态是设计示意。Alpha 示例包含本项目的源图、参考素材和版本对照。

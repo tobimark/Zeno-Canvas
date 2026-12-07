@@ -22,13 +22,13 @@ function pngChunk(type, data) {
   footer.writeUInt32BE((~crc) >>> 0);
   return Buffer.concat([header,bytes,footer]);
 }
-function solidPNG(width,height) {
+function solidPNG(width,height,value) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width,0);
   header.writeUInt32BE(height,4);
   header[8]=8; header[9]=2;
   const stride=1+3*width;
-  const data = Buffer.alloc(stride*height,166);
+  const data = Buffer.alloc(stride*height,value);
   for (let y=0;y<height;y++) data[stride*y]=0;
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),pngChunk('IHDR',header),
     pngChunk('IDAT',deflateSync(data)),pngChunk('IEND',Buffer.alloc(0))]);
@@ -45,10 +45,13 @@ async function upstream(url,{body,signal}) {
     return new Response(null,{status:400});
   }
   const [width,height] = args.size.split('x').map(Number);
-  return Response.json({data:[{b64_json:solidPNG(width,height).toString('base64')}]},
+  const value = args.prompt.includes('深陶土红') ? 146 : 166;
+  return Response.json({data:[{b64_json:solidPNG(width,height,value).toString('base64')}]},
     {headers:{'x-request-id':'browser-test-fixture'}});
 }
 const env={ARK_API_KEY:'test-placeholder',OPENAI_API_KEY:'test-placeholder',
   ZENO_MAX_PAID_CALLS:'5',ZENO_OPENAI_RESERVE_USD:'.25',ZENO_TEXT_RESERVE_USD:'.02'};
 const port=Number(process.env.PORT||4182);
-createZenoServer({directory,env,upstream}).listen(port,'127.0.0.1',()=>console.log('Fixture only: http://127.0.0.1:'+port));
+const server=createZenoServer({directory,env,upstream});
+server.prependListener('request',(_request,response)=>response.setHeader('x-zeno-fixture','1'));
+server.listen(port,'127.0.0.1',()=>console.log('Fixture only: http://127.0.0.1:'+port));

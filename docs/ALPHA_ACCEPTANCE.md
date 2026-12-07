@@ -7,7 +7,7 @@
 | M1 Foundation | 本地工作台、独立源码与 Git、品牌、多项目恢复通过 | Chrome 两种桌面尺寸、资产导入、Mask 下载、项目备份和还原。[设计对照](DESIGN.md) |
 | M2 AI Native Canvas | 通过首家供应商 Seedream 4.0 的真实文生图和局部编辑闭环 | 真实供应商请求 ID、应用耗时和输出记录。[真实模型验收](LIVE_SEEDREAM_4.md) |
 | M3 Precision Canvas | 真实场景编辑通过像素保护验证。多区域与跨供应商的编辑效果仍待验收 | 554,349 个保护像素保持一致。选区内的抱枕和扶手细节仍会变化。[编辑对照](screenshots/live-seedream-4-edit-inspector.png) |
-| M4 Evolution Canvas | 已验证同源版本回溯、从历史恢复分支、局部合并和多项目恢复。真实模型多轮验收待执行 | 本地合并、刷新及备份导入。[合并截图](screenshots/alpha-visual-merge.png) |
+| M4 Evolution Canvas | 已验证同源版本回溯、从历史恢复分支、局部合并和多项目恢复。测试网关已跑通多轮与双分支，真实模型多轮验收待执行 | 合并像素分别与底图和供体校验，重开项目后可查询两方来源。[测试报告](TEST_REPORT.md) |
 | M5 Alpha | 工作流已集成，首轮真实场景案例已完成。其余代表性案例和用户试用验收待完成 | [验收报告](TEST_REPORT.md) · [模型配置](DEPLOYMENT.md) |
 
 ## 真实创作案例验收表
