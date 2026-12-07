@@ -1,0 +1,2 @@
+Real localhost browser smoke checks passed.
+exit 0

@@ -1,0 +1,45 @@
+{
+  "metrics": {
+    "changed": 3644,
+    "protectedPixels": 25156,
+    "protectedChanges": 0,
+    "editablePixels": 3644
+  },
+  "fit": {
+    "x": 0,
+    "y": 368,
+    "width": 1024,
+    "height": 288,
+    "canvasWidth": 1024,
+    "canvasHeight": 1024
+  },
+  "errors": [
+    "返回尺寸偏离编辑坐标，无法可靠合成",
+    "编辑区已被完全保护"
+  ],
+  "rows": 16,
+  "svgNominal": 4.05,
+  "rasterNominal": 14.399999999999999,
+  "providerAlpha": [
+    0,
+    255,
+    255
+  ],
+  "fileVsCanvasProtectedDifferences": 18717,
+  "alphaDifferencesLocked": 0,
+  "opaqueDifferencesLocked": 0,
+  "history": {
+    "ms": 10992,
+    "jobs": 32,
+    "versions": 34,
+    "chain": true,
+    "violations": 0,
+    "reloadMs": 592,
+    "bytes": 8658686,
+    "unchanged": {
+      "jobs": true,
+      "versions": true,
+      "objects": true
+    }
+  }
+}

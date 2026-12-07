@@ -1,0 +1,37 @@
+{
+  "undo": {
+    "start": {
+      "name": "未命名画布",
+      "n": 40,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "undo": {
+      "name": "未命名画布",
+      "n": 10,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "redo": {
+      "name": "未命名画布",
+      "n": 40,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "reopened": {
+      "name": "未命名画布",
+      "n": 40,
+      "jobs": 0,
+      "versions": 0,
+      "context": null,
+      "results": 0
+    },
+    "disabled": true
+  }
+}

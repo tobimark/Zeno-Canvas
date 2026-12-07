@@ -1,0 +1,38 @@
+{
+  "savedReopened": {
+    "project": "studio-demo",
+    "context": "新稿-只保留原木",
+    "draft": "新稿-深蓝",
+    "refs": [
+      "ref1"
+    ],
+    "jobs": 1,
+    "objects": 10,
+    "newContextAnywhere": true,
+    "newIntentAnywhere": true,
+    "undo": false
+  },
+  "reviseEscape": {
+    "project": "studio-demo",
+    "context": "旧稿-浅色布艺",
+    "draft": null,
+    "refs": null,
+    "jobs": 1,
+    "objects": 10,
+    "newContextAnywhere": false,
+    "newIntentAnywhere": false,
+    "undo": true
+  },
+  "dialogs": [],
+  "reloaded": {
+    "project": "studio-demo",
+    "context": "旧稿-浅色布艺",
+    "draft": null,
+    "refs": null,
+    "jobs": 1,
+    "objects": 10,
+    "newContextAnywhere": false,
+    "newIntentAnywhere": false,
+    "undo": false
+  }
+}
