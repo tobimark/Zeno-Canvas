@@ -37,6 +37,15 @@ def direct_canvas(page, url, directory, width):
     def enable(dialog):
         confirmations.append(dialog.message)
         dialog.accept()
+    page.route("**/api/admin/canvas-access", lambda route: route.fulfill(status=404,
+               json={"error":"管理端点不存在","code":"not_found"}), times=1)
+    page.once("dialog", enable)
+    choose.click()
+    expect(page.locator(".mh-message")).to_contain_text("当前网关不支持画布调用设置")
+    expect(page.locator(".mh-message")).to_contain_text("npm start")
+    expect(page.get_by_role("dialog", name="模型")).to_be_visible()
+    assert not call_log(page, url)
+
     page.once("dialog", enable)
     choose.click()
     expect(page.get_by_role("dialog", name="模型")).to_have_count(0)

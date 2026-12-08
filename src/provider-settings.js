@@ -306,7 +306,14 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     usage = await adminApi(usagePath(filters));
   }
   async function setCanvasAccess(bound, enabled) {
-    await mutate('canvas-access',{bindingId:bound.id,routeRevision:bound.routeRevision,enabled},'PUT');
+    try {
+      await mutate('canvas-access',{bindingId:bound.id,routeRevision:bound.routeRevision,enabled},'PUT');
+    } catch (error) {
+      if (error.status === 404 && error.code === 'not_found') {
+        throw Error('当前网关不支持画布调用设置。请在原启动终端按 Ctrl+C，再运行 npm start，然后刷新页面并重新解锁。');
+      }
+      throw error;
+    }
   }
   const usagePath = values => 'usage?'+new URLSearchParams(Object.entries(values).filter(([,value]) => value));
   async function checkPixels(step) {
