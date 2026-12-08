@@ -7,8 +7,9 @@
 .scene-grid button:hover,.library-grid article:hover{border-color:#9dce6b}
 .library-tools,.library-grid article div{display:flex;align-items:center;gap:10px}
 .library-tools{margin-bottom:16px}
-.library-tools input{min-width:100px;flex:1}
-.library-tools select{background:var(--surface);border:1px solid var(--line);color:inherit;padding:8px;border-radius:6px}
+.library-tools input{min-width:160px;flex:1}
+.modal .library-tools select{width:148px;background:var(--surface);border:1px solid var(--line);color:inherit;padding:8px;border-radius:6px}
+.library-tools [data-sketch]{white-space:nowrap}
 .library-grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
 .library-grid article>button{display:grid;gap:10px;grid-template-columns:100%;text-align:left;padding:0}
 .library-grid img{height:128px}
@@ -17,4 +18,14 @@
 .library-grid button:hover,.library-grid [aria-pressed=true]{color:#b7fa52}
 .library-prompts{margin-top:20px;border-top:1px solid var(--line);padding:14px 0}
 .library-prompts summary{cursor:pointer}
+#explore-candidates{margin-left:auto;margin-right:12px;flex-shrink:0}
+.batch-prompt{max-height:100px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.modal-body .batch-rows label.batch-option{display:grid;grid-template-columns:1fr 85px;gap:14px;align-items:center;padding:12px 0;margin:0;color:var(--ink);font-size:14px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.modal.wide:has(.candidate-grid){width:min(1200px,95vw)}
+.candidate-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}
+.candidate-grid section{display:grid;gap:10px;overflow-wrap:anywhere}
+.candidate-grid section>button:first-child{padding:0;cursor:zoom-in}
+.candidate-grid img{width:100%;height:min(40vh,400px);background:#121412;object-fit:contain}
+.candidate-grid small{color:var(--muted)}
+.batch-rows small{display:block;color:var(--muted);margin-top:5px}
 @media(max-width:740px){.scene-grid{grid-template-columns:1fr}.scene-grid canvas{height:145px}.library-tools{flex-wrap:wrap}}

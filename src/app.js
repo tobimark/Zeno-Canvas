@@ -19,6 +19,7 @@ import {materializeResult,pendingResult,upsertJob} from './job-state.js';
 import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
 import {scenes,sceneFrames} from './scenes.js';
 import {openMedia,saveGeneratedVideo} from './media.js';
+import {chooseCandidates,eligible,dispatchCandidates} from './candidates.js';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const attr=esc;const btn=(action,ico,label='',extra='')=>`<button type="button" class="icon-btn ${extra}" data-act="${action}" title="${attr(label)}" aria-label="${attr(label)}">${icon(ico)}</button>`;
@@ -392,6 +393,15 @@ function renderComposer(){
  for(const option of $('#mode').options)option.disabled=option.value!=='auto'&&!selected.operations.includes(option.value);
  const source=getDisplayObject(activeSource);
  const operation=resolveOperation(mode,selected,source);
+ let explore=$('#explore-candidates');
+ if(!explore){
+  explore=document.createElement('button');explore.id='explore-candidates';
+  explore.className='text-btn';explore.textContent='多方案';
+  explore.onclick=exploreImages;
+  $('[data-act="request-preview"]').before(explore);
+ }
+ explore.hidden=!!(busy||revisionDraft||documentState.recovery||!operation.startsWith('image.')||
+   !MODELS.some(m=>eligible(m,operation)));
  const count=editableAreas(source?.annotations||[]).length;
  const operationLabel=operation==='image.edit'&&hasInheritedEdit(source)?'继续编辑':operationLabels[operation];
  if(!$('#effective-operation')){
@@ -451,6 +461,7 @@ function inspectorContent(image){
  <p>${esc(j.request.prompt)}</p><small>${esc(j.request.target?.upstreamModel||j.request.model)}${j.evidence==='fixture'?' · 本地 fixture':''}</small>
  ${j.error?`<p>${esc(j.error)}</p>`:''}
  <div class="row-actions"><button class="text-btn" data-job="${attr(j.id)}">详情</button>
+ ${j.batchId&&j.status==='success'?`<button class="text-btn" data-batch-view="${attr(j.batchId)}">对比方案</button>`:''}
  ${j.request.operation==='video.generate'&&j.status==='success'?'<button class="text-btn" data-act="media">查看媒体</button>':''}
  ${['error','cancelled'].includes(j.status)?`<button class="text-btn" data-retry="${attr(j.id)}">恢复指令</button>`:''}
  ${(['unknown','awaiting-result'].includes(j.status)||j.status==='error'&&j.billing||
@@ -958,7 +969,7 @@ async function importImages(files,position){const state=documentState;const allo
  if(documentState!==state||switching)return;
  if(ids.length&&commit(candidate=>{candidate.objects.push(...objects);},{after:()=>{
   selection=new Set(ids);if(!targetPinned)activeSource=ids.at(-1);setTool('select');
- }}))toast(`已导入 ${ids.length} 张图片`);
+ }})){toast(`已导入 ${ids.length} 张图片`);return ids;}
 }
 function duplicateObjects(){
  const originals=getSelected();
@@ -1054,6 +1065,10 @@ function auditResult(record,output,assets,follow){
   if(!availableResultSpace(candidate,output))return false;
   for(const image of assets)rememberVersion(candidate,image);
   const object=insertResult(candidate,materializeResult(output),record.request);
+  if(record.batchId&&object?.kind==='image'){
+   object.title=(record.evidence==='fixture'?'Fixture · ':'')+record.request.target.channelLabel+' · 方案 '+record.candidate;
+   rememberVersion(candidate,object,{updateDraft:true});
+  }
   saved.resultId=object?.id||null;
   upsertJob(candidate,saved);
   return object||null;
@@ -1105,14 +1120,73 @@ async function copyReady(job){
  await newProject(snapshot);
  if(documentState!==current)placeReady(project.jobs.find(record=>record.id===job.id));
 }
-async function performJob(initial,objects,recovering=false,selected){
+function compareCandidates(id){
+ const options=project.jobs.filter(j=>j.batchId===id&&j.status==='success')
+  .sort((a,b)=>a.candidate-b.candidate).slice(0,4)
+  .map(job=>({job,image:canvasVersion(project,job.resultId)})).filter(item=>item.image);
+ if(!options.length){toast('暂无可查看的方案');return;}
+ openModal('对比方案',`<div class="candidate-grid">${options.map(({job,image},i)=>`
+  <section><button data-zoom-candidate="${i}"><img alt="${esc(image.title)}" src="${attr(image.src)}"/></button>
+  <strong>${esc(image.title)}</strong><small>${esc(job.request.target?.upstreamModel)} · ${image.pixelWidth} × ${image.pixelHeight}</small>
+  <button class="secondary-btn" data-pick-candidate="${i}">选择此方案</button></section>`).join('')}</div>`,true);
+ $('.candidate-grid').onclick=e=>{
+  const button=e.target.closest('button');
+  if(!button)return;
+  if(button.hasAttribute('data-zoom-candidate'))previewImage(options[button.dataset.zoomCandidate].image);
+  else{closeModal();pickVersion(options[button.dataset.pickCandidate].image.id);}
+ };
+}
+function exploreImages(){
+ if(busy||revisionDraft||switching||checkingModel||documentState.recovery)return;
+ if(!prompt.trim()){toast('请输入任务指令');return;}
+ const current=project;
+ const snapshot=()=>JSON.stringify([workspace(),[...selection]]);
+ const intent=snapshot();
+ const input={prompt:prompt.trim(),mode:requestNow().operation,objects:clone(contexts()),sourceId:activeSource,
+  creativeContext:effectiveContext(),ratio};
+ chooseCandidates({models:MODELS,input,openModal,esc,onStart:async(entries,root)=>{
+  const catalog=await updateModels();
+  if(!root.isConnected)return;
+  if(busy||switching||checkingModel||revisionDraft||project!==current||snapshot()!==intent)
+    throw Error('画布或指令已变化，请重新选择方案');
+  if(project.objects.length+entries.length>MAX_OBJECTS)throw Error('画布空间不足，请先移除对象');
+  for(const entry of entries){
+   const next=catalog?.find(m=>m.id===entry.model.id);
+   if(!next||!eligible(next,input.mode)||next.routeRevision!==entry.model.routeRevision||
+      next.grantId!==entry.model.grantId||next.reserve!==entry.model.reserve||
+      entries.filter(e=>e.model.id===next.id).length>next.remaining)throw Error('授权或配置已改变，请重新选择方案');
+   if(project.jobs.some(j=>['unknown','ready','awaiting-result'].includes(j.status)&&j.request.model===next.id&&
+      j.request.operation===input.mode&&j.request.prompt===input.prompt&&j.request.sourceId===entry.request.sourceId))
+     throw Error('请先处理相同指令的待取回任务');
+   entry.assets=clone(taskAssets(entry.request));
+  }
+  closeModal();
+  const group={id:uid('batch'),controller:new AbortController(),event:'准备 '+entries.length+' 个方案'};
+  busy=group;renderComposer();
+  let finished=0;
+  try{
+   await dispatchCandidates(entries,group.controller.signal,async entry=>{
+    const {model:target,request,assets}=entry;
+    await performJob({id:uid('job'),batchId:group.id,candidate:entries.indexOf(entry)+1,
+     createdAt:Date.now(),request,status:'running'},assets,false,target,group);
+    group.event='已处理 '+(++finished)+' / '+entries.length+' 个方案';renderComposer();
+   });
+  }catch(error){toast(error.message);}
+  finally{
+   busy=null;panel='open';tab='jobs';render();
+   if(!pointer&&!revisionDraft&&!$('.modal')&&!$('dialog[open]'))fitAll();
+   void updateModels().catch(()=>{});
+  }
+ }});
+}
+async function performJob(initial,objects,recovering=false,selected,group){
  const job=clone(initial);
- const controller=new AbortController();
+ const controller=group?.controller||new AbortController();
  const req=job.request;
  const paid=req.model!=='mock';
  const workspaceAtStart=JSON.stringify(workspace());
  const selectionAtStart=[...selection].join(',');
- busy={controller,video:req.operation==='video.generate',event:recovering?'恢复执行记录':'准备执行',id:job.id};
+ busy=group||{controller,video:req.operation==='video.generate',event:recovering?'恢复执行记录':'准备执行',id:job.id};
  renderComposer();
  const options={objects,signal:controller.signal,assetOutput:true,selected,onEvent:event=>{
   if(busy?.id===job.id){busy.event=event;renderComposer();}
@@ -1130,7 +1204,7 @@ async function performJob(initial,objects,recovering=false,selected){
   controller.signal.throwIfAborted();
   if(result.type==='image'&&result.src.startsWith('data:'))result.src=(await readInlineAsset(result.src)).src;
   controller.signal.throwIfAborted();
-  const follow=workspaceAtStart===JSON.stringify(workspace())&&selectionAtStart===[...selection].join(',');
+  const follow=!group&&workspaceAtStart===JSON.stringify(workspace())&&selectionAtStart===[...selection].join(',');
   if(result.type==='video'){
    const record={...job,billing:result.billing,evidence:result.evidence,
     providerRequestId:result.providerRequestId,durationMs:Date.now()-job.createdAt,error:undefined};
@@ -1152,8 +1226,10 @@ async function performJob(initial,objects,recovering=false,selected){
   commit(candidate=>upsertJob(candidate,job),{background:true,undoable:false});
   toast(job.error);
  }finally{
-  busy=null;renderComposer();renderInspector();
-  if(paid)void refreshModels(MODELS).then(renderComposer).catch(()=>{});
+  if(!group){
+   busy=null;renderComposer();renderInspector();
+   if(paid)void refreshModels(MODELS).then(renderComposer).catch(()=>{});
+  }
  }
 }
 function redrawRegion(){
@@ -1287,6 +1363,7 @@ app.addEventListener('click',e=>{
  const ref=e.target.closest('[data-remove-ref]');if(ref){selection.delete(ref.dataset.removeRef);explicitRefs.delete(ref.dataset.removeRef);if(activeSource===ref.dataset.removeRef)setActiveSource(null);render();save();return;}
  const focus=e.target.closest('[data-focus]');if(focus){selectObject(focus.dataset.focus);focusObject(getObject(focus.dataset.focus));return;}
  const tb=e.target.closest('[data-tab]');if(tb){tab=tb.dataset.tab;renderInspector();return;}
+ const batch=e.target.closest('[data-batch-view]');if(batch){compareCandidates(batch.dataset.batchView);return;}
  const j=e.target.closest('[data-job]');if(j){const job=project.jobs.find(x=>x.id===j.dataset.job);if(job)requestPreview(job.request,job.billing);return;}
  const sc=e.target.closest('[data-project]');if(sc){void newProject(sc.dataset.project,true);return;}
  const region=e.target.closest('[data-region]');if(region){editRegion(getSelected().find(o=>o.kind==='image'),Number(region.dataset.region));return;}
@@ -1388,8 +1465,8 @@ function libraryMenu(){
    try{
     const file=await renderSketch(marks);
     if(state!==documentState)return;
-    await importImages([file]);
-    const image=getSelected().find(o=>o.kind==='image');
+    const ids=await importImages([file]);
+    const image=ids&&getObject(ids[0]);
     if(!image||state!==documentState)return;
     explicitRefs.add(image.id);setActiveSource(null,true);mode='image.generate';
     showComposer();save();toast('已引用草图，原始笔画保留在画布上');
@@ -1403,7 +1480,9 @@ async function mediaMenu(){
  const state=documentState;
  await openMedia({projectId:project.id,images:project.objects.filter(o=>o.kind==='image'),
   seedFrames:scene?()=>sceneFrames(scene):undefined,
-  onImport:files=>state===documentState&&importImages(files)});
+  onImport:async files=>{
+   if(state!==documentState||!(await importImages(files)))throw Error('无法放回画布，请检查项目容量与素材大小');
+  }});
 }
 function videoMenu(){
  const image=getSelected().find(o=>o.kind==='image');

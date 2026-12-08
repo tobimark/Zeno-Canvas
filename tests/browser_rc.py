@@ -51,6 +51,7 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
     print('draft, removal on reload and explicit sketch passed')
     for scene,frames in [('poster',1),('exit',16),('display',24)]:
         click(page,'examples')
+        expect(page.locator('#toast')).to_be_hidden()
         if scene=='poster':shot('examples')
         page.locator('[data-scene='+scene+']').click()
         expect(page.locator('[data-obj=scene_art]')).to_be_visible()

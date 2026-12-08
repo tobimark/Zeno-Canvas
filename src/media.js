@@ -317,7 +317,7 @@ export async function openMedia({projectId,images=[],onImport,video,frames=[],se
     ready=true;
     if (!state.frames.length) clip=state.videos.length-1;
     render();
-    status('已关联当前项目 · 项目导出包含媒体');
+    status('按项目保存 · 项目导出包含媒体');
     const initial=state.revision ? [] : seedFrames ? await seedFrames() : frames;
     const incoming=[...initial,...(video?[video]:[])];
     if (incoming.length) await append(incoming);
