@@ -1,0 +1,44 @@
+import {createGateway} from './backend/gateway.mjs';
+import { createServer } from 'node:http';
+import {readFileSync, readdirSync, realpathSync} from 'node:fs';
+import {join, resolve, extname} from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('.', import.meta.url));
+const port = Number(process.env.PORT || 4173);
+const types = {'.woff2':'font/woff2','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.md':'text/plain; charset=utf-8'};
+function loadPublicFiles() {
+ const files = new Map([['/index.html', readFileSync(join(root,'index.html'))]]);
+ function addTree(directory, prefix) {
+  for (const entry of readdirSync(directory,{withFileTypes:true})) {
+   const filename = join(directory,entry.name);
+   const pathname = prefix+'/'+entry.name;
+   if (entry.isDirectory()) addTree(filename,pathname);
+   if (entry.isFile()) files.set(pathname,readFileSync(filename));
+  }
+ }
+ addTree(join(root,'src'),'/src');
+ addTree(join(root,'assets'),'/assets');
+ return files;
+}
+export function createZenoServer(options={}) {
+ // Keep the frontend files in step with the backend modules loaded by this process.
+ const publicFiles = loadPublicFiles();
+ const gateway = createGateway({directory:resolve(root,'local-data','gateway'),...options});
+ const server = createServer(async (req,res)=>{
+  try {
+    const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+    if (pathname.startsWith('/api/')) return gateway(req,res,pathname);
+    if (!['GET','HEAD'].includes(req.method)) {res.writeHead(405);res.end();return;}
+    const served = pathname === '/' ? '/index.html' : pathname;
+    const body = publicFiles.get(served);
+    if (!body) {res.writeHead(404);res.end('Not found');return;}
+    res.writeHead(200,{'Content-Type':types[extname(served)]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });res.end(req.method === 'HEAD' ? undefined : body);
+  } catch {res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});res.end('Not found');}
+ });
+ server.on('close',()=>void gateway.close().catch(()=>{}));
+ server.closeGateway = gateway.close;
+ return server;
+}
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
+ createZenoServer().listen(port,'127.0.0.1',()=>console.log(`Zeno Canvas: http://127.0.0.1:${port}`));
+}

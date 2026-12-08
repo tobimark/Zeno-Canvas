@@ -1,0 +1,439 @@
+{
+  "files": {
+    ".gitignore": {
+      "bytes": 122,
+      "sha256": "aa2711ca94c4ebbd1e007958a099a79c0ab42da22d07945f6134cc1470be58e9",
+      "sameAfterEOL": true
+    },
+    "AGENTS.md": {
+      "bytes": 2370,
+      "sha256": "168eca4fa2abdcca954ceb8b9edaa97baae552ee591c46589f638b4a5d8d4226",
+      "sameAfterEOL": true
+    },
+    "README.md": {
+      "bytes": 3223,
+      "sha256": "b6c36081efff18dc3af613fbc93e8fa4bc866f24d55df57a5f8dc9ec067ccacb",
+      "sameAfterEOL": true
+    },
+    "assets/logo.svg": {
+      "bytes": 295,
+      "sha256": "be294105989ce18f64ae754fe7d9632a7e4bbf147859edfaa945e928be0d0294",
+      "sameAfterEOL": true
+    },
+    "assets/studio-cream.svg": {
+      "bytes": 5793,
+      "sha256": "d1e53439e6f02b32e9fa486a7f2f95ac83e4a304e3800ab63beda744a5701e81",
+      "sameAfterEOL": true
+    },
+    "assets/studio-original.svg": {
+      "bytes": 5793,
+      "sha256": "8df17c935a053eb020aa4deef6eae40f7523f5679b6f7e8a7fee74155574e8a4",
+      "sameAfterEOL": true
+    },
+    "assets/studio-reference-2.svg": {
+      "bytes": 5793,
+      "sha256": "af8adb1ade7fa5325a190b12317a1f96022749f51b88248d29c9e3f50fd028e8",
+      "sameAfterEOL": true
+    },
+    "assets/studio-reference.svg": {
+      "bytes": 5793,
+      "sha256": "8785c023eee65f5307ccbecbabcba0bab642f71e8e1f620e846ff6d754d5712a",
+      "sameAfterEOL": true
+    },
+    "assets/zeno-lockup-dark.svg": {
+      "bytes": 1496,
+      "sha256": "95e68203f14ef4f588cb100335753861c75ac75bb227428126b76738e2b67da1",
+      "sameAfterEOL": true
+    },
+    "assets/zeno-symbol.svg": {
+      "bytes": 1135,
+      "sha256": "72112227e4732315a24489beeb7ff1955e1ae09497858c7f9a2c1ed09e8e180b",
+      "sameAfterEOL": true
+    },
+    "backend/adapters.mjs": {
+      "bytes": 7166,
+      "sha256": "c22e99e09d7f49937e7137de925202fa973b3e68492b53f06c5420c87eb04c26",
+      "sameAfterEOL": true
+    },
+    "backend/gateway.mjs": {
+      "bytes": 13931,
+      "sha256": "d3b5d34ff1b051ac7f919fe8c65283766ab2914332f97583d9840575613f9a8f",
+      "sameAfterEOL": true
+    },
+    "docs/ALPHA_ACCEPTANCE.md": {
+      "bytes": 3699,
+      "sha256": "defd69a8945844877a7662ef42a2f5f95f3f9fa95b38e377ce9a6125751e47a0",
+      "sameAfterEOL": true
+    },
+    "docs/ARCHITECTURE.md": {
+      "bytes": 4881,
+      "sha256": "afaf7f80086cc72362a7d921e44b2a3855b17d914d2af6e4bb2cf9cd59112ea1",
+      "sameAfterEOL": true
+    },
+    "docs/DEPLOYMENT.md": {
+      "bytes": 5521,
+      "sha256": "e8e9adacc919b30173fb70f9efc12dbe12d062fa9290776818bdcd5d85e5f85f",
+      "sameAfterEOL": true
+    },
+    "docs/DESIGN.md": {
+      "bytes": 2775,
+      "sha256": "79b98c669c9aba73a623ef0159eebf642319230ba05455432354e6f01da77613",
+      "sameAfterEOL": true
+    },
+    "docs/LIVE_ALPHA_RELEASE.md": {
+      "bytes": 2934,
+      "sha256": "7625a24d343e53a0f6262c05cfc17c6312039b5f5c99611746132077a340dcde",
+      "sameAfterEOL": true
+    },
+    "docs/LIVE_GAME_PROP.md": {
+      "bytes": 1933,
+      "sha256": "38faa25ec4d8fd15cbad739047bafd728c88ce2d935ebbe8e0c473df94f3429f",
+      "sameAfterEOL": true
+    },
+    "docs/LIVE_SEEDREAM_4.md": {
+      "bytes": 2610,
+      "sha256": "e849673b5f13156f80d041e432f239e2715f3d1e42af799af884271cdc566a09",
+      "sameAfterEOL": true
+    },
+    "docs/LIVE_SEEDREAM_EVOLUTION.md": {
+      "bytes": 2480,
+      "sha256": "9f3d0e4b629a412ec999db974aa9b8627cc58b5769a4315a42e6a654083647d8",
+      "sameAfterEOL": true
+    },
+    "docs/MODEL_MATRIX.md": {
+      "bytes": 3615,
+      "sha256": "7ea679e926ecf535dbfe3937b88025cde45c099fad6596277734bb37899403ba",
+      "sameAfterEOL": true
+    },
+    "docs/NEXT_MILESTONE.md": {
+      "bytes": 4307,
+      "sha256": "2aa68032f01e44f8215fd76db0480a228803b5e4ed39d9ea56daa03b7df81288",
+      "sameAfterEOL": true
+    },
+    "docs/PROVIDER_SPEC.md": {
+      "bytes": 4725,
+      "sha256": "f6d38ccc917ca26d70c19832031e4eeffa6dc3e11ac268f387b13adc5b3ec9a3",
+      "sameAfterEOL": true
+    },
+    "docs/REVIEW_HANDOFF.md": {
+      "bytes": 3578,
+      "sha256": "9c874585cd66c531f8a96c1318088d628ffff5b7d181fdc6f1252c0f68681727",
+      "sameAfterEOL": true
+    },
+    "docs/TEST_REPORT.md": {
+      "bytes": 5174,
+      "sha256": "6f0cac698773a8c0cf55dce0285503fded9872f93bf0d33e312ca3409625d653",
+      "sameAfterEOL": true
+    },
+    "docs/design/interface-standards.png": {
+      "bytes": 50148,
+      "sha256": "97ffa8d8f5b76a59d186972822566127beb299551b0f0a07aed6282705d5a94f",
+      "sameAfterEOL": true
+    },
+    "docs/design/workbench-reference.png": {
+      "bytes": 2663516,
+      "sha256": "af1e3e4bc937a88f84759440fab8f018e30e27995ee12fbdde890c65b5c05c09",
+      "sameAfterEOL": true
+    },
+    "docs/evidence/alpha-release/performance.json": {
+      "bytes": 376,
+      "sha256": "5e0faaa76905f13ccab76f6665683e88d65dc1472ee42b63085dd12f5a227fbe",
+      "sameAfterEOL": true
+    },
+    "docs/evidence/alpha-release/person-flash.json": {
+      "bytes": 4664,
+      "sha256": "e2eb059bcc85738f5e3e4adeb31c875ddbbea247af8bd5fe978bbd79340d0b73",
+      "sameAfterEOL": true
+    },
+    "docs/evidence/alpha-release/person-seedream4.json": {
+      "bytes": 4667,
+      "sha256": "007b351b0dac675c9d7fbaac322699b7f60748d4a4f7600cd65197d4cb882f2d",
+      "sameAfterEOL": true
+    },
+    "docs/evidence/alpha-release/product-seedream4.json": {
+      "bytes": 5023,
+      "sha256": "53172226e70490f9b539b7fa2b20b986738e91d5a5a75422a70a41e5a3e3698c",
+      "sameAfterEOL": true
+    },
+    "docs/evidence/alpha-release/ui-seedream4.json": {
+      "bytes": 2510,
+      "sha256": "486560515d4ae82f277f63e9ad8770fc168e87962d612cb255046d1d6f719fd1",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/01-workspace.png": {
+      "bytes": 345008,
+      "sha256": "35e208ce42215d833117c4ad07f389132511e2b33ad2ae2aa6d4965df03d721c",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/02-mock-result.png": {
+      "bytes": 278264,
+      "sha256": "642c9670a93f5f5e9900583cec7e8f5ec8be1b1eebdeac2d214c9078fba79ce1",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/03-model-registry.png": {
+      "bytes": 249101,
+      "sha256": "8e5e7415473efb2830429117b626a1427eaab49ccdb8b7bc2fc9d9654e326a80",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/alpha-edit-inspector.png": {
+      "bytes": 295903,
+      "sha256": "af0a584d93b304447bd90447c9330e8a3faa1e685ed604ec710472647df4cbad",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/alpha-effective-selection.png": {
+      "bytes": 318811,
+      "sha256": "5e77e0c0d9462d5e328e38a9bdf6cd60865042a9b3134424ee8978eb9910ad53",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/alpha-models.png": {
+      "bytes": 116287,
+      "sha256": "fe49129ac7b1cb1b54b6c6a9c1e1c4ce8ced4c8e328514210a67270cff1666af",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/alpha-visual-merge.png": {
+      "bytes": 289486,
+      "sha256": "36c0f263182c003abe2385b128285c5e6204ff2b2a2d47ca1bea082a63e73324",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/alpha-workbench-1280.png": {
+      "bytes": 241560,
+      "sha256": "6847dd743b43d23a4fa518f857caca5e88d9d0a300d32c626f8e5a83f24186da",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/alpha-workbench.png": {
+      "bytes": 333902,
+      "sha256": "5d528a623f9b253c40c4b7d3ada46aa5cba60fc7600ef253dd30036b01d2eac8",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-alpha-person-flash.png": {
+      "bytes": 470082,
+      "sha256": "434c0ae1a36c25d11e6a359fca59d2c036bfe104952806a7aad23d6871a5aa72",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-alpha-person-seedream4.png": {
+      "bytes": 469959,
+      "sha256": "dcdbc0089780674bb26437e8c536e71ef8faff2b9169783166307e46e49afe58",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-alpha-person-selection.png": {
+      "bytes": 474008,
+      "sha256": "3ed4b0b171df04c1aaa6211cdc01612cada9abcca1797caea833c0d1d0912bf0",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-alpha-product-seedream4.png": {
+      "bytes": 433449,
+      "sha256": "5b6f7ea0713b824c44a30fe8acdff6fbced01e192109f609d4c0a00bea5a7320",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-alpha-ui-seedream4.png": {
+      "bytes": 98007,
+      "sha256": "dda944940a3ecab9ea5cd3d1b818a0730eacbd55d5c7340f9b3a5897e19ac235",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-evolution-merge-inspector.png": {
+      "bytes": 264057,
+      "sha256": "cacbe3051798d42f26e6e87d4c9afb2699b8939d156eebe1b70675770deb777b",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-evolution-selection.png": {
+      "bytes": 315166,
+      "sha256": "5e0019d4eeb65d8ce7d00532919a39a48a8590db9edef23f11ec0381a4e21abe",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-evolution-versions.png": {
+      "bytes": 255618,
+      "sha256": "9f7d3993958f5dd673842c002d011697c5c91eeb35401498638ea5414dd3f2f6",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-game-prop-edit-inspector.png": {
+      "bytes": 410145,
+      "sha256": "53ee25efdbb5a03a2151eb7c6ab586eb2a71cbb49e079e3bbd1b4039ea46f905",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-game-prop-generated.png": {
+      "bytes": 531247,
+      "sha256": "f966bfc330debc3a7111a3e71bc8180219f22cb38bed9b26589920b5845bc67b",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-game-prop-selection.png": {
+      "bytes": 649024,
+      "sha256": "3ba3b820697399bce2654c0d804dcfc47d4c3732e38c5ad50dbdac29fa0ece3f",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-seedream-4-edit-inspector.png": {
+      "bytes": 292170,
+      "sha256": "97f02abb69526b3b99657d5e7925e3f2efb305f6f6b0ed0dcf17e2173b70498d",
+      "sameAfterEOL": true
+    },
+    "docs/screenshots/live-seedream-4-generation.png": {
+      "bytes": 341265,
+      "sha256": "7d5cff2f1c8e322b159369a1f2fa8cb925819ba7142ad3a0c875dfe442e3d8f4",
+      "sameAfterEOL": true
+    },
+    "index.html": {
+      "bytes": 448,
+      "sha256": "2ed638f7f98b2c58f360af4d7a4ec0c63926e97dc9329c9183023a3c8195028e",
+      "sameAfterEOL": true
+    },
+    "package.json": {
+      "bytes": 438,
+      "sha256": "5143737db81151865c9064e55b13bab53b3cac5e1bf16051b9607e8e7adef12b",
+      "sameAfterEOL": true
+    },
+    "scripts/check.mjs": {
+      "bytes": 671,
+      "sha256": "41876845426fc3e2f0fa3ed57278378314627974bc26fd08fc7d9ebde0fc80d2",
+      "sameAfterEOL": true
+    },
+    "server.mjs": {
+      "bytes": 2365,
+      "sha256": "c463a5188f54c29205c91b9e3ec9cac89a4eb1270b747dc956185fa0da0fd80e",
+      "sameAfterEOL": true
+    },
+    "src/app.js": {
+      "bytes": 71776,
+      "sha256": "8cde0c4d8a8a7782c87f511cccf6dcde843e89acd6c3acd1e3c63fd061799a07",
+      "sameAfterEOL": true
+    },
+    "src/edit-stack.js": {
+      "bytes": 1797,
+      "sha256": "40246b477eb532917f69e35c30fbebe71c46aefc374bfecb6908b3ee6c1a8527",
+      "sameAfterEOL": true
+    },
+    "src/icons.js": {
+      "bytes": 3728,
+      "sha256": "5babbefdb98af3b99ecc52181e151343f922b700208d1effce4e5748b262a943",
+      "sameAfterEOL": true
+    },
+    "src/model.js": {
+      "bytes": 7820,
+      "sha256": "931e4e66409c212bc9230f0870da903959bc7a032d16558931c54b1227569ed4",
+      "sameAfterEOL": true
+    },
+    "src/precision.js": {
+      "bytes": 6979,
+      "sha256": "c37800d3c0de63f72e25ce5f1f25d52b2caeb280410f5a33c10be8e2a0db184e",
+      "sameAfterEOL": true
+    },
+    "src/providers.js": {
+      "bytes": 4449,
+      "sha256": "54dd7f334c278d8e262d28c51340ab3791e4ddb42ea306439a1944295a115be5",
+      "sameAfterEOL": true
+    },
+    "src/registry.js": {
+      "bytes": 1740,
+      "sha256": "88b3c900a5902536020f5b8ba17d62f1885f3e87d7affc4d555d4b0398532627",
+      "sameAfterEOL": true
+    },
+    "src/remote.js": {
+      "bytes": 7768,
+      "sha256": "600fa6d741aa02dac5eba9356c835296462f8612f802e0673b29367225cb74b5",
+      "sameAfterEOL": true
+    },
+    "src/storage.js": {
+      "bytes": 5506,
+      "sha256": "4eb2e7ad8b80cd42b2e9ea19bc8e350924b0ac472339d048d6a2b81e16bcced0",
+      "sameAfterEOL": true
+    },
+    "src/styles.css": {
+      "bytes": 27733,
+      "sha256": "6f55bb11dbf130ad3feca4d36ace46ed83eeeb978e6ad49440f3dcf0724b74df",
+      "sameAfterEOL": true
+    },
+    "src/visual.js": {
+      "bytes": 2712,
+      "sha256": "a59dc00878fd063c43797444244cd497322d4cf55f1d35b94ddd02457e26881e",
+      "sameAfterEOL": true
+    },
+    "tests/alpha.test.mjs": {
+      "bytes": 11819,
+      "sha256": "d47397777395ab75c256c26a410a9f895fdbee26b55f9ab79a0586da08b86ec0",
+      "sameAfterEOL": true
+    },
+    "tests/browser_alpha.py": {
+      "bytes": 13993,
+      "sha256": "c7962d5869e47b9b039cc6891622d54b9003fbf4d10728e0582c79163a7d9585",
+      "sameAfterEOL": true
+    },
+    "tests/browser_evolution.py": {
+      "bytes": 11542,
+      "sha256": "ac5c77bd305a6f02819d92f31d386ee229a3cdcc398c65fe0c206f545894111e",
+      "sameAfterEOL": true
+    },
+    "tests/browser_game_prop.py": {
+      "bytes": 9435,
+      "sha256": "6dcf5da95ca4a3a91d187caa9dcceabe38250a77b09b4b150cbdb4d98fe4a874",
+      "sameAfterEOL": true
+    },
+    "tests/browser_gateway.py": {
+      "bytes": 4060,
+      "sha256": "b9d6829f5cfa244d5c1baaddc99941c220cc8c241688524e2622c1aa116c20a5",
+      "sameAfterEOL": true
+    },
+    "tests/browser_live_seedream.py": {
+      "bytes": 5237,
+      "sha256": "e7456e81bdb45d435f8a9c57824f6994fdb18eac19e526bf3d30ce33d50fd752",
+      "sameAfterEOL": true
+    },
+    "tests/browser_performance.py": {
+      "bytes": 5891,
+      "sha256": "5cb99b299af30fd6cb6bf7730ff7c87f2781d9e95cb63f9f5fa9df0599f030d2",
+      "sameAfterEOL": true
+    },
+    "tests/browser_release.py": {
+      "bytes": 16163,
+      "sha256": "2a3e79695894dc7e96160674029d45d47bca8387285a01ae07d8c0af0a67c1ff",
+      "sameAfterEOL": true
+    },
+    "tests/browser_smoke.py": {
+      "bytes": 2848,
+      "sha256": "e69832ed5474f956431a899184f14b1b0495ca69fe93fc5f8225a4ac72462faf",
+      "sameAfterEOL": true
+    },
+    "tests/core.test.mjs": {
+      "bytes": 3487,
+      "sha256": "e5b4ad563815e613d5109200d843b39b6cddfd72d19c35af240451f88eaeef9f",
+      "sameAfterEOL": true
+    },
+    "tests/fixture-server.mjs": {
+      "bytes": 2771,
+      "sha256": "4d5fa0bde32118c6affd05d398fb81832cab875b5267aecf7b9fdf918cf387c4",
+      "sameAfterEOL": true
+    }
+  },
+  "commits": [
+    "bb73c51 Deliver Zeno Canvas Alpha review baseline",
+    "826c30a Record live game prop generation and edit workflow",
+    "a5f19c0 Record live Seedream branch and merge acceptance",
+    "cb3fc66 Preview effective selections and verify branch merges",
+    "5409fe3 Record live Seedream 4.0 browser acceptance",
+    "b348d11 Add Seedream 4.0 and isolate free-quota acceptance",
+    "57f12ce Deliver Zeno Canvas Alpha local workbench and provider gateway",
+    "93d57c0 Preserve original canvas prototype"
+  ],
+  "preReview": "main, clean (git status --short --branch)",
+  "machine": "Windows 10.0.26200 / Intel Core Ultra 5 125H / 18 logical processors / 32405 MiB",
+  "versions": "Node 22.22.2 npm 11.6.2 Python 3.12.1 Playwright 1.65.3 Chrome 158.0.8127.38",
+  "originalPerformance": {
+    "chrome": "158.0.8127.38",
+    "viewport": [
+      1440,
+      900
+    ],
+    "images": 100,
+    "pixelsPerImage": [
+      192,
+      192
+    ],
+    "importBytes": 4736903,
+    "importAndSaveMs": 528,
+    "dragSamples": 48,
+    "dragFrameP50Ms": 16.7,
+    "dragFrameP95Ms": 16.8,
+    "dragSaveMs": 216,
+    "exportMs": 385,
+    "reopenMs": 621,
+    "longTasks": [],
+    "sameNodes": true
+  }
+}

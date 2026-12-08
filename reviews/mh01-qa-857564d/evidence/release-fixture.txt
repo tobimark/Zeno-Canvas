@@ -1,0 +1,5 @@
+product/seedream-4: success; browser-test-fixture
+ui/seedream-4: success; browser-test-fixture
+person/seedream-4: success; browser-test-fixture
+person/seedream: success; browser-test-fixture
+Release image cases finished.

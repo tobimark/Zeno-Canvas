@@ -1,0 +1,14 @@
+{
+  "mockExecutions": 1,
+  "startStatus": 200,
+  "finalStatus": "stopped",
+  "steps": [
+    "error",
+    "skipped"
+  ],
+  "reason": "供应商响应无法处理或连接失败，实际费用未知",
+  "usedCalls": 1,
+  "usedMicros": 200000,
+  "replayStatus": "stopped",
+  "sameFirstJob": true
+}

@@ -1,0 +1,113 @@
+import {imageSize,profileOf} from './registry.js';
+import {selectionBounds} from './visual.js';
+
+export const operationLabels = {
+  'image.generate':'整图生成','image.edit':'局部编辑','text.generate':'文本卡片',
+  'video.generate':'图生视频',diagram:'结构图',layout:'整理布局'
+};
+export const MAX_GATEWAY_JOB_BYTES = 96 * 1024;
+const uploadEnvelopeBytes = 1024;
+
+const isArea = item => item.role!=='protect' && !['point','arrow'].includes(item.type);
+export function resolveOperation(mode,model,source) {
+  if (mode!=='auto') return mode;
+  if (model?.operations?.length===1) return model.operations[0];
+  if (profileOf(model)==='openai-text' || (model?.operations?.includes('text.generate') &&
+      !model.operations.includes('image.generate'))) return 'text.generate';
+  if (source) return 'image.edit';
+  return profileOf(model)==='mock'?'text.generate':'image.generate';
+}
+
+export function fitTransport(width,height,canvasWidth,canvasHeight) {
+  const scale = Math.min(canvasWidth/width,canvasHeight/height);
+  const fitWidth = Math.max(1,Math.round(width*scale));
+  const fitHeight = Math.max(1,Math.round(height*scale));
+  return {x:Math.floor((canvasWidth-fitWidth)/2),y:Math.floor((canvasHeight-fitHeight)/2),
+    width:fitWidth,height:fitHeight,canvasWidth,canvasHeight};
+}
+
+export function modernBindings(annotations,refs,fit,width,height) {
+  return annotations.filter(annotation=>annotation.role!=='protect').map(annotation=>{
+    const point = annotation.type==='arrow'?annotation.points.at(-1):[annotation.x,annotation.y];
+    const isPoint = ['point','arrow'].includes(annotation.type);
+    const b = isPoint?{x:point[0],y:point[1],w:0,h:0}:selectionBounds(annotation,width,height);
+    return {kind:isPoint?'point':'bbox',region:[
+      (fit.x+b.x*fit.width)/fit.canvasWidth,(fit.y+b.y*fit.height)/fit.canvasHeight,
+      b.w*fit.width/fit.canvasWidth,b.h*fit.height/fit.canvasHeight
+    ].map(n=>Math.max(0,Math.min(1,+n.toFixed(5)))),
+    intent:annotation.intent||'',
+    referenceSlots:[...new Set((annotation.referenceIds||[]).map(id=>refs.indexOf(id)+2))]};
+  });
+}
+
+function areaConflict(annotations,width,height) {
+  const intended = annotations.filter(a=>isArea(a)&&(a.intent||a.referenceIds?.length)).map(a=>({
+    box:selectionBounds(a,width,height),
+    intent:JSON.stringify([a.intent||'',[...new Set(a.referenceIds||[])].sort()])
+  }));
+  return intended.some(({box:a,intent},index)=>intended.slice(index+1).some(({box:b,intent:other})=>
+    intent!==other && a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h));
+}
+
+export function providerPrompt(request, profile = request.model) {
+  const lines = [request.prompt];
+  if (request.creativeContext) lines.push('项目风格与约束：'+request.creativeContext);
+  for (const note of request.context) {
+    if (note.kind!=='image' && note.text) lines.push(note.title+'：'+note.text);
+  }
+  for (const binding of request.bindings||[]) {
+    const area=binding.region;
+    const intent = binding.intent+(binding.referenceSlots?.length?'，参考图 '+binding.referenceSlots.join('、'):'');
+    if (profileOf(profile)==='seedream') {
+      const [x,y,w,h]=area;
+      const coords=(binding.kind==='point'?[x,y]:[x,y,x+w,y+h]).map(n=>Math.max(0,Math.min(999,Math.round(n*999))));
+      const type=binding.kind==='point'?'point':'bbox';
+      lines.push('图1<'+type+'>'+coords.join(' ')+'</'+type+'>：'+intent);
+    } else {
+      lines.push('编辑区域（以第一张图左上角为原点，相对边界 x/y/w/h）['+area.join(', ')+']：'+intent);
+    }
+  }
+  const input = lines.join('\n');
+  const prompt = request.planVersion===1?input:input.slice(0,7500);
+  return request.operation==='image.edit'
+    ?prompt+'\n仅在第一张图的指定区域编辑，保持原构图、位置与边缘对齐。第一张图的留白边栏保持原样。后续图片仅作参考。'
+    :prompt;
+}
+
+export function buildOperationPlan(request,model,source) {
+  const areas = request.annotations.filter(isArea);
+  const plan = {request:{...request,planVersion:1},areaCount:areas.length,error:null};
+  const reject = message=>({...plan,error:message});
+  if (!model?.operations.includes(request.operation)) return reject('请选择模型支持的任务类型');
+  if (request.operation==='video.generate' && (request.referenceIds.length!==1 || request.sourceId ||
+      request.annotations.length || request.context.length!==1 || request.context[0].kind!=='image' ||
+      request.context[0].id!==request.referenceIds[0])) return reject('请选择一张首帧图片并移除其他引用');
+  if (profileOf(model)==='compatible-vision' && !request.referenceIds.length) return reject('请引用至少一张图片进行视觉理解');
+  if (request.operation==='image.edit' && !source) return reject('请先设置编辑目标');
+  if (request.operation==='image.edit' && !areas.length) return reject('请绘制编辑区，或明确切换到整图生成');
+  if (request.operation==='layout' && request.context.length<2) return reject('请至少选择两个对象');
+  if (model.id==='mock') return plan;
+  if (request.referenceIds.length>model.references) return reject('当前模型最多接收 '+model.references+' 张参考图');
+  if (request.context.length>30 || request.context.some(o=>o.title.length>120 || o.text?.length>2000)) {
+    return reject('请减少引用对象或缩短引用文本');
+  }
+  if (request.operation==='image.edit') {
+    const bindings= request.annotations.filter(item=>item.role!=='protect');
+    if (bindings.length>20) return reject('外部模型最多接收 20 条区域绑定，请减少本轮区域');
+    if (bindings.some(item=>(item.referenceIds||[]).some(id=>!request.referenceIds.includes(id)))) {
+      return reject('区域引用缺失或不是图片，请修订区域绑定');
+    }
+    const width=source.pixelWidth,height=source.pixelHeight;
+    if (areaConflict(bindings,width,height)) return reject('区域指令或参考不同，且范围可能重叠。请分开选区或分轮执行');
+    const transportSize=imageSize(model,request.output.ratio,width,height);
+    const fit=fitTransport(width,height,...transportSize);
+    plan.request.plan={transportSize,fit,bindings:modernBindings(bindings,request.referenceIds,fit,width,height)};
+  }
+  plan.providerPrompt=providerPrompt({...plan.request,bindings:plan.request.plan?.bindings},model);
+  if (plan.providerPrompt.length>7500) return reject('发送内容超过 7,500 字符，请缩短指令或引用文本');
+  const packed={...plan.request,bindings:plan.request.plan?.bindings};
+  if (new TextEncoder().encode(JSON.stringify(packed)).length>MAX_GATEWAY_JOB_BYTES-uploadEnvelopeBytes) {
+    return reject('选区路径或上下文过长，请简化本轮请求');
+  }
+  return plan;
+}

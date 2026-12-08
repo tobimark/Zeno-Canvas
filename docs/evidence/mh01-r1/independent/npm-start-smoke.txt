@@ -1,0 +1,2 @@
+Ready models: mock
+Real localhost browser smoke checks passed.

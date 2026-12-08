@@ -1,0 +1,149 @@
+{
+  "chrome": "158.0.8127.38",
+  "bytes": 22013857,
+  "physicalMiB": 32405,
+  "initial": {
+    "rssMiB": 605,
+    "heapMiB": 3
+  },
+  "dimensions": [
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      1152
+    ],
+    [
+      2048,
+      1152
+    ]
+  ],
+  "edits": [
+    {
+      "round": 1,
+      "drawMs": 516,
+      "resultMs": 2487,
+      "throughSaveMs": 2493,
+      "rssMiB": 1168,
+      "heapMiB": 55
+    },
+    {
+      "round": 2,
+      "drawMs": 276,
+      "resultMs": 2438,
+      "throughSaveMs": 2643,
+      "rssMiB": 1342,
+      "heapMiB": 72
+    },
+    {
+      "round": 3,
+      "drawMs": 272,
+      "resultMs": 2457,
+      "throughSaveMs": 2462,
+      "rssMiB": 1459,
+      "heapMiB": 55
+    },
+    {
+      "round": 4,
+      "drawMs": 270,
+      "resultMs": 2417,
+      "throughSaveMs": 2423,
+      "rssMiB": 1571,
+      "heapMiB": 55
+    },
+    {
+      "round": 5,
+      "drawMs": 295,
+      "resultMs": 2484,
+      "throughSaveMs": 2688,
+      "rssMiB": 1673,
+      "heapMiB": 56
+    },
+    {
+      "round": 6,
+      "drawMs": 306,
+      "resultMs": 2466,
+      "throughSaveMs": 2669,
+      "rssMiB": 1794,
+      "heapMiB": 56
+    },
+    {
+      "round": 7,
+      "drawMs": 285,
+      "resultMs": 2427,
+      "throughSaveMs": 2629,
+      "rssMiB": 1891,
+      "heapMiB": 56
+    },
+    {
+      "round": 8,
+      "drawMs": 279,
+      "resultMs": 2408,
+      "throughSaveMs": 2415,
+      "rssMiB": 1959,
+      "heapMiB": 55
+    },
+    {
+      "round": 9,
+      "drawMs": 301,
+      "resultMs": 2452,
+      "throughSaveMs": 2652,
+      "rssMiB": 2008,
+      "heapMiB": 56
+    },
+    {
+      "round": 10,
+      "drawMs": 288,
+      "resultMs": 2471,
+      "throughSaveMs": 2688,
+      "rssMiB": 2096,
+      "heapMiB": 56
+    }
+  ],
+  "importSaveMs": 379,
+  "loaded": {
+    "rssMiB": 838,
+    "heapMiB": 44
+  },
+  "drag": {
+    "actionMs": 827,
+    "throughSaveMs": 1019,
+    "n": 59,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 16.8,
+    "longMs": []
+  },
+  "zoom": {
+    "actionMs": 680,
+    "throughSaveMs": 844,
+    "n": 49,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 16.8,
+    "longMs": []
+  },
+  "selection": {
+    "actionMs": 320,
+    "throughSaveMs": 512,
+    "n": 29,
+    "p50": 16.7,
+    "p95": 16.7,
+    "max": 16.8,
+    "longMs": []
+  },
+  "backup3": {
+    "bytes": 28220636,
+    "ms": 350
+  },
+  "backup10": {
+    "bytes": 52412979,
+    "ms": 470
+  }
+}

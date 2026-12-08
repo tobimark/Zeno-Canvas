@@ -1,0 +1,196 @@
+{
+  "parallel": {
+    "admissions": [
+      202,
+      202
+    ],
+    "intervalMs": 325,
+    "bothBeforeFirstResult": true,
+    "after": [
+      {
+        "id": "studio-demo",
+        "rev": 3,
+        "recovery": null,
+        "n": 10,
+        "versions": 2,
+        "jobs": [
+          {
+            "id": "req_07318b75-40a4-42af-ad2b-e28113e4c82f",
+            "status": "success",
+            "prompt": "甲-深陶土红",
+            "kind": "image.edit",
+            "result": true,
+            "lockedChanges": 0
+          }
+        ]
+      },
+      {
+        "id": "project_73db0ee5-e7d8-42d8-b8bd-205d36266c4e",
+        "rev": 2,
+        "recovery": null,
+        "n": 10,
+        "versions": 2,
+        "jobs": [
+          {
+            "id": "req_58451edd-1408-4a21-b71f-f51b1c9467c1",
+            "status": "success",
+            "prompt": "乙-雾蓝",
+            "kind": "image.edit",
+            "result": true,
+            "lockedChanges": 0
+          }
+        ]
+      }
+    ],
+    "reloadedSame": true,
+    "afterUndo": [
+      {
+        "id": "studio-demo",
+        "rev": 3,
+        "recovery": null,
+        "n": 10,
+        "versions": 2,
+        "jobs": [
+          {
+            "id": "req_07318b75-40a4-42af-ad2b-e28113e4c82f",
+            "status": "success",
+            "prompt": "甲-深陶土红",
+            "kind": "image.edit",
+            "result": true,
+            "lockedChanges": 0
+          }
+        ]
+      },
+      {
+        "id": "project_73db0ee5-e7d8-42d8-b8bd-205d36266c4e",
+        "rev": 6,
+        "recovery": null,
+        "n": 10,
+        "versions": 2,
+        "jobs": [
+          {
+            "id": "req_58451edd-1408-4a21-b71f-f51b1c9467c1",
+            "status": "success",
+            "prompt": "乙-雾蓝",
+            "kind": "image.edit",
+            "result": true,
+            "lockedChanges": 0
+          }
+        ]
+      }
+    ]
+  },
+  "unknown": {
+    "posts": 1,
+    "lost": {
+      "id": "studio-demo",
+      "rev": 3,
+      "recovery": null,
+      "n": 9,
+      "versions": 1,
+      "jobs": [
+        {
+          "id": "req_85d538c2-b794-49a3-b617-6e717bff4dd0",
+          "status": "unknown",
+          "prompt": "取回失败测试",
+          "kind": "image.edit",
+          "result": false,
+          "lockedChanges": null
+        }
+      ]
+    },
+    "final": {
+      "id": "studio-demo",
+      "rev": 4,
+      "recovery": null,
+      "n": 10,
+      "versions": 2,
+      "jobs": [
+        {
+          "id": "req_85d538c2-b794-49a3-b617-6e717bff4dd0",
+          "status": "success",
+          "prompt": "取回失败测试",
+          "kind": "image.edit",
+          "result": true,
+          "lockedChanges": 0
+        }
+      ]
+    }
+  },
+  "capacity": {
+    "admissions": [
+      202
+    ],
+    "received": [
+      200
+    ],
+    "mid": {
+      "id": "project_b755b5c1-9091-4f99-8f45-5f3651713a0d",
+      "rev": 3,
+      "recovery": null,
+      "n": 2000,
+      "versions": 1,
+      "jobs": [
+        {
+          "id": "req_485033a3-2124-4a8f-91bf-34f77329f507",
+          "status": "running",
+          "prompt": "任务中添加对象",
+          "kind": "image.edit",
+          "result": false,
+          "lockedChanges": null
+        }
+      ]
+    },
+    "final": {
+      "id": "project_b755b5c1-9091-4f99-8f45-5f3651713a0d",
+      "rev": 4,
+      "recovery": null,
+      "n": 2000,
+      "versions": 1,
+      "jobs": [
+        {
+          "id": "req_485033a3-2124-4a8f-91bf-34f77329f507",
+          "status": "ready",
+          "prompt": "任务中添加对象",
+          "kind": "image.edit",
+          "result": false,
+          "lockedChanges": 0
+        }
+      ]
+    },
+    "reopen": {
+      "id": "project_b755b5c1-9091-4f99-8f45-5f3651713a0d",
+      "rev": 4,
+      "recovery": null,
+      "n": 2000,
+      "versions": 1,
+      "jobs": [
+        {
+          "id": "req_485033a3-2124-4a8f-91bf-34f77329f507",
+          "status": "ready",
+          "prompt": "任务中添加对象",
+          "kind": "image.edit",
+          "result": false,
+          "lockedChanges": 0
+        }
+      ]
+    },
+    "ui": [
+      "待放置"
+    ]
+  },
+  "corruptExistingBlob": {
+    "sha": "image/png:bbe32dcd825f1508561c370cf0ef38804248f245241eda5cd592484ca548eb71",
+    "before": {
+      "title": "已校验的原备份",
+      "state": "本地保存",
+      "images": 4
+    },
+    "after": {
+      "title": "已校验的原备份",
+      "state": "本地保存",
+      "images": 4,
+      "message": ""
+    }
+  }
+}

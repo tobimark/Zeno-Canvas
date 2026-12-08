@@ -1,0 +1,11 @@
+{
+  "G1": {
+    "verified": 58,
+    "mismatches": []
+  },
+  "G1-R1": {
+    "verified": 91,
+    "mismatches": [],
+    "manifestSha256": "588a031c472df36ee986a89f04e3a96f6c33901e6d056ae543005a93b175749f"
+  }
+}

@@ -1,0 +1,190 @@
+{
+  "chrome": "158.0.8127.38",
+  "bytes": 22013857,
+  "physicalMiB": 32405,
+  "initial": {
+    "rssMiB": 575,
+    "heapMiB": 3
+  },
+  "dimensions": [
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      1152
+    ],
+    [
+      2048,
+      1152
+    ]
+  ],
+  "edits": [
+    {
+      "round": 1,
+      "drawMs": 966,
+      "resultMs": 2825,
+      "throughSaveMs": 3037,
+      "rssMiB": 1499,
+      "heapMiB": 215
+    },
+    {
+      "round": 2,
+      "drawMs": 1549,
+      "resultMs": 3344,
+      "throughSaveMs": 3867,
+      "rssMiB": 2430,
+      "heapMiB": 599
+    },
+    {
+      "round": 3,
+      "drawMs": 1711,
+      "resultMs": 3553,
+      "throughSaveMs": 4838,
+      "rssMiB": 2370,
+      "heapMiB": 518
+    },
+    {
+      "round": 4,
+      "drawMs": 1905,
+      "resultMs": 3938,
+      "throughSaveMs": 5424,
+      "rssMiB": 2621,
+      "heapMiB": 670
+    },
+    {
+      "round": 5,
+      "drawMs": 2499,
+      "resultMs": 5331,
+      "throughSaveMs": 6013,
+      "rssMiB": 3243,
+      "heapMiB": 970
+    },
+    {
+      "round": 6,
+      "drawMs": 3365,
+      "resultMs": 4052,
+      "throughSaveMs": 5571,
+      "rssMiB": 3269,
+      "heapMiB": 1072
+    },
+    {
+      "round": 7,
+      "drawMs": 2794,
+      "resultMs": 4854,
+      "throughSaveMs": 5767,
+      "rssMiB": 3901,
+      "heapMiB": 1348
+    }
+  ],
+  "importSaveMs": 849,
+  "loaded": {
+    "rssMiB": 1197,
+    "heapMiB": 208
+  },
+  "drag": {
+    "actionMs": 1437,
+    "throughSaveMs": 1599,
+    "n": 70,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 250,
+    "longMs": [
+      171,
+      200
+    ]
+  },
+  "zoom": {
+    "actionMs": 683,
+    "throughSaveMs": 961,
+    "n": 49,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 16.8,
+    "longMs": []
+  },
+  "selection": {
+    "actionMs": 805,
+    "throughSaveMs": 963,
+    "n": 34,
+    "p50": 16.7,
+    "p95": 133.4,
+    "max": 283.4,
+    "longMs": [
+      152,
+      299
+    ]
+  },
+  "backup3": {
+    "bytes": 58573898,
+    "ms": 785
+  },
+  "memoryStop": true,
+  "exportMs": 1439,
+  "exportBytes": 96264269,
+  "versions": 8,
+  "jobs": 7,
+  "lock": [
+    {
+      "changed": 814506,
+      "protectedPixels": 3379798,
+      "protectedChanges": 0,
+      "editablePixels": 814506
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    }
+  ],
+  "chain": true,
+  "reloadMs": 4534,
+  "reload": {
+    "rssMiB": 2435,
+    "heapMiB": 471
+  },
+  "roundtrip": {
+    "objects": true,
+    "versions": true,
+    "jobs": true,
+    "settings": true
+  },
+  "reimportout2": 1860,
+  "reimportfinal": 3741
+}

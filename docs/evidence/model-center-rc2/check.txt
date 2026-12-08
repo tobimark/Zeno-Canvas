@@ -1,0 +1,5 @@
+
+> zeno-canvas@1.0.0-rc.2 check
+> node scripts/check.mjs
+
+61 JavaScript modules checked.

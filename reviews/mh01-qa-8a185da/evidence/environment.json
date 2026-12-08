@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-08",
+  "timezone": "Asia/Shanghai",
+  "commit": "8a185daa76b52161983627a87df04b3672fbbdbf",
+  "source": "5c0bcc00dcee906c1c63adc309a0daa69fda6355",
+  "productionDiffFromFreeze": [],
+  "version": "0.2.0-alpha.6",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "node": "v22.22.2",
+  "npm": "11.6.2",
+  "python": "Python 3.12.1",
+  "playwright": "playwright-1.65.3.dist-info",
+  "chrome": "158.0.8127.38",
+  "startup": "npm start, 127.0.0.1:49376",
+  "snapshot": "git archive HEAD -- src assets tests scripts backend server.mjs package.json README.md index.html",
+  "provider": "Canvas Mock / injected local fixtures only"
+}

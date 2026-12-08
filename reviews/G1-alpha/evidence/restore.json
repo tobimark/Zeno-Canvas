@@ -1,0 +1,24 @@
+{
+  "before": {
+    "title": "G1-renamed",
+    "regions": 1,
+    "branch": false
+  },
+  "restored": {
+    "title": "Mock · 编辑版本 · 分支",
+    "regions": 0,
+    "branch": true
+  },
+  "out2": {
+    "objects": true,
+    "versions": true,
+    "jobs": true,
+    "settings": true
+  },
+  "final": {
+    "objects": true,
+    "versions": true,
+    "jobs": true,
+    "settings": true
+  }
+}

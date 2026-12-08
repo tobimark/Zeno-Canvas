@@ -1,0 +1,125 @@
+{
+  "mode": "injected fixture",
+  "externalCalls": 0,
+  "lastCall": {
+    "before": [
+      {
+        "purpose": "create",
+        "calls": 0,
+        "micros": 0,
+        "remaining": 1
+      }
+    ],
+    "statuses": [
+      202,
+      429,
+      429,
+      429,
+      429,
+      429,
+      429,
+      429,
+      429,
+      429
+    ],
+    "replay": 202,
+    "changed": 409,
+    "mockCalls": 1,
+    "after": [
+      {
+        "purpose": "create",
+        "calls": 1,
+        "micros": 200000,
+        "remaining": 0
+      }
+    ]
+  },
+  "beforeRestart": {
+    "runsListed": 30,
+    "firstListed": "qa-batch-001",
+    "latestExpected": "qa-batch-001",
+    "latestListed": true,
+    "latestById": "complete",
+    "usageTotal": 32,
+    "usageNewestFirst": true,
+    "stats": [
+      {
+        "purpose": "create",
+        "calls": 1,
+        "micros": 200000,
+        "remaining": 0
+      },
+      {
+        "purpose": "test",
+        "calls": 31,
+        "micros": 6200000,
+        "remaining": 1
+      }
+    ],
+    "mockCalls": 32
+  },
+  "afterRestart": {
+    "runsListed": 30,
+    "firstListed": "qa-batch-001",
+    "latestExpected": "qa-batch-001",
+    "latestListed": true,
+    "latestById": "complete",
+    "usageTotal": 32,
+    "usageNewestFirst": true,
+    "stats": [
+      {
+        "purpose": "create",
+        "calls": 1,
+        "micros": 200000,
+        "remaining": 0
+      },
+      {
+        "purpose": "test",
+        "calls": 31,
+        "micros": 6200000,
+        "remaining": 1
+      }
+    ],
+    "mockCalls": 32
+  },
+  "envLimits": [
+    {
+      "limit": "0",
+      "status": 429,
+      "newMockCalls": 0,
+      "after": [
+        {
+          "purpose": "create",
+          "calls": 1,
+          "micros": 200000,
+          "remaining": 0
+        },
+        {
+          "purpose": "test",
+          "calls": 31,
+          "micros": 6200000,
+          "remaining": 0
+        }
+      ]
+    },
+    {
+      "limit": "invalid",
+      "status": 429,
+      "newMockCalls": 0,
+      "after": [
+        {
+          "purpose": "create",
+          "calls": 1,
+          "micros": 200000,
+          "remaining": 0
+        },
+        {
+          "purpose": "test",
+          "calls": 31,
+          "micros": 6200000,
+          "remaining": 0
+        }
+      ]
+    }
+  ]
+}

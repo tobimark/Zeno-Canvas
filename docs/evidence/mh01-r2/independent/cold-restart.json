@@ -1,0 +1,7 @@
+{
+  "persistedBatches": 32,
+  "initialPage": 30,
+  "responseLostAfterAccepted": true,
+  "newExecutionsAfterRestart": 0,
+  "reservedMicros": 6400000
+}

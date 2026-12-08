@@ -1,0 +1,66 @@
+{
+  "viewport": [
+    1280,
+    720
+  ],
+  "chrome": "158.0.8127.38",
+  "slowHistoryStop": {
+    "openedHistoryId": "e1364998-c7f2-4bc8-84f7-f890a95f2dac",
+    "activeId": "5fb3eb57-774d-49ac-b45b-2b418e8e9cd2",
+    "click": {
+      "trusted": true,
+      "runId": "5fb3eb57-774d-49ac-b45b-2b418e8e9cd2",
+      "busy": "true"
+    },
+    "stateAtClick": {
+      "runStatus": "running",
+      "steps": [
+        {
+          "status": "running",
+          "reserveMicros": 200000
+        },
+        {
+          "status": "not-admitted",
+          "reserveMicros": 0
+        }
+      ]
+    },
+    "stopPostsBeforeHistoryRelease": 0,
+    "stopPostsTotal": 0,
+    "runStatus": "complete",
+    "steps": [
+      {
+        "status": "success",
+        "reserveMicros": 200000
+      },
+      {
+        "status": "success",
+        "reserveMicros": 200000
+      }
+    ]
+  },
+  "recoveredStop": {
+    "runId": "3d4cad79-5c6e-4a95-913e-e71c09ff4bbf",
+    "acceptedResponseDropped": 200,
+    "statusReads": 2,
+    "stopPosts": 1,
+    "runStatus": "stopped",
+    "steps": [
+      {
+        "status": "cancelled",
+        "reserveMicros": 200000
+      },
+      {
+        "status": "not-admitted",
+        "reserveMicros": 0
+      }
+    ]
+  },
+  "fixtureAccounts": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "externalRequests": 0
+}

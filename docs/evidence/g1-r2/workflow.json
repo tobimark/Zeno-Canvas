@@ -1,0 +1,148 @@
+{
+  "flow": {
+    "http": {
+      ".env": 404,
+      "local-data/gateway/": 404,
+      "docs/REVIEW_HANDOFF.md": 404,
+      ".git/config": 404,
+      "src/app.js": 200,
+      "crossOrigin": 403
+    },
+    "afterReload": {
+      "operation": "image.edit",
+      "source": "img_225961d9-6f28-40ab-9380-50978521b818",
+      "refs": [
+        "ref1"
+      ],
+      "context": "保留空间关系",
+      "areas": [
+        {
+          "id": "anno_demo",
+          "role": "edit",
+          "intent": "浅色"
+        }
+      ]
+    },
+    "actual": [
+      {
+        "operation": "image.edit",
+        "areas": 1,
+        "refs": [
+          "ref1"
+        ],
+        "slots": [
+          2
+        ],
+        "intent": "浅色",
+        "context": "保留空间关系",
+        "source": "source"
+      },
+      {
+        "operation": "image.edit",
+        "areas": 1,
+        "refs": [
+          "ref1"
+        ],
+        "slots": [
+          2
+        ],
+        "intent": "浅色",
+        "context": "保留空间关系",
+        "source": "img_225961d9-6f28-40ab-9380-50978521b818"
+      }
+    ],
+    "confirmEdit": [
+      true,
+      true
+    ],
+    "beforeAdd": {
+      "operation": "image.edit",
+      "source": "img_e3493756-96b9-4e62-9919-e2f0b575fdf7",
+      "refs": [
+        "ref1"
+      ],
+      "context": "最新决定 · 保留木纹",
+      "areas": [
+        {
+          "id": "anno_demo",
+          "role": "edit",
+          "intent": "已确认保留青色"
+        }
+      ]
+    },
+    "afterAdd": {
+      "operation": "image.edit",
+      "source": "img_e3493756-96b9-4e62-9919-e2f0b575fdf7",
+      "refs": [
+        "ref1"
+      ],
+      "context": "最新决定 · 保留木纹",
+      "areas": [
+        {
+          "id": "anno_demo",
+          "role": "edit",
+          "intent": "已确认保留青色"
+        },
+        {
+          "id": "anno_1006f34c-b034-41d6-bfc8-96bdc71d834b",
+          "role": "edit",
+          "intent": null
+        }
+      ]
+    },
+    "undoAdd": {
+      "operation": "image.edit",
+      "source": "img_e3493756-96b9-4e62-9919-e2f0b575fdf7",
+      "refs": [
+        "ref1"
+      ],
+      "context": "最新决定 · 保留木纹",
+      "areas": [
+        {
+          "id": "anno_demo",
+          "role": "edit",
+          "intent": "已确认保留青色"
+        }
+      ]
+    },
+    "onRevise": {
+      "operation": "image.edit",
+      "source": "img_225961d9-6f28-40ab-9380-50978521b818",
+      "refs": [
+        "ref1"
+      ],
+      "context": "最新决定 · 保留木纹",
+      "areas": [
+        {
+          "id": "anno_demo",
+          "role": "edit",
+          "intent": "浅色"
+        }
+      ]
+    },
+    "contextAfterReload": "最新决定 · 保留木纹"
+  },
+  "recover": {
+    "id": "project_064a0910-d1fe-4699-b0d6-3c653904a5a9",
+    "rev": 1,
+    "recovery": null,
+    "n": 10,
+    "versions": 2,
+    "jobs": [
+      {
+        "id": "req_3a5a33c3-e1b0-4a8b-9ec1-1a154719190d",
+        "status": "success",
+        "prompt": "将圈选的沙发改为浅米色布艺，其他保持不变。",
+        "kind": "image.edit",
+        "result": true,
+        "lockedChanges": 0
+      }
+    ]
+  },
+  "originalAlpha2Backup": {
+    "bytes": 171090356,
+    "newBytes": 4020152,
+    "objects": 32,
+    "sameAssetHashes": true
+  }
+}

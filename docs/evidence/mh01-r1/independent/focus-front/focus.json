@@ -1,0 +1,159 @@
+[
+  {
+    "keyboard": false,
+    "before": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "BUTTON",
+      "keyboard": []
+    },
+    "intercepted": true,
+    "after": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "run-button",
+      "keyboard": []
+    }
+  },
+  {
+    "keyboard": true,
+    "before": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "prompt",
+      "keyboard": []
+    },
+    "intercepted": true,
+    "after": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "prompt",
+      "keyboard": [
+        {
+          "focus": true,
+          "trusted": true
+        }
+      ]
+    }
+  },
+  {
+    "keyboard": true,
+    "before": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "BUTTON",
+      "keyboard": [
+        {
+          "focus": true,
+          "trusted": true
+        }
+      ]
+    },
+    "intercepted": true,
+    "after": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "BUTTON",
+      "keyboard": [
+        {
+          "focus": true,
+          "trusted": true
+        },
+        {
+          "focus": true,
+          "trusted": true
+        }
+      ]
+    }
+  },
+  {
+    "keyboard": true,
+    "before": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "BODY",
+      "keyboard": [
+        {
+          "focus": true,
+          "trusted": true
+        },
+        {
+          "focus": true,
+          "trusted": true
+        }
+      ]
+    },
+    "intercepted": true,
+    "after": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "BODY",
+      "keyboard": [
+        {
+          "focus": true,
+          "trusted": true
+        },
+        {
+          "focus": true,
+          "trusted": true
+        },
+        {
+          "focus": true,
+          "trusted": true
+        }
+      ]
+    }
+  },
+  {
+    "keyboard": false,
+    "before": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "prompt",
+      "keyboard": [
+        {
+          "focus": true,
+          "trusted": true
+        },
+        {
+          "focus": true,
+          "trusted": true
+        },
+        {
+          "focus": true,
+          "trusted": true
+        }
+      ]
+    },
+    "intercepted": true,
+    "after": {
+      "focused": true,
+      "visibility": "visible",
+      "modal": false,
+      "control": "run-button",
+      "keyboard": [
+        {
+          "focus": true,
+          "trusted": true
+        },
+        {
+          "focus": true,
+          "trusted": true
+        },
+        {
+          "focus": true,
+          "trusted": true
+        }
+      ]
+    }
+  }
+]

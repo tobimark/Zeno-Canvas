@@ -1,0 +1,281 @@
+{
+  "width": 1280,
+  "height": 720,
+  "chrome": "158.0.8127.38",
+  "channelChange": {
+    "authorizationChannelIsB": true,
+    "before": {
+      "stopButtons": 0,
+      "activeChannel": "Beta-B",
+      "historyButtons": 0,
+      "startEnabled": true,
+      "grants": [
+        "占用 0/5 次",
+        "占用 0/2 次"
+      ]
+    },
+    "batchFormText": "Seedream 5.0 Flash · 生成一盏暖光台灯，浅色背景\nSeedream 5.0 Flash · 将圈选的沙发改为浅米色布艺，其他保持不变。\n\n本批预留 CNY 0.2 · 实际费用未知\n\n启动测试",
+    "boundTo": "Alpha-A",
+    "accounts": [
+      0
+    ],
+    "ledger": [
+      {
+        "channel": "Alpha-A",
+        "sequence": 1,
+        "case": "gen-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      }
+    ],
+    "after": {
+      "stopButtons": 0,
+      "activeChannel": "Beta-B",
+      "historyButtons": 1,
+      "startEnabled": true,
+      "grants": [
+        "占用 1/5 次",
+        "占用 0/2 次"
+      ]
+    }
+  },
+  "whileRunning": {
+    "before": {
+      "stopButtons": 1,
+      "activeChannel": "Alpha-A",
+      "historyButtons": 1,
+      "startEnabled": false,
+      "grants": [
+        "占用 1/5 次",
+        "占用 0/2 次"
+      ]
+    },
+    "ledgerAtStart": [
+      {
+        "channel": "Alpha-A",
+        "sequence": 1,
+        "case": "gen-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      },
+      {
+        "channel": "Alpha-A",
+        "sequence": 2,
+        "case": "gen-v1",
+        "status": "running",
+        "micros": 200000,
+        "actual": null
+      }
+    ],
+    "afterOpeningOld": {
+      "stopButtons": 0,
+      "activeChannel": "Alpha-A",
+      "historyButtons": 1,
+      "startEnabled": true,
+      "grants": [
+        "占用 1/5 次",
+        "占用 0/2 次"
+      ]
+    },
+    "stillRunning": true,
+    "ledgerAfter": [
+      {
+        "channel": "Alpha-A",
+        "sequence": 1,
+        "case": "gen-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      },
+      {
+        "channel": "Alpha-A",
+        "sequence": 2,
+        "case": "gen-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      },
+      {
+        "channel": "Alpha-A",
+        "sequence": 3,
+        "case": "edit-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      }
+    ],
+    "afterCompletion": {
+      "stopButtons": 0,
+      "activeChannel": "Alpha-A",
+      "historyButtons": 1,
+      "startEnabled": true,
+      "grants": [
+        "占用 1/5 次",
+        "占用 0/2 次"
+      ]
+    }
+  },
+  "lostStartReply": {
+    "acceptedHttp": [
+      200
+    ],
+    "beforeNewCalls": 3,
+    "firstObserved": [
+      {
+        "channel": "Alpha-A",
+        "sequence": 4,
+        "case": "gen-v1",
+        "status": "running",
+        "micros": 200000,
+        "actual": null
+      }
+    ],
+    "message": "Failed to fetch",
+    "initialUi": {
+      "stopButtons": 0,
+      "activeChannel": "Alpha-A",
+      "historyButtons": 2,
+      "startEnabled": true,
+      "grants": [
+        "占用 3/5 次",
+        "占用 0/2 次"
+      ]
+    },
+    "onlyOneStart": true,
+    "automaticStatusReads": 0,
+    "after": [
+      {
+        "channel": "Alpha-A",
+        "sequence": 4,
+        "case": "gen-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      },
+      {
+        "channel": "Alpha-A",
+        "sequence": 5,
+        "case": "edit-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      }
+    ],
+    "accounts": [
+      0,
+      0
+    ],
+    "afterUi": {
+      "stopButtons": 0,
+      "activeChannel": "Alpha-A",
+      "historyButtons": 2,
+      "startEnabled": true,
+      "grants": [
+        "占用 3/5 次",
+        "占用 0/2 次"
+      ]
+    }
+  },
+  "retry": {
+    "sameRunId": true,
+    "ui": {
+      "stopButtons": 0,
+      "activeChannel": "Alpha-A",
+      "historyButtons": 2,
+      "startEnabled": true,
+      "grants": [
+        "占用 3/5 次",
+        "占用 0/2 次"
+      ]
+    },
+    "totalCalls": 5,
+    "totalLedgerEntries": 5,
+    "report": [
+      "批次完成 · 本地 fixture"
+    ]
+  },
+  "freshView": {
+    "ui": {
+      "stopButtons": 0,
+      "activeChannel": "Alpha-A",
+      "historyButtons": 3,
+      "startEnabled": false,
+      "grants": [
+        "占用 5/5 次",
+        "占用 0/2 次"
+      ]
+    },
+    "calls": 5,
+    "ledger": [
+      {
+        "channel": "Alpha-A",
+        "sequence": 1,
+        "case": "gen-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      },
+      {
+        "channel": "Alpha-A",
+        "sequence": 2,
+        "case": "gen-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      },
+      {
+        "channel": "Alpha-A",
+        "sequence": 3,
+        "case": "edit-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      },
+      {
+        "channel": "Alpha-A",
+        "sequence": 4,
+        "case": "gen-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      },
+      {
+        "channel": "Alpha-A",
+        "sequence": 5,
+        "case": "edit-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      }
+    ]
+  },
+  "explicitBControl": {
+    "ui": {
+      "stopButtons": 0,
+      "activeChannel": "Beta-B",
+      "historyButtons": 4,
+      "startEnabled": true,
+      "grants": [
+        "占用 5/5 次",
+        "占用 1/2 次"
+      ]
+    },
+    "newCalls": [
+      1
+    ],
+    "newJobs": [
+      {
+        "channel": "Beta-B",
+        "sequence": 6,
+        "case": "gen-v1",
+        "status": "success",
+        "micros": 200000,
+        "actual": null
+      }
+    ]
+  },
+  "pageErrors": [],
+  "offsiteRequests": 0
+}

@@ -1,0 +1,4 @@
+左侧·砖红: success; provider request ID: browser-test-fixture
+左侧·哑光: success; provider request ID: browser-test-fixture
+右侧·雾蓝: success; provider request ID: browser-test-fixture
+M4 merge pixel comparison: {'protectedPixels': 629570, 'protectedMismatches': 0, 'donorPixels': 3804, 'donorMismatches': 0, 'changed': 4002}

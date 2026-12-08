@@ -1,0 +1,166 @@
+{
+  "chrome": "158.0.8127.38",
+  "bytes": 22013857,
+  "physicalMiB": 32405,
+  "initial": {
+    "rssMiB": 576,
+    "heapMiB": 3
+  },
+  "dimensions": [
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      1152
+    ],
+    [
+      2048,
+      1152
+    ]
+  ],
+  "edits": [
+    {
+      "round": 1,
+      "drawMs": 1375,
+      "resultMs": 3630,
+      "throughSaveMs": 3819,
+      "rssMiB": 1649,
+      "heapMiB": 252
+    },
+    {
+      "round": 2,
+      "drawMs": 2392,
+      "resultMs": 4836,
+      "throughSaveMs": 5536,
+      "rssMiB": 2209,
+      "heapMiB": 393
+    },
+    {
+      "round": 3,
+      "drawMs": 2571,
+      "resultMs": 5339,
+      "throughSaveMs": 6106,
+      "rssMiB": 2557,
+      "heapMiB": 538
+    },
+    {
+      "round": 4,
+      "drawMs": 3634,
+      "resultMs": 5296,
+      "throughSaveMs": 6257,
+      "rssMiB": 2952,
+      "heapMiB": 781
+    },
+    {
+      "round": 5,
+      "drawMs": 4529,
+      "resultMs": 4719,
+      "throughSaveMs": 5871,
+      "rssMiB": 3827,
+      "heapMiB": 1134
+    }
+  ],
+  "importSaveMs": 1215,
+  "loaded": {
+    "rssMiB": 999,
+    "heapMiB": 100
+  },
+  "drag": {
+    "actionMs": 1598,
+    "throughSaveMs": 1772,
+    "n": 63,
+    "p50": 16.7,
+    "p95": 17.3,
+    "max": 383.4,
+    "longMs": [
+      196,
+      401,
+      140
+    ]
+  },
+  "zoom": {
+    "actionMs": 684,
+    "throughSaveMs": 972,
+    "n": 50,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 16.8,
+    "longMs": []
+  },
+  "selection": {
+    "actionMs": 1208,
+    "throughSaveMs": 1372,
+    "n": 40,
+    "p50": 16.7,
+    "p95": 216.2,
+    "max": 416.7,
+    "longMs": [
+      49,
+      245,
+      62,
+      441,
+      86
+    ]
+  },
+  "backup3": {
+    "bytes": 58573898,
+    "ms": 1234
+  },
+  "memoryStop": true,
+  "exportMs": 1465,
+  "exportBytes": 77868391,
+  "versions": 6,
+  "jobs": 5,
+  "lock": [
+    {
+      "changed": 814506,
+      "protectedPixels": 3379798,
+      "protectedChanges": 0,
+      "editablePixels": 814506
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    }
+  ],
+  "chain": true,
+  "reloadMs": 3775,
+  "reload": {
+    "rssMiB": 2358,
+    "heapMiB": 426
+  },
+  "roundtrip": {
+    "objects": true,
+    "versions": true,
+    "jobs": true,
+    "settings": true
+  },
+  "reimportout2": 2050,
+  "reimportfinal": 4021
+}

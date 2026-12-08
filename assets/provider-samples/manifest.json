@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "sha256": {
+    "source.png": "75a85e46388ca4b486e49ab4d16628246215eceec13031240304a55de361ed20",
+    "source-1024.png": "62f0279206f704f3624eb85f0702fce6ed985d4e5abeae28e057f63366954646",
+    "mask-1024.png": "7b7bdccb1be7a1dfc2663236a7f3675725dc1b495067b8463221d21b4d8683e5",
+    "source-2048.png": "6a4a66f65d75d19dc6f363f2ff966b5fe2aab97ca7405a35cb1d4a1e59f801a8"
+  }
+}

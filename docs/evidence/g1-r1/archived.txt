@@ -1,0 +1,5 @@
+person-flash: {'protectedPixels': 2328957, 'protectedChanges': 0, 'editablePixels': 30339, 'changed': 30213}
+person-seedream4: {'protectedPixels': 2328957, 'protectedChanges': 0, 'editablePixels': 30339, 'changed': 30239}
+product-seedream4: {'protectedPixels': 4139344, 'protectedChanges': 0, 'editablePixels': 54960, 'changed': 54945}
+ui-seedream4: {'protectedPixels': 905216, 'protectedChanges': 0, 'editablePixels': 16384, 'changed': 16384}
+exit 0

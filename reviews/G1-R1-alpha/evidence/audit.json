@@ -1,0 +1,54 @@
+{
+  "head": "5e9a9ba3250f915541fe29459e0ac17da0561fb8",
+  "branch": "main",
+  "app": "0.2.0-alpha.3",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+  "node": "v22.22.2",
+  "python": "3.12.1",
+  "chrome": "158.0.8127.38",
+  "libraries": {
+    "playwright": "1.65.3",
+    "numpy": "2.2.6",
+    "Pillow": "12.1.0",
+    "psutil": "7.2.2"
+  },
+  "physicalMiB": 32405,
+  "archiveFiles": 119,
+  "archiveDiffs": [],
+  "priorReviewHashes": 58,
+  "priorReviewMismatch": [],
+  "trackedChanges": [],
+  "runtimeFiles": 21,
+  "nameHits": 0,
+  "secretPatternHits": 0,
+  "design": {
+    "interface-standards.png": "97ffa8d8f5b76a59d186972822566127beb299551b0f0a07aed6282705d5a94f",
+    "workbench-reference.png": "af1e3e4bc937a88f84759440fab8f018e30e27995ee12fbdde890c65b5c05c09"
+  },
+  "browserSuites": [
+    "smoke",
+    "alpha",
+    "performance",
+    "local",
+    "fixture",
+    "gateway",
+    "release",
+    "evolution",
+    "archived"
+  ],
+  "archiveOps": {
+    "image.generate": 2,
+    "image.edit": 9,
+    "image.merge": 1
+  },
+  "protected": 14716068,
+  "violations": 0,
+  "pngMatches": 12,
+  "signatureMatches": 11,
+  "backupChangedKeys": [
+    "id"
+  ],
+  "stressLocked": 33806098,
+  "stressViolations": 0
+}

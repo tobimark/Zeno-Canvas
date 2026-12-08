@@ -1,0 +1,1 @@
+{"extension": {"model": "fixture-blueprint", "gatewayWire": "blueprint", "coldReload": true}}

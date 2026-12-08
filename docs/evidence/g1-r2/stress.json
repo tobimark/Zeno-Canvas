@@ -1,0 +1,231 @@
+{
+  "chrome": "158.0.8127.38",
+  "bytes": 22013857,
+  "physicalMiB": 32405,
+  "initial": {
+    "rssMiB": 593,
+    "heapMiB": 3
+  },
+  "dimensions": [
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      1152
+    ],
+    [
+      2048,
+      1152
+    ]
+  ],
+  "edits": [
+    {
+      "round": 1,
+      "drawMs": 504,
+      "resultMs": 2488,
+      "throughSaveMs": 2692,
+      "rssMiB": 1197,
+      "heapMiB": 72
+    },
+    {
+      "round": 2,
+      "drawMs": 301,
+      "resultMs": 2481,
+      "throughSaveMs": 2700,
+      "rssMiB": 1360,
+      "heapMiB": 72
+    },
+    {
+      "round": 3,
+      "drawMs": 315,
+      "resultMs": 2425,
+      "throughSaveMs": 2436,
+      "rssMiB": 1459,
+      "heapMiB": 40
+    },
+    {
+      "round": 4,
+      "drawMs": 300,
+      "resultMs": 2452,
+      "throughSaveMs": 2457,
+      "rssMiB": 1601,
+      "heapMiB": 56
+    },
+    {
+      "round": 5,
+      "drawMs": 281,
+      "resultMs": 2417,
+      "throughSaveMs": 2421,
+      "rssMiB": 1686,
+      "heapMiB": 56
+    },
+    {
+      "round": 6,
+      "drawMs": 270,
+      "resultMs": 2413,
+      "throughSaveMs": 2417,
+      "rssMiB": 1794,
+      "heapMiB": 56
+    },
+    {
+      "round": 7,
+      "drawMs": 280,
+      "resultMs": 2407,
+      "throughSaveMs": 2413,
+      "rssMiB": 1910,
+      "heapMiB": 56
+    },
+    {
+      "round": 8,
+      "drawMs": 294,
+      "resultMs": 2409,
+      "throughSaveMs": 2415,
+      "rssMiB": 1976,
+      "heapMiB": 56
+    },
+    {
+      "round": 9,
+      "drawMs": 278,
+      "resultMs": 2417,
+      "throughSaveMs": 2424,
+      "rssMiB": 2032,
+      "heapMiB": 56
+    },
+    {
+      "round": 10,
+      "drawMs": 290,
+      "resultMs": 2407,
+      "throughSaveMs": 2414,
+      "rssMiB": 2086,
+      "heapMiB": 56
+    }
+  ],
+  "importSaveMs": 254,
+  "loaded": {
+    "rssMiB": 743,
+    "heapMiB": 60
+  },
+  "drag": {
+    "actionMs": 965,
+    "throughSaveMs": 1160,
+    "n": 61,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 83.3,
+    "longMs": [
+      97
+    ]
+  },
+  "zoom": {
+    "actionMs": 677,
+    "throughSaveMs": 843,
+    "n": 49,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 16.8,
+    "longMs": []
+  },
+  "selection": {
+    "actionMs": 315,
+    "throughSaveMs": 499,
+    "n": 28,
+    "p50": 16.7,
+    "p95": 16.8,
+    "max": 16.8,
+    "longMs": []
+  },
+  "backup3": {
+    "bytes": 28220620,
+    "ms": 540
+  },
+  "backup10": {
+    "bytes": 52412935,
+    "ms": 364
+  },
+  "exportMs": 409,
+  "exportBytes": 52412935,
+  "versions": 11,
+  "jobs": 10,
+  "lock": [
+    {
+      "changed": 814506,
+      "protectedPixels": 3379798,
+      "protectedChanges": 0,
+      "editablePixels": 814506
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813604,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 813401,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    },
+    {
+      "changed": 628570,
+      "protectedPixels": 3380700,
+      "protectedChanges": 0,
+      "editablePixels": 813604
+    }
+  ],
+  "chain": true,
+  "reloadMs": 434,
+  "reload": {
+    "rssMiB": 2038,
+    "heapMiB": 51
+  },
+  "roundtrip": {
+    "objects": true,
+    "versions": true,
+    "jobs": true,
+    "settings": true
+  },
+  "reimportout2": 329,
+  "reimportfinal": 814
+}

@@ -1,0 +1,22 @@
+{
+  "date": "2026-12-08",
+  "timezone": "Asia/Shanghai",
+  "commit": "857564d4cd6f753e61313a30b97e5db2c0bb0e0a",
+  "version": "0.2.0-alpha.5",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "node": "v22.22.2",
+  "npm": "11.6.2",
+  "python": "Python 3.12.1",
+  "playwright": "playwright-1.65.3.dist-info",
+  "chrome": "158.0.8127.38",
+  "offlinePrerequisites": [
+    {
+      "file": "ceramic-cup.png",
+      "sha256": "713F75BFB20D0E7D16AA4D76178C216B3A1E3532BEDDFBB22F6423D70818AE77"
+    },
+    {
+      "file": "result.canvas.json",
+      "sha256": "C3C9BB90780F2B1939BBA34F2937D7194EBC490349321BA49E8E2AC975CDC765"
+    }
+  ]
+}

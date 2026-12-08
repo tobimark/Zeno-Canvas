@@ -1,0 +1,23 @@
+{
+  "draft": {
+    "unchangedRevision": 6,
+    "appliedRevision": 7,
+    "officialAreaCount": 2,
+    "optionalContextScope": "branch",
+    "formalExportUnchanged": true,
+    "checkpointRetainsUndo": true
+  },
+  "gesture": {
+    "exportDuringDrag": true,
+    "cancelledDrag": true,
+    "cancelledNewText": true
+  },
+  "recovery": {
+    "sharedProjectsRepaired": 2,
+    "coldRead": true,
+    "abortedImportAtomic": true,
+    "badInlineRejected": true,
+    "verifiedHashWrongDimensionsRejected": true,
+    "explicitRescue": true
+  }
+}
