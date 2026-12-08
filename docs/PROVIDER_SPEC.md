@@ -47,6 +47,24 @@ Alpha.4 的网关可在本机启动时注册额外适配器。每个适配器提
 
 画布的 `ready` 状态表示网关结果或本地合并已校验、已保存在项目、等待画布或版本容量。恢复和放置使用原任务，浏览器不会为已缓存结果重新提交。后端仍使用既有任务状态和接口。
 
+## Alpha.5 多渠道增量
+
+`request.model` 继续使用 v1 绑定 ID。新增动态 ID 从服务端目录解析受信任的 `profileId`。`planVersion: 1`、`routeRevision` 和 `grantId` 为管理渠道的必要传输字段。网关重算能力、素材顺序及编辑计划。网页创作请求经 `X-Zeno-Session` 验证并固定为 `create` 用途。只有固定样例批次接口可以构建 `test` 请求。旧静态 ID 保留环境变量和 `approved` 兼容路径。
+
+| 路径 | 方法与用途 |
+|---|---|
+| `/api/admin/status` | GET 脱敏库状态与运行证据来源 |
+| `/api/admin/init`、`unlock`、`lock` | POST 创建、解锁或撤销会话 |
+| `/api/admin/catalog` | GET 当前配置修订、官方模板、渠道、模型、授权余额和最近批次 |
+| `/api/admin/channels`、`/api/admin/channels/:id` | POST、PATCH、DELETE，带 `If-Match`。凭据单次提交使用 `keep`、`replace` 或 `clear` |
+| `/api/admin/channels/:id/probe`、`models` | POST 已保存的渠道修订和目录修订。OpenAI 只读 `GET /v1/models`，方舟本机校验 |
+| `/api/admin/default` | PUT 带修订设置后续新项目的默认绑定 |
+| `/api/admin/grants`、`/api/admin/grants/:id/revoke` | GET 余额，POST 带修订签发或撤销 |
+| `/api/admin/runs`、`/api/admin/runs/:id`、`/api/admin/runs/:id/stop` | POST 固定样例计划，GET 查询原批次，POST 停止 |
+| `/api/admin/usage` | GET 按用途、渠道、模型和状态分页查询已准入任务 |
+
+创作和测试共用一次准入队列。由服务器从授权计算整数微元，先写原账本再外呼。请求 ID 对同一内容幂等，内容变化返回 409。失败、取消、重启状态未知均保留预留。HTTP 4xx 表示明确拒绝，未知的 5xx 与断连继续查原 ID。项目备份只包含非敏感的 `request.target` 摘要及原创作历史，导入不导入网关配置。
+
 ## 参数转换
 
 - 原有内部蒙版用不透明区域标明编辑区。GPT Image 转为编辑区透明的 PNG，并保证尺寸与第一张输入相同。首张图为目标，其余图像为明确指定的参考。固定传输尺寸用比例居中算法映射。本地合成以原始选区为准。

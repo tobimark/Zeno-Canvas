@@ -1,4 +1,4 @@
-import {imageSize} from './registry.js';
+import {imageSize,profileOf} from './registry.js';
 import {selectionBounds} from './visual.js';
 
 export const operationLabels = {
@@ -11,9 +11,10 @@ const uploadEnvelopeBytes = 1024;
 const isArea = item => item.role!=='protect' && !['point','arrow'].includes(item.type);
 export function resolveOperation(mode,model,source) {
   if (mode!=='auto') return mode;
-  if (model==='openai-text') return 'text.generate';
+  if (profileOf(model)==='openai-text' || (model?.operations?.includes('text.generate') &&
+      !model.operations.includes('image.generate'))) return 'text.generate';
   if (source) return 'image.edit';
-  return model==='mock'?'text.generate':'image.generate';
+  return profileOf(model)==='mock'?'text.generate':'image.generate';
 }
 
 export function fitTransport(width,height,canvasWidth,canvasHeight) {
@@ -47,7 +48,7 @@ function areaConflict(annotations,width,height) {
     intent!==other && a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h));
 }
 
-export function providerPrompt(request) {
+export function providerPrompt(request, profile = request.model) {
   const lines = [request.prompt];
   if (request.creativeContext) lines.push('项目风格与约束：'+request.creativeContext);
   for (const note of request.context) {
@@ -56,7 +57,7 @@ export function providerPrompt(request) {
   for (const binding of request.bindings||[]) {
     const area=binding.region;
     const intent = binding.intent+(binding.referenceSlots?.length?'，参考图 '+binding.referenceSlots.join('、'):'');
-    if (request.model==='seedream') {
+    if (profileOf(profile)==='seedream') {
       const [x,y,w,h]=area;
       const coords=(binding.kind==='point'?[x,y]:[x,y,x+w,y+h]).map(n=>Math.max(0,Math.min(999,Math.round(n*999))));
       const type=binding.kind==='point'?'point':'bbox';
@@ -93,11 +94,11 @@ export function buildOperationPlan(request,model,source) {
     }
     const width=source.pixelWidth,height=source.pixelHeight;
     if (areaConflict(bindings,width,height)) return reject('区域指令或参考不同，且范围可能重叠。请分开选区或分轮执行');
-    const transportSize=imageSize(model.id,request.output.ratio,width,height);
+    const transportSize=imageSize(model,request.output.ratio,width,height);
     const fit=fitTransport(width,height,...transportSize);
     plan.request.plan={transportSize,fit,bindings:modernBindings(bindings,request.referenceIds,fit,width,height)};
   }
-  plan.providerPrompt=providerPrompt({...plan.request,bindings:plan.request.plan?.bindings});
+  plan.providerPrompt=providerPrompt({...plan.request,bindings:plan.request.plan?.bindings},model);
   if (plan.providerPrompt.length>7500) return reject('发送内容超过 7,500 字符，请缩短指令或引用文本');
   const packed={...plan.request,bindings:plan.request.plan?.bindings};
   if (new TextEncoder().encode(JSON.stringify(packed)).length>MAX_GATEWAY_JOB_BYTES-uploadEnvelopeBytes) {

@@ -23,30 +23,62 @@ async function api(path, options) {
   const response = await fetch('/api/' + path, options);
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new GatewayError(error.error || '本地模型网关暂不可用',response.status);
+    const failure = new GatewayError(error.error || '本地模型网关暂不可用',response.status);
+    failure.code = error.code;
+    throw failure;
   }
   return response;
 }
-const post = (path, data, signal) => api(path, {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data),signal});
-
-export async function refreshModels(models) {
-  const available = await (await api('models')).json();
-  const known=new Map(models.map(model=>[model.id,model]));
-  for(const descriptor of available){
-    if(known.has(descriptor.id))Object.assign(known.get(descriptor.id),descriptor);
-    else if(/^[a-z0-9][a-z0-9-]{0,62}$/.test(descriptor.id)&&Array.isArray(descriptor.operations)&&descriptor.ready){
-      models.push({...descriptor});
-    }
+let providerSession;
+let refreshSequence = 0;
+export let localDefaultModel = 'mock';
+export let gatewayEvidence;
+export const vaultUnlocked = () => !!providerSession;
+export function setProviderSession(value) {
+  providerSession = value;
+  refreshSequence++;
+  if (!value) localDefaultModel = 'mock';
+}
+const sessionHeader = () => providerSession ? {'x-zeno-session':providerSession} : {};
+export async function adminApi(path, {method='GET', value, revision} = {}) {
+  try {
+    const headers = {...sessionHeader(), ...(revision !== undefined && {'if-match':String(revision)})};
+    if (value !== undefined) headers['content-type'] = 'application/json';
+    const response = await api('admin/'+path, {method,headers,body:value === undefined ? undefined : JSON.stringify(value)});
+    return response.json();
+  } catch (error) {
+    if (['invalid_session','vault_locked'].includes(error.code)) setProviderSession();
+    throw error;
   }
 }
+const post = (path, data, signal, managed = false) => api(path, {method:'POST',
+  headers:{'content-type':'application/json', ...(managed && sessionHeader())},body:JSON.stringify(data),signal});
 
-async function upload(canvas, signal) {
+export async function refreshModels(models) {
+  const sequence = ++refreshSequence;
+  let response;
+  try { response = await api('models',{headers:sessionHeader()}); }
+  catch (error) {
+    if (sequence !== refreshSequence) return;
+    if (!['invalid_session','vault_locked'].includes(error.code)) throw error;
+    setProviderSession();
+    return refreshModels(models);
+  }
+  const available = await response.json();
+  if (sequence !== refreshSequence) return;
+  localDefaultModel = response.headers.get('x-zeno-default') || 'mock';
+  gatewayEvidence = response.headers.get('x-zeno-evidence');
+  models.splice(0,models.length,...available.filter(descriptor =>
+    /^[a-z0-9][a-z0-9-]{0,62}$/.test(descriptor.id) && Array.isArray(descriptor.operations)));
+}
+
+async function upload(canvas, signal, managed) {
   const bytes = await pngBlob(canvas);
-  const response = await api('assets',{method:'POST',headers:{'content-type':'image/png'},body:bytes,signal});
+  const response = await api('assets',{method:'POST',headers:{'content-type':'image/png',...(managed && sessionHeader())},body:bytes,signal});
   return (await response.json()).id;
 }
 
-function transportAsset(image, fit) {
+export function transportAsset(image, fit) {
   const canvas = pixelCanvas(fit.canvasWidth, fit.canvasHeight);
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#808080';
@@ -84,7 +116,10 @@ function wait(ms) {
 
 export async function executeRemote(request, {objects, signal, onEvent, onSubmitted, assetOutput=false}, model) {
   const input = objects.find(o => o.id === request.sourceId && o.kind === 'image');
-  const body = {...request, approved:true, imageAssets:[]};
+  const {target, ...canonical} = request;
+  const body = {...canonical, imageAssets:[], ...(model.managed
+    ? {routeRevision:model.routeRevision,grantId:model.grantId}
+    : {approved:true})};
   let fit;
   onEvent?.('准备上传已确认的素材');
   if (request.operation === 'image.edit') {
@@ -95,10 +130,10 @@ export async function executeRemote(request, {objects, signal, onEvent, onSubmit
     const mask = selectionMask(request.annotations,image.naturalWidth,image.naturalHeight);
     const alpha = mask.getContext('2d').getImageData(0,0,mask.width,mask.height).data;
     if (!alpha.some((value, index) => index % 4 === 3 && value)) throw Error('编辑区已被完全保护');
-    body.transportSize = request.plan?.transportSize || imageSize(model.id,request.output.ratio,image.naturalWidth,image.naturalHeight);
+    body.transportSize = request.plan?.transportSize || imageSize(model,request.output.ratio,image.naturalWidth,image.naturalHeight);
     fit = request.plan?.fit || fitTransport(image.naturalWidth,image.naturalHeight,...body.transportSize);
-    body.imageAssets.push(await upload(transportAsset(image,fit),signal));
-    if (model.mask === 'native') body.maskAsset = await upload(providerMask(mask,fit),signal);
+    body.imageAssets.push(await upload(transportAsset(image,fit),signal,model.managed));
+    if (model.mask === 'native') body.maskAsset = await upload(providerMask(mask,fit),signal,model.managed);
     body.bindings = request.plan?.bindings || bindingsFor(request.annotations.map(annotation => ({
       ...annotation,
       referenceIds:annotation.referenceIds?.map(id => request.referenceIds.indexOf(id) + 2).filter(number => number > 1),
@@ -111,14 +146,14 @@ export async function executeRemote(request, {objects, signal, onEvent, onSubmit
     const scale = Math.min(1,1536 / Math.max(image.naturalWidth,image.naturalHeight));
     const canvas = pixelCanvas(Math.max(1,Math.round(image.naturalWidth * scale)),Math.max(1,Math.round(image.naturalHeight * scale)));
     canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-    body.imageAssets.push(await upload(canvas,signal));
+    body.imageAssets.push(await upload(canvas,signal,model.managed));
   }
   signal.throwIfAborted();
   // Persist the mapping before a paid request can be sent so refresh can resume without a second call.
   await onSubmitted?.({fit});
   signal.throwIfAborted();
   let job;
-  try {job = await (await post('jobs',body)).json();}
+  try {job = await (await post('jobs',body,undefined,model.managed)).json();}
   catch(error) {
     if (request.planVersion!==1 || (error.status>=400&&error.status<500)) throw error;
     throw new AdmissionUnknown();
@@ -151,7 +186,8 @@ export async function recoverRemote(request,{objects,fit,signal,onEvent,job,asse
       error.billing = current.billing;
       throw error;
     }
-    if (current.result.type === 'nodes') return {...current.result,billing:current.billing,providerRequestId:current.providerRequestId};
+    if (current.result.type === 'nodes') return {...current.result,billing:current.billing,
+      providerRequestId:current.providerRequestId,evidence:current.evidence};
     onEvent?.('检查输出与像素保护');
     let blob;
     try {blob=await (await api('jobs/' + request.id + '/result',{signal})).blob();}
@@ -174,7 +210,8 @@ export async function recoverRemote(request,{objects,fit,signal,onEvent,job,asse
         imageResult = {src,width:canvas.width,height:canvas.height};
         canvas.width=0;
       }
-      return {type:'image',...imageResult,sourceId:request.sourceId,billing:current.billing,providerRequestId:current.providerRequestId};
+      return {type:'image',...imageResult,sourceId:request.sourceId,billing:current.billing,
+        providerRequestId:current.providerRequestId,evidence:current.evidence};
     } catch (error) {
       error.billing = current.billing;
       throw error;

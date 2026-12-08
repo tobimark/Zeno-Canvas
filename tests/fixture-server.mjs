@@ -7,7 +7,9 @@ import {createZenoServer} from '../server.mjs';
 
 const root = fileURLToPath(new URL('../test-results/', import.meta.url));
 await mkdir(root,{recursive:true});
-const directory = await mkdtemp(join(root,'fixture-browser-'));
+const directory = process.env.ZENO_FIXTURE_DIRECTORY || await mkdtemp(join(root,'fixture-browser-'));
+const managed = process.argv.includes('--provider-admin');
+const calls = [];
 
 function pngChunk(type, data) {
   const bytes = Buffer.concat([Buffer.from(type),data]);
@@ -33,14 +35,20 @@ function solidPNG(width,height,value) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),pngChunk('IHDR',header),
     pngChunk('IDAT',deflateSync(data)),pngChunk('IEND',Buffer.alloc(0))]);
 }
-async function upstream(url,{body,signal}) {
-  await wait(1800,undefined,{signal});
+async function upstream(url,{body,signal,method,headers}) {
+  if (method === 'GET') {
+    calls.push({type:'directory',host:new URL(url).hostname});
+    return Response.json({data:['gpt-image-2.6-flare','gpt-5.4-mini-2026-03-17','unverified-custom-model'].map(id=>({id}))});
+  }
+  const args = body instanceof FormData ? Object.fromEntries(body) : JSON.parse(body);
+  calls.push({type:'execution',host:new URL(url).hostname, model:args.model,
+    channel:['mh-fixture-ark-test','mh-fixture-ark-create','mh-fixture-openai'].find(tag=>'Bearer '+tag===headers.authorization)});
+  await wait(managed ? 900 : 1800,undefined,{signal});
   if (url.endsWith('responses')) return Response.json({status:'completed',output:[
     {content:[{type:'output_text',text:JSON.stringify({title:'测试结构',nodes:[
       {kind:'rect',text:'入口'}, {kind:'ellipse',text:'检查'}, {kind:'text',text:'交付'},
     ]})}]},
   ]});
-  const args = body instanceof FormData ? Object.fromEntries(body) : JSON.parse(body);
   if (args.model === 'doubao-seedream-4-0-20260415' && args.sequential_image_generation !== 'disabled') {
     return new Response(null,{status:400});
   }
@@ -52,6 +60,18 @@ async function upstream(url,{body,signal}) {
 const env={ARK_API_KEY:'test-placeholder',OPENAI_API_KEY:'test-placeholder',
   ZENO_MAX_PAID_CALLS:'5',ZENO_OPENAI_RESERVE_USD:'.25',ZENO_TEXT_RESERVE_USD:'.02'};
 const port=Number(process.env.PORT||4182);
-const server=createZenoServer({directory,env,upstream});
+const server=createZenoServer({directory,env:managed ? {} : env,upstream});
 server.prependListener('request',(_request,response)=>response.setHeader('x-zeno-fixture','1'));
+if (managed) {
+  const app = server.listeners('request').at(-1);
+  server.removeListener('request',app);
+  server.on('request',(request,response)=>{
+    if (request.method === 'GET' && request.url === '/fixture-calls') {
+      response.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+      return response.end(JSON.stringify(calls.map(({channel,...call}) => ({...call,
+        account:['mh-fixture-ark-test','mh-fixture-ark-create','mh-fixture-openai'].indexOf(channel)}))));
+    }
+    return app(request,response);
+  });
+}
 server.listen(port,'127.0.0.1',()=>console.log('Fixture only: http://127.0.0.1:'+port));

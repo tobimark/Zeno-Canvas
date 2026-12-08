@@ -94,11 +94,13 @@ async function request(gateway, method, path, value, overrides={}) {
   const bytes = Buffer.isBuffer(value) ? value : value === undefined ? undefined : Buffer.from(JSON.stringify(value));
   const req = Readable.from(bytes ? [bytes] : []);
   req.method = method;
+  req.socket = {localPort:4173};
   req.headers = {host:'127.0.0.1:4173', ...(bytes && {
     'content-type':Buffer.isBuffer(value)?'image/png':'application/json','content-length':String(bytes.length),
   }),...overrides};
   const res = {
-    writeHead(status, headers) {this.status=status;this.headers=headers;this.headersSent=true;},
+    setHeader(name,value) {this.headers={...this.headers,[name]:value};},
+    writeHead(status, headers) {this.status=status;this.headers={...this.headers,...headers};this.headersSent=true;},
     end(body) {this.body = this.headers['content-type'].startsWith('application/json') ? JSON.parse(body) : body;},
   };
   await gateway(req,res,path);
@@ -124,7 +126,7 @@ test('gateway enforces same origin, authorization, idempotency, durable budget, 
     if (calls > 1) {
       return new Promise((resolve,reject) => options.signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));
     }
-    return new Response(JSON.stringify({data:[{b64_json:png.toString('base64')}]}),{headers:{'x-tt-logid':'fixture-id'}});
+    return Response.json({data:[{b64_json:png.toString('base64')}]},{headers:{'x-tt-logid':'fixture-id'}});
   };
   const gateway = createGateway({directory,env,upstream,timeoutMs:100});
   assert.equal((await request(gateway,'GET','/api/models',undefined,{origin:'https://external.invalid'})).status,403);
@@ -150,6 +152,7 @@ test('gateway enforces same origin, authorization, idempotency, durable budget, 
   const timeout = {...base,id:'req_timeout-job'};
   await request(gateway,'POST','/api/jobs',timeout);
   assert.match((await waitJob(gateway,timeout.id)).error,/超时/);
+  await gateway.close();
   const reopened = createGateway({directory,env,upstream});
   assert.equal((await request(reopened,'POST','/api/jobs',{...base,id:'req_budget-job'})).status,429);
   assert.equal((await request(reopened,'GET','/api/jobs/'+base.id)).body.status,'success');
@@ -189,6 +192,7 @@ test('model ceilings independently reserve and recover authorized calls', async 
   assert.deepEqual(concurrent.map(r=>r.status).sort(),[202,429]);
   const flash = concurrent.find(r=>r.status===202).body;
   assert.equal((await waitJob(gateway,flash.id)).status,'success');
+  await gateway.close();
   const reopened = createGateway({directory,env:limitedEnv,upstream});
   assert.equal((await request(reopened,'POST','/api/jobs',{...base,id:'req_reopened-flash'})).status,429);
   for (const id of ['req_seedream-four-one','req_seedream-four-two']) {

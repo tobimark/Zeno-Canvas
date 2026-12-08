@@ -16,6 +16,9 @@
 | `src/remote.js` | 图像传输、坐标映射、任务轮询与恢复 |
 | `backend/gateway.mjs` | 本地网关、资产上限、任务、预算、幂等以及恢复 |
 | `backend/adapters.mjs` | OpenAI Images、Responses 和 Seedream 的参数及响应转换 |
+| `backend/provider-store.mjs` / `backend/gateway-writer.mjs` | 加密凭据库、会话生命周期、原子保存和网关单写者检查 |
+| `backend/provider-admin.mjs` / `src/provider-settings.js` | 供应商模板、渠道、模型目录、只读试连和网页管理 |
+| `backend/grants.mjs` / `backend/test-runner.mjs` | 整数微元额度、用途隔离、固定样例编译、串行批次和恢复 |
 
 原型使用原生 ES Modules、DOM/SVG 和 Canvas，Alpha 沿用这套模型。架构保留现有对象和交互，运行时无第三方库。首个 Git 提交来自用户提供的独立原型目录。接手时该目录没有 Git 元数据，定向搜索未发现参考项目名称、代码依赖或资源。该审查覆盖当前工程和材料，文件在交付前的来源由其原作者确认。外部参考只作设计和公开接口调研。
 
@@ -33,7 +36,11 @@ flowchart LR
   Canvas --> Local[本地项目与资产]
 ```
 
-项目格式保留 `version:1`，新增可选 `versions`、`settings.workspace` 与 `settings.creativeContext`。选区支持 `role`、`intent` 与 `referenceIds`；旧选区默认为编辑区。Canvas 像素尺寸与对象世界位置相互独立。历史中的图片记录持有不可变图像信息；画布对象可以改名、移动、删除和重新分支。任务保留输入 ID、选区、参考 ID、提示词、模型、参数、结果 ID、状态和可用的计费或保护信息。
+配置库、测试批次和调用账本均由回环网关持有。新渠道绑定 ID 保持稳定，服务端通过渠道和模型修订解析实际模型、目标主机和凭据。测试器只消费固定样例，创作栏只消费当前画布显式上下文。两条路径共享准入队列，在出站前用原任务账本持久化一次预留。锁库清除解锁会话及已解密配置，已发出的调用仍按原任务 ID 查询。
+
+凭据和授权与项目存储分离。项目 v1 只新增可选的 `request.target` 路由摘要。摘要保留渠道名称、目标主机、上游型号、模板和修订，供预览和旧档案查阅。导入和导出都清除管理权限字段。图像写回继续走版本事务和 Pixel Lock。
+
+项目格式保留 `version:1`，包含可选 `versions`、`settings.workspace` 与 `settings.creativeContext`。选区支持 `role`、`intent` 与 `referenceIds`，旧选区默认为编辑区。Canvas 像素尺寸与对象世界位置相互独立。历史中的图片记录持有不可变图像信息，画布对象可以改名、移动、删除和重新分支。任务保留输入 ID、选区、参考 ID、提示词、模型、参数、结果 ID、状态和可用的计费或保护信息。
 
 IndexedDB 仍使用旧库名 `intelligence-canvas` 与版本 2。初次加载旧的 `current` 记录，写入时在同一事务建立多项目快照、项目索引、活动项目指针和独立 Blob 存储。旧多项目快照的初始修订号为 0。事务读取当前修订，比较成功才发布下一修订和上一份检查点。读取到过期状态时分配新项目 ID 并原子保存冲突副本。视图与工作区偏好保存在标签会话。已提交的选区、引用意图和项目约束保存在项目本身。
 

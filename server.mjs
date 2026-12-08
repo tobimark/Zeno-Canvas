@@ -8,7 +8,7 @@ const port = Number(process.env.PORT || 4173);
 const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.md':'text/plain; charset=utf-8'};
 export function createZenoServer(options={}) {
  const gateway = createGateway({directory:resolve(root,'local-data','gateway'),...options});
- return createServer(async (req,res)=>{
+ const server = createServer(async (req,res)=>{
   try {
     const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
     if (pathname.startsWith('/api/')) return gateway(req,res,pathname);
@@ -21,6 +21,9 @@ export function createZenoServer(options={}) {
     const body = await readFile(path); res.writeHead(200,{'Content-Type':types[extname(path)]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });res.end(req.method === 'HEAD' ? undefined : body);
   } catch {res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});res.end('Not found');}
  });
+ server.on('close',()=>void gateway.close().catch(()=>{}));
+ server.closeGateway = gateway.close;
+ return server;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
  createZenoServer().listen(port,'127.0.0.1',()=>console.log(`Zeno Canvas: http://127.0.0.1:${port}`));

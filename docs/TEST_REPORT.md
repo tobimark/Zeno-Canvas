@@ -1,5 +1,7 @@
 # Zeno Canvas Alpha 验收报告
 
+Alpha.5 的两档 Chrome 网页管理流程、自动测试、回归记录与已知限制见 [MH-01 发布证据](evidence/mh01-release/README.md)。历史 Alpha 证据保留如下。
+
 版本 0.2.0-alpha.2。环境为 Windows、Node.js 22.22.2、Python 3.12 与 Chrome 158.0.8127.38。2026 年 12 月 7 日执行。
 
 | 检查 | 结果 |

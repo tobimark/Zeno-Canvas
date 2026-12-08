@@ -12,8 +12,24 @@ const maxLegacy = 100 * 1024 ** 2;
 const maxPackage = 1024 ** 3;
 const inlineBudget = 32 * 1024 ** 2;
 
+const privateProviderFields = ['providerCatalog','channels','grants','grantId','credentialRef','writeOnlyKey','apiKey',
+  'providerSession','sessionToken','providerRuns','runId','caseId','approved','secrets','password'];
+
+function stripProviderAuthority(project) {
+  for (const record of [project,project.settings,project.settings?.workspace,
+    ...(project.jobs || []).flatMap(job => [job,job.request])]) {
+    if (!record || typeof record !== 'object') continue;
+    for (const key of privateProviderFields) delete record[key];
+    if (record.target && typeof record.target === 'object') {
+      record.target = Object.fromEntries(['channelLabel','host','upstreamModel','profileId','revision']
+        .filter(key => typeof record.target[key] === 'string').map(key => [key,record.target[key].slice(0,128)]));
+    }
+  }
+  return project;
+}
+
 export function packProject(project) {
-  const packed = structuredClone(project);
+  const packed = stripProviderAuthority(structuredClone(project));
   const assets = new Map();
   for (const image of projectImages(packed)) {
     const asset = assetForURL(image.src);
@@ -73,8 +89,8 @@ export async function importProjectFile(file) {
   if (file.size>maxPackage) throw Error('项目文件超过 1 GiB');
   const signature = await file.slice(0,magic.length).text();
   if (signature!==magic) {
-    if (file.size>maxLegacy) return validateProjectImages(await readLargeLegacyProject(file),{canRescue:true});
-    return validateProjectImages(await localizeProject(validateProject(JSON.parse(await file.text()),{recovery:true})),{canRescue:true});
+    if (file.size>maxLegacy) return validateProjectImages(stripProviderAuthority(await readLargeLegacyProject(file)),{canRescue:true});
+    return validateProjectImages(await localizeProject(stripProviderAuthority(validateProject(JSON.parse(await file.text()),{recovery:true}))),{canRescue:true});
   }
   const header = await file.slice(magic.length,headerSize).arrayBuffer();
   if (header.byteLength!==4) throw Error('项目文件头不完整');
@@ -104,5 +120,5 @@ export async function importProjectFile(file) {
       throw Error('无效项目图片来源');
     }
   }
-  return validateProjectImages(validateProject(manifest.project,{runtime:true,recovery:true}),{canRescue:true});
+  return validateProjectImages(stripProviderAuthority(validateProject(manifest.project,{runtime:true,recovery:true})),{canRescue:true});
 }

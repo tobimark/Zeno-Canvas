@@ -8,7 +8,7 @@ import {resolveOperation} from './operation.js';
 export {MODELS};
 export function buildRequest({prompt,mode,model,objects,sourceId,ratio='auto',explicit=false,creativeContext=''}){
  const source=objects.find(o=>o.id===sourceId&&o.kind==='image')||(!explicit&&(objects.find(o=>o.kind==='image'&&o.annotations?.length)||objects.find(o=>o.kind==='image')));
- const operation=resolveOperation(mode,model,source);
+ const operation=resolveOperation(mode,MODELS.find(item=>item.id===model)||model,source);
  const editSource=operation==='image.edit'||model==='mock'?source:null;
  return {version:1,id:uid('req'),operation,model,prompt,context:objects.map(o=>({id:o.id,kind:o.kind,title:o.title||'',...(o.text?{text:o.text}:{}),...(o.kind==='image'?{assetId:o.assetId || o.id,pixelWidth:o.pixelWidth,pixelHeight:o.pixelHeight}:{}),...(o.kind==='frame'?{members:objects.filter(c=>c.parent===o.id).map(c=>c.id)}:{})})),sourceId:editSource?.id||null,annotations:clone(editSource?.annotations||[]),referenceIds:objects.filter(o=>o.kind==='image'&&o.id!==editSource?.id).map(o=>o.id),...(creativeContext&&{creativeContext}),constraints:{preserveOutsideSelection:true},output:{ratio,count:1},createdAt:Date.now()};
 }
@@ -43,7 +43,7 @@ export const mockProvider={
  }
 };
 export async function executeRequest(request,options) {
-  const model=MODELS.find(m=>m.id===request.model);
+  const model=options.selected || MODELS.find(m=>m.id===request.model);
   if(!model?.ready) throw Error('该供应商尚未接入或尚未配置运行权限');
   if(!model.operations.includes(request.operation)) throw Error('所选模型不支持该任务类型');
   return model.id==='mock' ? mockProvider.execute(request,options) : executeRemote(request,options,model);

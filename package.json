@@ -1,6 +1,6 @@
 {
   "name": "zeno-canvas",
-  "version": "0.2.0-alpha.4",
+  "version": "0.2.0-alpha.5",
   "private": true,
   "type": "module",
   "description": "Local-first visual creation workspace with non-destructive image editing.",

@@ -4,6 +4,13 @@ import {providerPrompt} from '../src/operation.js';
 const openai = 'https://api.openai.com/v1';
 const ark = 'https://ark.cn-beijing.volces.com/api/v3';
 
+export const officialTemplates = [
+  {id:'ark', name:'火山方舟', host:new URL(ark).hostname, currency:'CNY', profiles:{
+    seedream:'doubao-seedream-5-0-flash-260915', 'seedream-4':'doubao-seedream-4-0-20260415'}},
+  {id:'openai', name:'OpenAI', host:new URL(openai).hostname, currency:'USD', probe:true, profiles:{
+    openai:'gpt-image-2.6-flare', 'openai-text':'gpt-5.4-mini-2026-03-17'}},
+];
+
 export function paidProviders(env) {
   const dollars = key => Number(env[key]) > 0 && Number.isFinite(Number(env[key])) ? Number(env[key]) : null;
   return {
@@ -17,9 +24,12 @@ export function paidProviders(env) {
 export function providerRegistry(env, builtins, extensions = []) {
   const providers = new Map(Object.entries(paidProviders(env)));
   const models = new Map(builtins.map(model=>[model.id,model]));
+  const operations = new Set(builtins.flatMap(model => model.operations));
   for(const {descriptor,service,encode,decode} of extensions){
     if(!descriptor||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(descriptor.id)||models.has(descriptor.id)||
-       !Array.isArray(descriptor.operations)||!Number.isInteger(descriptor.references)||
+       !Array.isArray(descriptor.operations)||!descriptor.operations.length||
+       new Set(descriptor.operations).size!==descriptor.operations.length||!descriptor.operations.every(op=>operations.has(op))||
+       !Number.isInteger(descriptor.references)||descriptor.references<0||descriptor.references>30||
        typeof encode!=='function'||typeof decode!=='function')throw Error('无效或重复的模型适配器');
     models.set(descriptor.id,descriptor);
     providers.set(descriptor.id,{...service,encode,decode});
@@ -50,8 +60,9 @@ export function validateNodes(value) {
 }
 
 export function mapUpstream(request, provider, images, mask) {
-  const prompt = providerPrompt(request);
-  if (request.model === 'openai-text') {
+  const profile = provider.profileId || request.model;
+  const prompt = providerPrompt(request, profile);
+  if (profile === 'openai-text') {
     return {url:openai + '/responses', body:{
       model:provider.model, store:false, max_output_tokens:1600,
       input:[{role:'developer',content:'Create editable canvas nodes from the user request. Return up to 12 simple text, rectangle, or ellipse nodes. The application handles placement and grouping. Use plain text.'},
@@ -59,11 +70,11 @@ export function mapUpstream(request, provider, images, mask) {
       text:{format:{type:'json_schema',name:'canvas_nodes',strict:true,schema}},
     }};
   }
-  const size = request.transportSize?.join('x') || imageSize(request.model, request.output.ratio).join('x');
-  if (request.model === 'seedream' || request.model === 'seedream-4') {
+  const size = request.transportSize?.join('x') || imageSize(profile, request.output.ratio).join('x');
+  if (profile === 'seedream' || profile === 'seedream-4') {
     return {url:ark + '/images/generations', body:{
       model:provider.model, prompt, size, response_format:'b64_json', watermark:false,
-      ...(request.model === 'seedream-4' && {sequential_image_generation:'disabled'}),
+      ...(profile === 'seedream-4' && {sequential_image_generation:'disabled'}),
       ...(images.length && {image:images.length === 1 ? asPNG(images[0]) : images.map(asPNG)}),
     }};
   }
@@ -104,13 +115,32 @@ export async function callProvider(mapped, key, signal, request = fetch) {
     headers:{authorization:'Bearer ' + key, ...(!multipart && {'content-type':'application/json'})},
     body:multipart ? mapped.body : JSON.stringify(mapped.body),
   });
-  const providerRequestId = response.headers.get('x-request-id') || response.headers.get('x-tt-logid');
-  if (!response.ok) return {error:providerError(response.status), providerRequestId};
+  const rawId = response.headers.get('x-request-id') || response.headers.get('x-tt-logid');
+  const providerRequestId = /^[-a-zA-Z0-9_]{1,128}$/.test(rawId || '') && !rawId.includes(key) ? rawId : undefined;
+  if (response.status < 200 || response.status >= 300) return {error:providerError(response.status), providerRequestId};
+  return {providerRequestId, data:await readUpstreamJson(response,29_000_000)};
+}
+
+export async function readUpstreamJson(response, limit) {
+  if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) throw Error('响应类型无效');
   const decoder = new TextDecoder();
   let payload = '';
+  let bytes = 0;
+  if (Number(response.headers.get('content-length')) > limit) throw Error('供应商响应超过尺寸上限');
   for await (const chunk of response.body) {
+    bytes += chunk.byteLength;
+    if (bytes > limit) throw Error('供应商响应超过尺寸上限');
     payload += decoder.decode(chunk, {stream:true});
-    if (payload.length > 29_000_000) throw Error('供应商响应超过尺寸上限');
   }
-  return {providerRequestId, data:JSON.parse(payload + decoder.decode())};
+  return JSON.parse(payload + decoder.decode());
+}
+
+export async function probeOfficial(key, signal, request = fetch) {
+  const response = await request(openai + '/models', {method:'GET', signal, redirect:'error',
+    headers:{authorization:'Bearer ' + key}});
+  if (!response.ok) return {error:providerError(response.status)};
+  const data = await readUpstreamJson(response, 1024 * 1024);
+  if (!Array.isArray(data.data)) throw Error('无效目录');
+  return {ids:[...new Set(data.data.map(model => model?.id).filter(id =>
+    typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(id) && !id.includes(key)))].slice(0,200)};
 }

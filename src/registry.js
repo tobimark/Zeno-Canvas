@@ -18,9 +18,12 @@ export const MODELS = [
 
 export const allowedRatios = ['auto', '1:1', '16:9', '9:16'];
 
+export const profileOf = model => typeof model === 'string' ? model : model?.profileId || model?.id;
+
 export function imageSize(model, ratio, width = 1, height = 1) {
+  const profile = profileOf(model);
   const shape = ratio === 'auto' ? (width / height > 1.18 ? '16:9' : height / width > 1.18 ? '9:16' : '1:1') : ratio;
-  const sizes = model === 'seedream' || model === 'seedream-4'
+  const sizes = profile === 'seedream' || profile === 'seedream-4'
     ? {'1:1':[2048,2048], '16:9':[2048,1152], '9:16':[1152,2048]}
     : {'1:1':[1024,1024], '16:9':[1536,864], '9:16':[864,1536]};
   return sizes[shape];

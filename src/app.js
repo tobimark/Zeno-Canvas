@@ -6,7 +6,8 @@ import {MODELS,buildRequest,executeRequest} from './providers.js';
 import {loadProjectEntry,saveProject,listProjects,activateProject,readWorkspace,saveWorkspace} from './storage.js';
 import {icon} from './icons.js';
 import {composeSelection,editableAreas,inspectImages,selectionMask,selectionPreview} from './precision.js';
-import {refreshModels,recoverRemote} from './remote.js';
+import {refreshModels,recoverRemote,localDefaultModel,vaultUnlocked,gatewayEvidence} from './remote.js';
+import {mountProviderSettings} from './provider-settings.js';
 import {availableVersions,canvasVersion,findEdit,mergeOptions,rememberVersion,orderedVersions} from './edit-stack.js';
 import {buildOperationPlan,operationLabels,providerPrompt,resolveOperation} from './operation.js';
 import {wireCompareView} from './compare-view.js';
@@ -312,12 +313,15 @@ function renderComposer(){
  $('#composer').hidden=!expanded&&!busy;
  $('[data-act="composer"]').setAttribute('aria-expanded',String(expanded||!!busy));
  $('#mode').value=mode;
- const selected=MODELS.find(item=>item.id===model)||MODELS[0];
- $('#model').innerHTML=MODELS.map(item=>`<option value="${item.id}">${esc(item.name)}${item.ready?'':' · 未启用'}</option>`).join('');
- $('#model').value=selected.id;
+ const defined=MODELS.find(item=>item.id===model);
+ const selected=defined||{id:model,operations:[]};
+ const options=MODELS.filter(item=>!item.managed||item.enabled||item.id===model);
+ $('#model').innerHTML=options.map(item=>`<option value="${item.id}">${esc(item.managed?item.provider+' / '+item.channelLabel+' / '+item.name:item.name)}${item.managed?'':item.ready?'':' · 未启用'}</option>`).join('')
+  +(!defined?`<option value="${attr(model)}">原渠道不可用</option>`:'');
+ $('#model').value=model;
  for(const option of $('#mode').options)option.disabled=option.value!=='auto'&&!selected.operations.includes(option.value);
  const source=getDisplayObject(activeSource);
- const operation=resolveOperation(mode,selected.id,source);
+ const operation=resolveOperation(mode,selected,source);
  const count=editableAreas(source?.annotations||[]).length;
  const operationLabel=operation==='image.edit'&&hasInheritedEdit(source)?'继续编辑':operationLabels[operation];
  if(!$('#effective-operation')){
@@ -329,7 +333,15 @@ function renderComposer(){
  $('.ratio-wrap').hidden=selected.id==='mock'||!operation.startsWith('image.');
  $('#ratio').value=ratio;
  const priceLabel=selected.priceSource==='published-price'?'按量价':'费用预留';
- $('#mock-label').textContent=selected.id==='mock'?'Mock · ¥0':selected.ready?`${priceLabel} ${money(selected.reserve,selected.currency)}`:'未启用';
+ const outboundImages=contexts().filter(item=>item.kind==='image').length;
+ const incompatible=defined&&!selected.operations.includes(operation);
+ const modelStatus=$('#mock-label');
+ modelStatus.textContent=selected.id==='mock'?'Mock · ¥0':!defined?(vaultUnlocked()?'原渠道不可用，请重选':'请解锁原渠道'):
+  selected.managed?`${selected.channelLabel} · ${outboundImages} 张 · ${incompatible?'任务类型不兼容':selected.ready
+   ? money(selected.reserve,selected.currency)+' / 次 · 余 '+selected.remaining+' 次' : selected.blockedReason}`:
+  selected.ready?`${priceLabel} ${money(selected.reserve,selected.currency)}`:'未启用';
+ if(selected.id!=='mock'&&gatewayEvidence==='fixture')modelStatus.textContent='Fixture · '+modelStatus.textContent;
+ modelStatus.title=modelStatus.textContent;
  const run=$('#run-button');
  run.innerHTML=icon(busy?'stop':'send',20);
  run.title=busy?'停止等待':revisionDraft?'先应用修订草稿':operationLabel+'（Ctrl+Enter）';
@@ -363,7 +375,7 @@ function inspectorContent(image){
  if(tab==='jobs')return project.jobs.slice().reverse().map(j=>`<div class="job-row"><div>
  <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','image.merge':'合并版本','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
  <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败',unknown:'状态未知',ready:'待放置','awaiting-result':'待取回'})[j.status]||'未知')}</span></div>
- <p>${esc(j.request.prompt)}</p><small>${esc(j.request.model)}${j.billing?' · 预留 '+esc(money(j.billing.estimated,j.billing.currency))+' · 实际费用未知':''}</small>
+ <p>${esc(j.request.prompt)}</p><small>${esc(j.request.model)}${j.evidence==='fixture'?' · 本地 fixture':''}${j.billing?' · 预留 '+esc(money(j.billing.estimated,j.billing.currency))+' · 实际费用未知':''}</small>
  ${j.error?`<p>${esc(j.error)}</p>`:''}
  <div class="row-actions"><button class="text-btn" data-job="${attr(j.id)}">详情</button>
  ${['error','cancelled'].includes(j.status)?`<button class="text-btn" data-retry="${attr(j.id)}">恢复指令</button>`:''}
@@ -566,9 +578,10 @@ vp.addEventListener('pointerup',finishPointer);
 vp.addEventListener('pointercancel',event=>{if(pointer?.pointerId===event.pointerId)cancelPointer();});
 vp.addEventListener('lostpointercapture',event=>{if(pointer?.pointerId===event.pointerId)cancelPointer();});
 vp.addEventListener('dblclick',e=>{const el=e.target.closest('[data-obj]'),o=el&&getObject(el.dataset.obj);if(o&&['text','note','frame','rect','ellipse'].includes(o.kind))editObject(o);});
-let modalOrigin;
-function openModal(title,body,wide=false){if(pointer)cancelPointer();if(!$('#modal-root').children.length)modalOrigin=document.activeElement;$('#modal-root').innerHTML=`<div class="modal-backdrop" data-act="close-modal"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${btn('close-modal','x','关闭')}</div><div class="modal-body">${body}</div></section></div>`;$('.modal-head button').focus();}
-function closeModal(){if(!$('#modal-root').children.length)return;pendingText=null;importRescue=null;$('#modal-root').innerHTML='';if(modalOrigin?.isConnected)modalOrigin.focus();}
+let modalOrigin,closeProviderSettings;
+function canCloseModal(){if(closeProviderSettings&&!closeProviderSettings())return false;closeProviderSettings=null;return true;}
+function openModal(title,body,wide=false){if(!canCloseModal())return false;if(pointer)cancelPointer();if(!$('#modal-root').children.length)modalOrigin=document.activeElement;$('#modal-root').innerHTML=`<div class="modal-backdrop" data-act="close-modal"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${btn('close-modal','x','关闭')}</div><div class="modal-body">${body}</div></section></div>`;$('.modal-head button').focus();return true;}
+function closeModal(){if(!$('#modal-root').children.length||!canCloseModal())return;pendingText=null;importRescue=null;$('#modal-root').innerHTML='';if(modalOrigin?.isConnected)modalOrigin.focus();}
 let pendingText=null;
 function editObject(o,{creating=false}={}){pendingText=creating?o:null;openModal(o.kind==='frame'?'编辑分组':'编辑对象',`<form id="edit-form" data-id="${attr(o.id)}"><label>标题</label><input id="edit-title" value="${attr(o.title||'')}" maxlength="120"/>${o.kind!=='frame'&&o.kind!=='image'?`<label>内容</label><textarea id="edit-text" rows="6">${esc(o.text||'')}</textarea>`:''}<div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button><button class="primary-btn" type="submit">保存修改</button></div></form>`);$('#edit-title').focus();}
 async function projectMenu(){
@@ -588,11 +601,18 @@ async function projectMenu(){
  ${documentState.recovery&&!documentState.failedId?`<button class="menu-row" data-act="rescue-copy">${icon('copy',18)} ${exceedsProjectLimits(project)?'另存选中对象':'另存可编辑副本'}</button>`:''}
  ${projects.filter(item=>item.id!==project.id).map(item=>`<button class="menu-row" data-project="${attr(item.id)}">${icon('folder',18)} ${esc(item.name)}</button>`).join('')}`);
 }
-function settingsMenu(){
- openModal('模型',MODELS.map(item=>`<div class="provider-row">
- <div class="provider-copy"><strong>${esc(item.name)}</strong><small>${esc(item.provider)} · ${esc(item.detail)}</small></div>
- <span class="provider-state ${item.ready?'ready':''}">${item.id==='mock'?'本地测试':item.ready?`已配置 · 剩余 ${item.remaining} 次`:item.excluded?'本次未启用':item.configured?'预算配置缺失':'未启用'}</span>
- ${item.ready?`<button class="secondary-btn compact" data-model-choice="${item.id}">使用</button>`:''}</div>`).join('')+'<div class="modal-actions"><button class="text-btn" data-act="model-setup">本机配置说明</button></div>',true);
+const modelChanges=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('zeno-model-catalog');
+async function updateModels(announce=false){
+ await refreshModels(MODELS);
+ if(project)renderComposer();
+ if(announce)modelChanges?.postMessage('changed');
+}
+modelChanges?.addEventListener('message',()=>void updateModels().catch(()=>{}));
+window.addEventListener('focus',()=>void updateModels().catch(()=>{}));
+function settingsMenu(options={}){
+ if(!openModal('模型','<div id="provider-settings" class="mh-settings"></div>',true))return;
+ closeProviderSettings=mountProviderSettings($('#provider-settings'),{...options,onChange:(announce)=>updateModels(announce).catch(()=>{}),
+  onChoose:id=>{setModel(id);closeModal();}});
 }
 function modelSetup(){
  openModal('本机模型配置',`<p>在运行 Zeno Canvas 的 PowerShell 终端设置模型 Key 和已授权的调用次数，然后重启网关。</p>
@@ -606,7 +626,10 @@ function referenceMenu(){openModal('引用画布对象',`<button class="text-btn
 function requestNow(){return buildRequest({prompt:prompt.trim(),mode,model,objects:contexts(),sourceId:activeSource,ratio,explicit:true,creativeContext:effectiveContext()});}
 function planNow(){
  const request=requestNow();
- return buildOperationPlan(request,MODELS.find(item=>item.id===model),getDisplayObject(request.sourceId));
+ const selected=MODELS.find(item=>item.id===model);
+ if(selected?.managed)request.target={channelLabel:selected.channelLabel,host:selected.host,upstreamModel:selected.upstreamModel,
+  profileId:selected.profileId,revision:selected.routeRevision};
+ return buildOperationPlan(request,selected,getDisplayObject(request.sourceId));
 }
 let previewReq=null;
 function requestPreview(request){
@@ -614,10 +637,12 @@ function requestPreview(request){
  const req=request||plan.request;
  previewReq=req;
  const compiled=plan?.providerPrompt||(req.planVersion===1&&req.model!=='mock'&&req.context
-   ?providerPrompt({...req,bindings:req.plan?.bindings}):'');
+   ?providerPrompt({...req,bindings:req.plan?.bindings},req.target?.profileId||req.model):'');
  openModal('请求预览',`<div class="request-scope">${esc(operationLabels[req.operation]||req.operation)}
  ${req.sourceId?` · ${esc(canvasVersion(project,req.sourceId)?.title||'图像')}`:''}
  ${req.operation==='image.edit'?` · ${editableAreas(req.annotations||[]).length} 区`:''}</div>
+ ${req.target?`<p class="request-scope">${esc(req.target.channelLabel)} · ${esc(req.target.host)} · ${esc(req.target.upstreamModel)}
+ · ${(req.referenceIds?.length||0)+(req.sourceId?1:0)} 张图片</p>`:''}
  ${plan?.error?`<p class="request-error" role="status">${esc(plan.error)}</p>`:''}
  <pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre>
  ${compiled?`<details><summary>发送给模型的完整文字</summary><pre class="json-view small">${esc(compiled)}</pre></details>`:''}
@@ -658,7 +683,7 @@ function openProject(p,{revision=0,recovery=null,legacy=false,activate=false,fai
  if(!session&&getObject(activeSource))selection.add(activeSource);
  prompt=typeof workspace?.prompt==='string'?workspace.prompt:activeSource?'将圈选的沙发改为浅米色布艺，其他保持不变。':'';
  mode=modes.some(item=>item[0]===workspace?.mode)?workspace.mode:'auto';
- model=MODELS.some(item=>item.id===workspace?.model)?workspace.model:'mock';
+ model=typeof workspace?.model==='string'&&workspace.model?workspace.model:'mock';
  ratio=['auto','1:1','16:9','9:16'].includes(workspace?.ratio)?workspace.ratio:'auto';
  expanded=workspace?.expanded??!!activeSource;
  $('#prompt').value=prompt;
@@ -669,7 +694,7 @@ function openProject(p,{revision=0,recovery=null,legacy=false,activate=false,fai
  saveStatus(recovery?'只读恢复':'本地保存',recovery?'error':'');
  if(recovery)toast(recovery);
 }
-async function newProject(p,existing=false,{restoreAssets=false,previous=false}={}){
+async function newProject(p,existing=false,{restoreAssets=false,previous=false,useDefault=false}={}){
  if(switching)return;
  if(busy){toast('请先停止运行中的任务');return;}
  switching=true;
@@ -693,6 +718,7 @@ async function newProject(p,existing=false,{restoreAssets=false,previous=false}=
    }
   }else{
    const copy={...p,id:uid('project'),jobs:p.jobs.map(job=>job.status==='running'?{...job,status:'error',error:'导入副本中断的任务，可恢复指令'}:job)};
+   if(useDefault)copy.settings={...copy.settings,workspace:{...copy.settings.workspace,model:localDefaultModel}};
    const recovery=exceedsProjectLimits(copy)?'项目超出当前编辑上限，已打开只读副本。可导出原项目或拆分后继续。':null;
    if(recovery){checkpointSession=null;openProject(copy,{recovery});}
    else{
@@ -739,17 +765,30 @@ function taskAssets(request) {
  const ids=new Set([request.sourceId,...(request.referenceIds||[])]);
  return [...ids].map(id=>canvasVersion(project,id)).filter(Boolean);
 }
+let checkingModel=false;
 async function run(){
  if(busy){busy.controller.abort();return;}
- if(switching)return;
+ if(switching||checkingModel)return;
  if(documentState.recovery){toast('请先另存可编辑副本');return;}
  if(revisionDraft){toast('请先应用或取消修订草稿');return;}
  if(!prompt.trim()){showComposer();toast('请输入任务指令');return;}
+ if(model!=='mock'){
+  checkingModel=true;
+  const documentAtStart=documentState;
+  try{await updateModels();}catch{toast('本机网关暂不可用');return;}
+  finally{checkingModel=false;}
+  if(documentAtStart!==documentState||switching||busy||revisionDraft)return;
+ }
  const plan=planNow();
  const req=plan.request;
  const selected=MODELS.find(item=>item.id===req.model);
- if(!selected?.ready){settingsMenu();toast('请选择已启用的模型');return;}
+ if(!selected){if(!vaultUnlocked()&&req.model.startsWith('m-'))settingsMenu();toast('原渠道不可用，请解锁或重新选择');return;}
  if(plan.error){toast(plan.error);return;}
+ if(!selected.ready||selected.managed&&!selected.createOperations?.includes(req.operation)){
+  if(selected.managed)settingsMenu({bindingId:selected.id,page:'grants'});
+  else settingsMenu();
+  toast(selected.blockedReason||'请选择已启用且已授权此操作的模型');return;
+ }
  if(project.objects.length>=MAX_OBJECTS&&req.operation!=='layout'){toast('项目已达到对象上限，请先移除对象');return;}
  if(req.model!=='mock'){
   const unfinished=project.jobs.some(job=>['unknown','ready','awaiting-result'].includes(job.status)&&job.request.model===req.model&&
@@ -768,10 +807,10 @@ async function run(){
   const scope=req.operation==='image.edit'
    ?`「${getObject(req.sourceId).title||'图像'}」 · ${plan.areaCount} 个编辑区，保护其余像素。\n`
    :'';
-  if(!confirm(`${operationLabels[req.operation]}\n${scope}将向 ${selected.provider} 发送指令和 ${req.referenceIds.length+(req.sourceId?1:0)} 张图片。\n${billing}，实际费用以供应商账单为准。继续？`))return;
+  if(!selected.managed&&!confirm(`${operationLabels[req.operation]}\n${scope}将向 ${selected.provider} 发送指令和 ${req.referenceIds.length+(req.sourceId?1:0)} 张图片。\n${billing}，实际费用以供应商账单为准。继续？`))return;
  }
  const snapshot=clone(taskAssets(req));
- await performJob({id:uid('job'),createdAt:Date.now(),request:req,status:'running'},snapshot);
+ await performJob({id:uid('job'),createdAt:Date.now(),request:req,status:'running'},snapshot,false,selected);
 }
 function auditResult(record,output,assets,follow){
  const saved={...record,status:'success',error:undefined,output:undefined};
@@ -797,7 +836,7 @@ function acceptResult(record,result,assets,follow){
  if(output.image)knownCanvasImage(output.image);
  const audit={...record,status:'ready',resultId:null,
   note:result.note,precision:result.precision,providerRequestId:result.providerRequestId,
-  billing:result.billing||record.billing,durationMs:Date.now()-record.createdAt};
+  billing:result.billing||record.billing,evidence:result.evidence,durationMs:Date.now()-record.createdAt};
  if(auditResult(audit,output,assets,follow)){
   toast(result.note||'已添加到画布');return;
  }
@@ -831,7 +870,7 @@ async function copyReady(job){
  await newProject(snapshot);
  if(documentState!==current)placeReady(project.jobs.find(record=>record.id===job.id));
 }
-async function performJob(initial,objects,recovering=false){
+async function performJob(initial,objects,recovering=false,selected){
  const job=clone(initial);
  const controller=new AbortController();
  const req=job.request;
@@ -840,12 +879,10 @@ async function performJob(initial,objects,recovering=false){
  const selectionAtStart=[...selection].join(',');
  busy={controller,event:recovering?'恢复执行记录':'准备执行',id:job.id};
  renderComposer();
- const options={objects,signal:controller.signal,assetOutput:true,onEvent:event=>{
+ const options={objects,signal:controller.signal,assetOutput:true,selected,onEvent:event=>{
   if(busy?.id===job.id){busy.event=event;renderComposer();}
  },onSubmitted:async({fit})=>{
   job.fit=fit;
-  const provider=MODELS.find(item=>item.id===req.model);
-  job.billing={estimated:provider.reserve,actual:null,currency:provider.currency};
   if(!commit(candidate=>{
    for(const image of objects)rememberVersion(candidate,image);
    upsertJob(candidate,job);
@@ -891,7 +928,6 @@ function beginAnnotation(role,operation='append'){
  setActiveSource(image.id,true);
  if(role==='protect'&&['point','arrow'].includes(annoTool))annoTool='rect';
  annoRole=role;mode='image.edit';expanded=true;
- if(!MODELS.find(item=>item.id===model)?.operations.includes('image.edit'))model='mock';
  setTool('annotate');renderComposer();save();
 }
 function editRegion(object,index){
@@ -1005,7 +1041,6 @@ app.addEventListener('click',e=>{
  const tb=e.target.closest('[data-tab]');if(tb){tab=tb.dataset.tab;renderInspector();return;}
  const j=e.target.closest('[data-job]');if(j){const job=project.jobs.find(x=>x.id===j.dataset.job);if(job)requestPreview(job.request);return;}
  const sc=e.target.closest('[data-project]');if(sc){void newProject(sc.dataset.project,true);return;}
- const choice=e.target.closest('[data-model-choice]');if(choice){setModel(choice.dataset.modelChoice);closeModal();return;}
  const region=e.target.closest('[data-region]');if(region){editRegion(getSelected().find(o=>o.kind==='image'),Number(region.dataset.region));return;}
  const removed=e.target.closest('[data-remove-region]');if(removed){
   const image=getSelected().find(o=>o.kind==='image');
@@ -1025,7 +1060,7 @@ app.addEventListener('click',e=>{
  if(recover){const job=project.jobs.find(item=>item.id===recover.dataset.recover);if(job&&!busy)void performJob(job,clone(taskAssets(job.request)),true);return;}
  const retry=e.target.closest('[data-retry]');if(retry){restoreIntent(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
  const a=e.target.closest('[data-act]');if(!a)return;if(a.classList.contains('modal-backdrop')&&e.target!==a)return;switch(a.dataset.act){
-  case 'project-menu':projectMenu();break;case 'settings':void refreshModels(MODELS).catch(()=>{}).then(()=>{settingsMenu();renderComposer();});break;case 'help':helpMenu();break;case 'panel':panel=panel?'':'open';renderInspector();if(panel)focusObject(getSelected()[0]);break;case 'export':exportProject();break;case 'empty-import':$('#image-input').click();break;case 'dismiss-empty':dismissedEmpty=true;$('#empty-canvas').hidden=true;break;case 'model-setup':modelSetup();break;case 'close-modal':closeModal();break;case 'new-project':newProject(emptyProject());break;case 'restore-demo':newProject(demoProject());break;case 'import-project':if(busy){toast('请先停止运行中的任务');break;}$('#project-input').click();break;case 'composer':showComposer(!expanded);save();break;
+  case 'project-menu':projectMenu();break;case 'settings':settingsMenu();break;case 'help':helpMenu();break;case 'panel':panel=panel?'':'open';renderInspector();if(panel)focusObject(getSelected()[0]);break;case 'export':exportProject();break;case 'empty-import':$('#image-input').click();break;case 'dismiss-empty':dismissedEmpty=true;$('#empty-canvas').hidden=true;break;case 'model-setup':modelSetup();break;case 'close-modal':closeModal();break;case 'new-project':newProject(emptyProject(),false,{useDefault:true});break;case 'restore-demo':newProject(demoProject(),false,{useDefault:true});break;case 'import-project':if(busy){toast('请先停止运行中的任务');break;}$('#project-input').click();break;case 'composer':showComposer(!expanded);save();break;
   case 'rescue-copy':{
    const snapshot=documentSnapshot();
    if(exceedsProjectLimits(snapshot)){
@@ -1081,7 +1116,6 @@ function setModel(id){
  const selected=MODELS.find(item=>item.id===id);
  if(!selected)return;
  model=id;
- if(mode!=='auto'&&!selected.operations.includes(mode))mode='auto';
  renderComposer();save();
 }
 function activateWorkspace(settings){
@@ -1102,7 +1136,7 @@ function restoreIntent(job){
  revisionDraft.history=makeHistory(source?.annotations||[],30);
  activateWorkspace({prompt:request.prompt,mode:modes.some(([item])=>item===request.operation)
   ?request.operation:source?'image.edit':'auto',
-  model:MODELS.some(item=>item.id===request.model)?request.model:'mock',ratio:request.output?.ratio||'auto',
+  model:typeof request.model==='string'?request.model:'mock',ratio:request.output?.ratio||'auto',
   activeSource:source?.id||null,targetPinned:!!source,expanded:true,
   explicitRefs:(request.context||[]).map(object=>object.id).filter(id=>id!==request.sourceId)});
  selection=new Set(source?[source.id]:[]);
@@ -1225,7 +1259,7 @@ function isTyping(e){return ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tag
 window.addEventListener('keydown',e=>{
  const dialog=$('.modal');
  if(dialog&&e.key==='Tab'){
-  const elements=[...dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea,select')];
+  const elements=[...dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea,select,summary,a[href]')].filter(item=>item.getClientRects().length);
   const edge=e.shiftKey?elements[0]:elements.at(-1);
   if(document.activeElement===edge){e.preventDefault();(e.shiftKey?elements.at(-1):elements[0])?.focus();}
  }
@@ -1263,7 +1297,7 @@ async function resumePending(){
  if(initial)entry={project:demoProject(),activate:true};
  openProject(entry.project,entry);
  if(initial||entry.legacy){documentState.activate=true;queueDocument();}
- void refreshModels(MODELS).then(renderComposer).catch(()=>{});
+ void updateModels().catch(()=>{});
  void resumePending();
 })();
 window.addEventListener('beforeunload',event=>{
