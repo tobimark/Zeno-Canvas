@@ -1,0 +1,40 @@
+{
+  "chrome": "158.0.8127.38",
+  "sourceReferenceStable": true,
+  "maskSHA256": "74458fb467bb1dea8ccfeaf1e6656af4b60572651306d7bf7be2a75be7c6e3a6",
+  "maskUnchanged": true,
+  "incompatiblePreserved": [
+    "prompt",
+    "sourceId",
+    "operation",
+    "annotations",
+    "referenceIds"
+  ],
+  "steps": [
+    {
+      "channel": "Canvas-A",
+      "stats": "86,767 个变化像素 · 546,826 个保护像素 · 0 个保护像素变化",
+      "imageCount": 3,
+      "referenceCount": 2,
+      "fromPriorResult": false,
+      "reservedMicros": 200000
+    },
+    {
+      "channel": "Canvas-B",
+      "stats": "1,168 个变化像素 · 546,826 个保护像素 · 0 个保护像素变化",
+      "imageCount": 3,
+      "referenceCount": 2,
+      "fromPriorResult": true,
+      "reservedMicros": 200000
+    }
+  ],
+  "accountSequence": [
+    0,
+    1
+  ],
+  "priorResultRestored": true,
+  "deletedSelectionBlocked": true,
+  "additionalPosts": 0,
+  "offsiteRequests": 0,
+  "pageErrors": []
+}

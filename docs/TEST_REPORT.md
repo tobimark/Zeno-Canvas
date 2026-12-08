@@ -1,6 +1,6 @@
 # Zeno Canvas Alpha 验收报告
 
-Alpha.6 的审计整改对照、两档 Chrome 复验和回归记录见 [MH-01 整改证据](evidence/mh01-r1/README.md)。Alpha.5 的初版交付记录保留在 [原发布证据](evidence/mh01-release/README.md)。
+Alpha.7 针对 `8a185da` 的整改对照及独立复验见 [最新 MH-01 验收证据](evidence/mh01-r2/README.md)。前两轮记录分别见 [Alpha.6 整改证据](evidence/mh01-r1/README.md)和 [Alpha.5 初版证据](evidence/mh01-release/README.md)。
 
 版本 0.2.0-alpha.2。环境为 Windows、Node.js 22.22.2、Python 3.12 与 Chrome 158.0.8127.38。2026 年 12 月 7 日执行。
 

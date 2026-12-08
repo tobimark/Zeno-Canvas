@@ -1,0 +1,30 @@
+1280x720: MH-QA-08 through MH-QA-10 passed
+Traceback (most recent call last):
+  File "D:\workspace\zeno-canvas\test-results\mh01-independent-alpha7\candidate-ea3a330\tests\browser_mh01_batch_recovery.py", line 242, in <module>
+    result = verify(browser, url, Path(temporary), width, height)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\workspace\zeno-canvas\test-results\mh01-independent-alpha7\candidate-ea3a330\tests\browser_mh01_batch_recovery.py", line 132, in verify
+    history.locator(f'[data-id="{old}"]').click()
+  File "D:\workspace\zeno-canvas\.cache\mh01-python\playwright\sync_api\_generated.py", line 11045, in click
+    self._sync(
+  File "D:\workspace\zeno-canvas\.cache\mh01-python\playwright\_impl\_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "D:\workspace\zeno-canvas\.cache\mh01-python\playwright\_impl\locator.py", line 222, in click
+    return await self._frame.click(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\workspace\zeno-canvas\.cache\mh01-python\playwright\_impl\frame.py", line 587, in click
+    return await self._channel.click(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\workspace\zeno-canvas\.cache\mh01-python\playwright\_impl\channel_owner.py", line 387, in finish
+    raise e from None
+  File "D:\workspace\zeno-canvas\.cache\mh01-python\playwright\_impl\channel_owner.py", line 352, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\workspace\zeno-canvas\.cache\mh01-python\playwright\_impl\utils\zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+playwright._impl._errors.TimeoutError: Locator.click: Timeout 12000ms exceeded.
+Call log:
+  - waiting for locator("[data-mh=\"open-run\"]").locator("[data-id=\"98871266-9d65-479a-b9d3-95c6cdad9460\"]")
+

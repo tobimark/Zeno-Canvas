@@ -1,0 +1,3 @@
+生成图像: success; provider request ID: browser-test-fixture
+编辑版本: success; provider request ID: browser-test-fixture
+GAME_PROP_ACCEPTANCE: {"changed": 243109, "protectedPixels": 2116142, "protectedChanges": 0, "editablePixels": 243154}

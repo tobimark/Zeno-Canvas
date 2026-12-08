@@ -1,0 +1,39 @@
+{
+  "viewport": [
+    1440,
+    900
+  ],
+  "chrome": "158.0.8127.38",
+  "externalRequests": 0,
+  "channelChange": {
+    "oldChannelCalls": 0,
+    "explicitBCalls": 1,
+    "explicitBReserveMicros": 200000
+  },
+  "historyStop": {
+    "stoppedOriginalId": true,
+    "whileHistoryReplyHeld": true,
+    "firstStepReserveMicros": 200000,
+    "laterCalls": 0
+  },
+  "lostReply": {
+    "acceptedHttp": 200,
+    "originalIdReads": 13,
+    "startPosts": 1,
+    "laterCallsWithoutStop": 1,
+    "totalReserveMicros": 400000,
+    "finalHistoryCount": 3
+  },
+  "lostRequest": {
+    "statusReads": 9,
+    "calls": 0,
+    "reserveMicros": 0
+  },
+  "reloadToTerminal": {
+    "originalIdReads": 1,
+    "startPosts": 1,
+    "calls": 1,
+    "reserveMicros": 200000,
+    "finalHistoryCount": 4
+  }
+}

@@ -1,0 +1,3 @@
+1440×900 MH-01 independent defect scenarios passed
+1280×720 MH-01 independent defect scenarios passed
+MH-QA-03 history pagination and cold restart passed

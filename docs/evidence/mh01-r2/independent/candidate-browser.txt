@@ -1,0 +1,2 @@
+1280x720: MH-QA-08 through MH-QA-10 passed
+1440x900: MH-QA-08 through MH-QA-10 passed
