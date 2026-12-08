@@ -199,6 +199,10 @@ export async function recoverRemote(request,{objects,fit,signal,onEvent,job,asse
       if(error.name==='AbortError')throw error;
       throw new AdmissionUnknown('任务已完成，暂时无法取回结果。请重新查询原任务。');
     }
+    if (current.result.type==='video') {
+      if (blob.type!=='video/mp4' || !blob.size) throw Error('视频结果无效');
+      return {type:'video',blob,billing:current.billing,providerRequestId:current.providerRequestId,evidence:current.evidence};
+    }
     const url = URL.createObjectURL(blob);
     try {
       let imageResult;

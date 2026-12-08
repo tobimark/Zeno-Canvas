@@ -2,6 +2,9 @@ import {randomUUID} from 'node:crypto';
 import {requireAdmin as ensure} from './provider-store.mjs';
 
 export const cases = [
+  {id:'chat-v1',profileId:'compatible-chat',operation:'text.generate',prompt:'请为一盏暖光台灯写一句文案。',imageCount:0},
+  {id:'vision-v1',profileId:'compatible-vision',operation:'text.generate',prompt:'请概括这张室内设计图的配色。',imageCount:1},
+  {id:'video-v1',profileId:'seedance',operation:'video.generate',prompt:'缓慢推进镜头，保留原有布置和光线。',imageCount:1},
   {id:'gen-v1', operation:'image.generate', prompt:'生成一盏暖光台灯，浅色背景', imageCount:0},
   {id:'nodes-v1', operation:'diagram', prompt:'创建入口、检查、完成三个流程节点', imageCount:0},
   {id:'edit-v1', operation:'image.edit', prompt:'将圈选的沙发改为浅米色布艺，其他保持不变。', imageCount:1},
@@ -55,7 +58,7 @@ export function issueGrant(catalog, input, now, lookup) {
       rule.maxCalls <= input.maxCalls), 400, '分项次数超出范围');
     const caseIds = input.purpose === 'test' ? rule.caseIds : undefined;
     if (input.purpose === 'test') ensure(Array.isArray(caseIds) && caseIds.length && new Set(caseIds).size === caseIds.length &&
-      caseIds.every(id => cases.some(sample => sample.id === id && rule.operations.includes(sample.operation))), 400, '请选择受支持的固定样例');
+      caseIds.every(id => cases.some(sample => sample.id === id && (!sample.profileId || descriptor.profileId === sample.profileId) && rule.operations.includes(sample.operation))), 400, '请选择受支持的固定样例');
     return {bindingId:binding.id, routeRevision:descriptor.routeRevision, operations:rule.operations, caseIds,
       reserveMicros, maxCalls:rule.maxCalls};
   });
