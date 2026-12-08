@@ -23,17 +23,26 @@ const nowEnd = () => {
   if (end.getTime() <= Date.now()) end.setDate(end.getDate() + 1);
   return new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0,16);
 };
+const pendingBatchKey = 'zeno.pending-test-batch';
+const trackedRequest = path => adminApi(path,{signal:AbortSignal.timeout(3000)});
 
 export function mountProviderSettings(root, {bindingId,page='channels',onChange,onChoose}) {
   let catalog, status, selected, draft, busy=false, dirty=false, closed=false, conflict=false, notice='';
   let manual = {};
   let grantDraft = bindingId ? {purpose:'create'} : {};
-  let preview, testGrant, run, timer, startTicket, usage, filters={}, job, runPage;
+  let preview, testGrant, viewedRun, timer, usage, filters={}, job, runPage;
+  let pendingStart, refreshAfterRun=0, polling=false, checkDelayed=false;
+  const activeRuns = new Map(), stopping = new Set();
   const probes = new Map(), checks = new Map();
   const live = () => root.isConnected && !closed;
   const q = selector => root.querySelector(selector);
   const channel = () => catalog?.channels.find(item => item.id === selected);
   const model = id => catalog?.models.find(item => item.id === id);
+  const scopedTestGrant = () => catalog?.grants.find(item => item.id === testGrant &&
+    item.active && item.purpose === 'test' && item.channelId === selected);
+  const batchChannel = batch => batch.channelLabel || catalog.channels.find(item => item.id ===
+    (batch.channelId || catalog.grants.find(grant => grant.id === batch.grantId)?.channelId))?.label || '已移除渠道';
+  const batchInProgress = () => pendingStart || activeRuns.size || refreshAfterRun;
   const formValues = form => Object.fromEntries(new FormData(form));
   const report = (message, error=false) => {
     notice = message;
@@ -44,7 +53,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     if (error) target.focus();
   };
   async function load() {
-    catalog = await adminApi('catalog');
+    applyCatalog(await adminApi('catalog'));
+  }
+  function applyCatalog(next) {
+    catalog = next;
     status = {initialized:true,evidence:catalog.evidence};
     selected ??= model(bindingId)?.channelId || catalog.channels[0]?.id;
     if (!dirty) draft = copy(channel());
@@ -177,9 +189,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       <div class="modal-actions"><button class="primary-btn" ${disabled(!bindings.length)}>预览授权</button></div></form></details>`;
   }
   function runReport() {
+    const run = viewedRun;
     if (!run) return '';
     return `<section class="mh-card"><h4>${state[run.status]} · ${e(evidence[run.evidence])}</h4>
-      <p>${time(run.createdAt)}${run.reason ? ' · '+e(run.reason) : ''}</p>
+      <p>${e(batchChannel(run))} · ${time(run.createdAt)}${run.reason ? ' · '+e(run.reason) : ''}</p>
       <p class="muted">本批已预留 ${money(run.steps.reduce((sum,step) => sum+(step.startedAt ? step.reserveMicros : 0),0),run.currency)} · 实际费用未知</p>
       <ol class="mh-run-steps">${run.steps.map(step => `<li><strong>${e(step.model)} / ${e(step.caseId)}</strong> · ${state[step.status]}
         ${step.message ? `<small>${e(step.message)}</small>` : ''}
@@ -188,20 +201,20 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
           <small>${e(checks.get(step.jobId) || '等待本机图像验证')}</small><a class="text-btn" href="/api/jobs/${step.jobId}/result" target="_blank" rel="noopener">查看样例图像</a>` : ''}</li>`).join('')}</ol></section>`;
   }
   function testEditor() {
-    const grant = catalog.grants.find(item => item.id === testGrant && item.active);
+    const grant = scopedTestGrant();
     if (!grant) return '';
     const steps = grant.routes.flatMap(rule => rule.caseIds.map(caseId => ({rule,caseId})));
-    const running = run?.status === 'running';
-    return `<section class="mh-card"><h4>固定样例批次</h4><form data-mh-form="run">
+    return `<section class="mh-card"><h4>固定样例批次</h4>
+      <p class="muted">${e(channel()?.label)} · 授权于 ${time(grant.issuedAt)} · ${e(grant.id.slice(-8))}</p>
+      <form data-mh-form="run" data-grant="${e(grant.id)}"><fieldset class="mh-test-steps" ${disabled(batchInProgress())}>
       ${steps.map(({rule,caseId},i) => `<label class="mh-check"><input type="checkbox" name="step" value="${rule.bindingId}/${caseId}" data-cost="${rule.reserveMicros}"
-        ${checked(i === 0 && !running && rule.remaining)} ${disabled(running || !rule.remaining)}> ${e(model(rule.bindingId)?.name)} ·
+        ${checked(i === 0 && !batchInProgress() && rule.remaining)} ${disabled(!rule.remaining)}> ${e(model(rule.bindingId)?.name)} ·
         ${e(catalog.cases.find(item => item.id === caseId)?.prompt)}</label>`).join('')}
-      <p id="mh-run-cost">本批预留 ${money(!running && steps[0]?.rule.remaining ? steps[0].rule.reserveMicros : 0,grant.currency)} · 实际费用未知</p>
-      <button class="primary-btn" ${disabled(running || !steps.some(step => step.rule.remaining))}>启动测试</button></form></section>`;
+      <p id="mh-run-cost">本批预留 ${money(!batchInProgress() && steps[0]?.rule.remaining ? steps[0].rule.reserveMicros : 0,grant.currency)} · 实际费用未知</p>
+      <div><button class="primary-btn" ${disabled(!steps.some(step => step.rule.remaining))}>启动测试</button></div></fieldset></form></section>`;
   }
-  function grants() {
-    const history=runPage || {offset:0,runs:catalog.runs,total:catalog.runTotal};
-    return `<h3>授权与测试</h3>${grantEditor()}<div class="mh-grants">${[...catalog.grants].reverse().map(grant =>
+  function grantCards() {
+    return [...catalog.grants].reverse().map(grant =>
       `<article class="mh-card"><strong>${e(catalog.channels.find(item => item.id === grant.channelId)?.label || '已移除渠道')} · ${grant.purpose === 'test' ? '测试' : '创作'}</strong>
       <small>${grant.active ? '有效' : grant.revokedAt ? '已撤销' : '已到期'} · ${time(grant.expiresAt)} 到期</small>
       <p>占用 ${grant.usedCalls}/${grant.maxCalls} 次</p>
@@ -210,11 +223,33 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
         <p>本机预留 ${money(grant.usedMicros,grant.currency)} / ${money(grant.maxMicros,grant.currency)}</p></details>
       <div class="mh-inline">${grant.active ? button('revoke','撤销授权',grant.id) : ''}
       ${grant.active && grant.purpose === 'test' ? button('test','配置测试批次',grant.id) : ''}
-      ${!grant.active || grant.routes.every(rule => !rule.remaining) ? button('renew','准备续额',grant.id) : ''}</div></article>`).join('')}</div>
-      ${testEditor()}<div id="mh-run-report">${runReport()}</div>${history.runs.length ? `<h4>历史批次</h4><div class="mh-inline">
-        ${history.runs.map(batch => button('open-run',time(batch.createdAt)+' · '+state[batch.status],batch.id)).join('')}</div>
+      ${!grant.active || grant.routes.every(rule => !rule.remaining) ? button('renew','准备续额',grant.id) : ''}</div></article>`).join('');
+  }
+  function runHistory() {
+    const history=runPage || {offset:0,runs:catalog.runs,total:catalog.runTotal};
+    return history.runs.length ? `<h4>历史批次</h4><div class="mh-inline">
+        ${history.runs.map(batch => button('open-run',time(batch.createdAt)+' · '+batchChannel(batch)+' · '+state[batch.status],batch.id)).join('')}</div>
         ${history.total > 30 ? `<div class="mh-inline">${button('prev-batches','上一页','',!history.offset)}
-          ${button('next-batches','下一页','',history.offset+30>=history.total)}<span>共 ${history.total} 批</span></div>` : ''}` : ''}`;
+          ${button('next-batches','下一页','',history.offset+30>=history.total)}<span>共 ${history.total} 批</span></div>` : ''}` : '';
+  }
+  function grants() {
+    return `<h3>授权与测试</h3>${grantEditor()}<div class="mh-grants">${grantCards()}</div>
+      <div id="mh-test-editor">${testEditor()}</div><div id="mh-run-report">${runReport()}</div>
+      <div id="mh-run-history">${runHistory()}</div>`;
+  }
+  function batchControls() {
+    if (!batchInProgress()) return '';
+    return `<div id="mh-batch-controls" class="mh-inline" data-state="${e(batchControlState())}">
+      ${pendingStart ? `<span role="status">${pendingStart.submitting ? '正在提交测试批次…' :
+        '网关可能已接单，正在查询原批次…'}</span>` : ''}
+      ${[...activeRuns.values()].map(batch => `<div class="mh-inline">
+        ${button('active-run',batchChannel(batch)+' · 在途批次',batch.id)}
+        ${button('stop','停止批次',batch.id,stopping.has(batch.id))}</div>`).join('')}
+      ${checkDelayed && activeRuns.size ? '<span role="status">批次状态暂未更新，正在重试…</span>' : ''}
+      ${refreshAfterRun && !activeRuns.size && !pendingStart ? '<span role="status">正在核对批次用量…</span>' : ''}</div>`;
+  }
+  function batchControlState() {
+    return JSON.stringify([pendingStart?.submitting,[...activeRuns.keys()],[...stopping],checkDelayed]);
   }
   function records() {
     if (job) return `<section class="mh-card"><h3>请求详情</h3><p class="mh-break">${e(job.id)}</p><p>
@@ -233,7 +268,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       ${select('model','模型',catalog.models.map(item => [item.id,item.channelLabel+' / '+item.name]))}
       ${select('status','状态',['running','success','error','cancelled'].map(id => [id,state[id]]))}
       <button class="secondary-btn">查询</button></form>
-      <div class="mh-usage-list">${(usage?.jobs || []).map(record => `<button type="button" data-mh="job" data-id="${e(record.id)}" class="mh-channel">
+      <div id="mh-usage-results">${usageResults()}</div>`;
+  }
+  function usageResults() {
+    return `<div class="mh-usage-list">${(usage?.jobs || []).map(record => `<button type="button" data-mh="job" data-id="${e(record.id)}" class="mh-channel">
         <strong>${e(record.routeSnapshot?.channelLabel || '环境渠道')} / ${e(record.routeSnapshot?.upstreamModel || record.model)}</strong>
         <small>${time(record.createdAt)} · ${e(state[record.status] || record.status)} · ${e(evidence[record.evidence] || '历史记录')}</small></button>`).join('') ||
         '<p class="muted">当前筛选没有调用记录。</p>'}</div>
@@ -251,7 +289,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       <div class="mh-message" role="status" tabindex="-1">${e(notice)}</div>
       ${unlocked ? `<div class="mh-layout"><aside class="mh-sidebar">${sidebar()}</aside>
         <main class="mh-content">${page === 'channels' ? channels() : page === 'grants' ? grants() : records()}</main></div>
-      <footer class="mh-footer">${run?.status === 'running' ? button('stop','停止批次',run.id) : ''}
+      <footer class="mh-footer">${batchControls()}
           ${conflict ? button('sync','读取新版本并保留草稿') : ''}
           ${page === 'channels' && draft ? `<span id="mh-dirty">${dirty ? '有未保存的更改' : ''}</span>
           ${draft.id ? button('delete','删除渠道') : ''}<button type="submit" form="mh-channel-form" class="primary-btn" ${disabled(conflict)}>保存渠道</button>` : ''}</footer>` : vault()}`;
@@ -274,7 +312,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     return true;
   }
   function grantContext(channelId, draftValues = {}, preferredBinding) {
-    if (selected !== channelId || bindingId !== preferredBinding) report('');
+    if (selected !== channelId || bindingId !== preferredBinding) {
+      testGrant = undefined;
+      report('');
+    }
     selected = channelId;
     bindingId = preferredBinding;
     grantDraft = {...draftValues,channelId};
@@ -308,8 +349,9 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     report('渠道已保存');
   }
   async function loadUsage() {
-    usage = await adminApi('usage?'+new URLSearchParams(Object.entries(filters).filter(([,value]) => value)));
+    usage = await adminApi(usagePath(filters));
   }
+  const usagePath = values => 'usage?'+new URLSearchParams(Object.entries(values).filter(([,value]) => value));
   async function checkPixels(step) {
     if (!step.result?.metrics || checks.has(step.jobId)) return;
     checks.set(step.jobId,'正在解码图像…');
@@ -325,35 +367,147 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       } else checks.set(step.jobId,'本机图像解码及尺寸检查通过');
     } catch {checks.set(step.jobId,'本机图像验证失败');}
   }
-  async function watch(batch) {
+  function paint(selector, html) {
+    const node = q(selector);
+    if (node) node.innerHTML = html();
+  }
+  function paintBatchControls() {
+    const footer = q('.mh-footer');
+    if (!footer) return;
+    const previous = q('#mh-batch-controls');
+    if (!batchInProgress() || previous?.dataset.state !== batchControlState()) {
+      previous?.remove();
+      footer.insertAdjacentHTML('afterbegin',batchControls());
+    }
+    const fieldset = q('.mh-test-steps');
+    if (fieldset) fieldset.disabled = !!batchInProgress();
+  }
+  function showBatch(batch) {
+    viewedRun = batch;
+    paint('#mh-run-report',runReport);
+    const unchecked = batch.steps.filter(step => step.status === 'success' && !checks.has(step.jobId));
+    if (unchecked.length) void Promise.all(unchecked.map(checkPixels)).then(() => {
+      if (live() && catalog && viewedRun?.id === batch.id) paint('#mh-run-report',runReport);
+    });
+  }
+  function clearPending() {
+    pendingStart = undefined;
+    sessionStorage.removeItem(pendingBatchKey);
+  }
+  function acceptBatch(batch, show=false) {
+    if (pendingStart?.id === batch.id) clearPending();
+    if (batch.status === 'running') activeRuns.set(batch.id,batch);
+    else {
+      activeRuns.delete(batch.id);
+      stopping.delete(batch.id);
+      refreshAfterRun++;
+    }
+    if (show || viewedRun?.id === batch.id) showBatch(batch);
+    paintBatchControls();
+    scheduleBatchCheck();
+  }
+  function restoreBatches() {
+    for (const batch of catalog.activeRuns) activeRuns.set(batch.id,batch);
+    const id = sessionStorage.getItem(pendingBatchKey);
+    if (id) {
+      pendingStart = {id,submitting:false,checkUntil:Date.now()+4000};
+      const active = activeRuns.get(id);
+      if (active) acceptBatch(active,!viewedRun);
+    }
+    if (!viewedRun && activeRuns.size) showBatch(activeRuns.values().next().value);
+    scheduleBatchCheck();
+  }
+  function resetBatchView() {
     clearTimeout(timer);
-    run = batch;
-    if (q('#mh-run-report')) q('#mh-run-report').innerHTML = runReport();
-    await Promise.all(batch.steps.filter(step => step.status === 'success').map(checkPixels));
-    if (!live() || run?.id !== batch.id) return;
-    if (q('#mh-run-report')) q('#mh-run-report').innerHTML = runReport();
-    if (batch.status !== 'running') return;
-    timer = setTimeout(async () => {
-      if (!live()) return;
-      try {
-        const next = await adminApi('runs/'+batch.id);
-        if (!live() || run?.id !== batch.id) return;
-        if (next.status !== 'running') {
-          run = next;
-          await load();
-          await onChange(false);
-          if (!dirty && page === 'grants') render();
-          else q('[data-mh="stop"]')?.remove();
+    timer = pendingStart = viewedRun = undefined;
+    refreshAfterRun = 0;
+    checkDelayed = false;
+    activeRuns.clear();
+    stopping.clear();
+  }
+  function scheduleBatchCheck() {
+    if (live() && catalog && vaultUnlocked() && batchInProgress() && !polling && !timer) {
+      timer = setTimeout(checkBatches,450);
+    }
+  }
+  async function checkBatches() {
+    timer = undefined;
+    if (!live() || !catalog || !vaultUnlocked()) return;
+    polling = true;
+    const ticket = pendingStart;
+    try {
+      const updates = await Promise.allSettled([...activeRuns.values()].map(async batch => {
+        const next = await trackedRequest('runs/'+batch.id);
+        if (live() && vaultUnlocked() && activeRuns.get(batch.id) === batch) acceptBatch(next);
+      }));
+      if (!live() || !catalog) return;
+      checkDelayed = updates.some(result => result.status === 'rejected');
+      if (!vaultUnlocked()) {await hideLockedCatalog();return;}
+      if (ticket && !ticket.submitting && pendingStart === ticket) {
+        try {
+          const batch = await trackedRequest('runs/'+ticket.id);
+          if (live() && vaultUnlocked() && pendingStart === ticket) acceptBatch(batch,!viewedRun);
+        } catch (error) {
+          if (error.code !== 'run_not_found') throw error;
+          if (live() && pendingStart === ticket && Date.now() >= ticket.checkUntil) {
+            clearPending();
+            refreshAfterRun++;
+            report('网关未找到该批次。确认用量后可重新启动。');
+          }
         }
-        await watch(next);
-      } catch (error) {
-        if (!vaultUnlocked()) {catalog=undefined;await onChange(false);render();}
-        report(error.message,true);
       }
-    },450);
+      if (live() && !busy && vaultUnlocked() && refreshAfterRun) await refreshBatchLedger();
+    } catch (error) {
+      if (live() && !vaultUnlocked() && catalog) await hideLockedCatalog();
+    } finally {
+      polling = false;
+      if (live() && catalog) paintBatchControls();
+      scheduleBatchCheck();
+    }
+  }
+  async function refreshBatchLedger() {
+    const before = catalog, count = refreshAfterRun, offset = runPage?.offset;
+    const currentFilters = page === 'usage' ? filters : undefined;
+    const [next,history,records] = await Promise.all([trackedRequest('catalog'),
+      offset && trackedRequest('runs?offset='+offset),currentFilters && trackedRequest(usagePath(currentFilters))]);
+    if (!live() || busy || before !== catalog || !vaultUnlocked()) return;
+    applyCatalog(next);
+    if (runPage?.offset === offset) runPage = history || undefined;
+    if (records && currentFilters === filters) usage = records;
+    refreshAfterRun -= count;
+    paint('.mh-grants',grantCards);
+    paint('#mh-test-editor',testEditor);
+    paint('#mh-run-history',runHistory);
+    paint('#mh-usage-results',usageResults);
+    paintBatchControls();
+    await onChange(false);
+  }
+  async function hideLockedCatalog() {
+    resetBatchView();
+    catalog = draft = runPage = undefined;
+    await onChange(false);
+    render();
+  }
+  async function submitBatch(ticket, grantId, steps) {
+    try {
+      const batch = await adminApi('runs',{method:'POST',value:{runId:ticket.id,grantId,steps},signal:AbortSignal.timeout(3000)});
+      if (live() && pendingStart === ticket) acceptBatch(batch,!viewedRun);
+    } catch (error) {
+      if (!live() || pendingStart !== ticket) return;
+      if (error.status >= 400 && error.status < 500 && error.status !== 408) {
+        clearPending();
+        if (!vaultUnlocked()) await hideLockedCatalog();
+        report(error.message,true);
+      } else {
+        ticket.submitting = false;
+        ticket.checkUntil = Date.now()+4000;
+      }
+      paintBatchControls();
+      scheduleBatchCheck();
+    }
   }
   async function action(key,id) {
-    if (['channel','new-channel','tab','choose','lock'].includes(key) && !discard()) return;
+    if (['channel','new-channel','tab','choose','lock','active-run'].includes(key) && !discard()) return;
     if (key === 'channel' || key === 'new-channel') {
       grantContext(key === 'channel' ? id : undefined);
       draft = selected ? copy(channel()) : {providerId:id,label:'',enabled:true,bindings:[]};
@@ -378,10 +532,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     if (key === 'lock') {
       await adminApi('lock',{method:'POST',value:{}});
       setProviderSession();
-      catalog = draft = run = undefined;
-      runPage = undefined;
+      testGrant = undefined;
       grantContext(undefined);
-      await onChange(true);
+      await hideLockedCatalog();
+      return;
     }
     if (['preset','manual','remove'].includes(key)) {
       const values = syncDraft(q('#mh-channel-form'));
@@ -406,7 +560,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       const reset = draft.bindings.some(item => item.id === catalog.defaultBindingId);
       if (window.confirm(`删除「${draft.label}」？\n模型：${draft.bindings.map(row => row.label).join('、') || '无'}\n有效授权：${count} 份${reset ? '。新项目默认将恢复为 Mock。' : ''}`)) {
         await mutate('channels/'+draft.id,{},'DELETE');
-        selected = catalog.channels[0]?.id;
+        grantContext(catalog.channels[0]?.id);
         draft = copy(channel());
         report('渠道已删除');
       }
@@ -437,7 +591,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       const latest = channel();
       if (dirty && draft?.id && !latest) {
         draft = {...draft,id:undefined,configured:false,bindings:draft.bindings.map(row => ({...row,id:undefined}))};
-        selected = undefined;
+        grantContext(undefined);
         report('原渠道已被删除。草稿可保存为新渠道，请重新输入 Key。');
       } else {
         if (dirty && latest) {
@@ -477,12 +631,32 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       grantContext(record.channelId,{purpose:record.purpose,maxCalls:record.maxCalls,maxAmount:String(record.maxMicros/1e6),
         routes:record.routes.map(rule => ({...rule,reserve:String(rule.reserveMicros/1e6)}))});
     }
-    if (key === 'test') {testGrant=id;startTicket=undefined;}
-    if (key === 'open-run' || key === 'stop') {
-      const stopping = key === 'stop';
-      run = await adminApi('runs/'+id+(stopping ? '/stop' : ''),stopping ? {method:'POST',value:{}} : {});
-      await watch(run);
-      if (stopping) report('已请求停止。正在执行的任务可能已产生费用。');
+    if (key === 'test') {
+      const grant = catalog.grants.find(item => item.id === id && item.active && item.purpose === 'test');
+      if (!grant) throw Error('测试授权已失效');
+      if (selected !== grant.channelId) grantContext(grant.channelId);
+      testGrant = grant.id;
+    }
+    if (key === 'open-run') showBatch(await trackedRequest('runs/'+id));
+    if (key === 'active-run') {
+      const batch = activeRuns.get(id);
+      if (!batch) return;
+      page = 'grants';
+      showBatch(batch);
+    }
+    if (key === 'stop') {
+      if (!activeRuns.has(id) || stopping.has(id)) return;
+      stopping.add(id);
+      paintBatchControls();
+      try {
+        const batch = await adminApi('runs/'+id+'/stop',{method:'POST',value:{},signal:AbortSignal.timeout(3000)});
+        if (activeRuns.has(id)) acceptBatch(batch);
+        report('已请求停止。正在执行的任务可能已产生费用。');
+      } catch (error) {
+        stopping.delete(id);
+        paintBatchControls();
+        throw error;
+      }
     }
     if (key === 'prev-batches' || key === 'next-batches') {
       const offset = Math.max(0,(runPage?.offset || 0)+(key === 'next-batches' ? 30 : -30));
@@ -512,7 +686,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     try {await fn();}
     catch (error) {
       if (!live()) return;
-      if (!vaultUnlocked() && catalog) {catalog=draft=undefined;await onChange(false);render();}
+      if (!vaultUnlocked() && catalog) await hideLockedCatalog();
       if (error.code === 'revision_conflict') {
         if (dirty && q('#mh-channel-form')) syncDraft(q('#mh-channel-form'));
         conflict = true;
@@ -538,8 +712,8 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       } else markDirty();
     }
     const form = event.target.closest('[data-mh-form="run"]');
-    if (form) {
-      const record = catalog.grants.find(item => item.id === testGrant);
+    const record = form && scopedTestGrant();
+    if (record) {
       q('#mh-run-cost').textContent='本批预留 '+money([...form.querySelectorAll('[name="step"]:checked')]
         .reduce((sum,item) => sum+Number(item.dataset.cost),0),record.currency)+' · 实际费用未知';
     }
@@ -566,6 +740,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
         const result=await adminApi(status.initialized ? 'unlock' : 'init',{method:'POST',value:{password}});
         setProviderSession(result.token);
         await load();
+        restoreBatches();
         await onChange(false);
         if (page === 'usage') await loadUsage();
       }
@@ -581,16 +756,23 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
         preview={value,revision:catalog.revision};
       }
       if (type === 'run') {
+        const grant = scopedTestGrant();
+        if (batchInProgress()) return;
+        if (!form.isConnected || !grant || form.dataset.grant !== grant.id) throw Error('测试目标已变更，请重新配置批次。');
         const steps=new FormData(form).getAll('step').map(value => {
           const [bindingId,caseId]=value.split('/');
           return {bindingId,caseId};
         });
         if (!steps.length) throw Error('请先选择样例');
-        const signature=JSON.stringify([testGrant,steps]);
-        if (startTicket?.signature !== signature) startTicket={signature,id:crypto.randomUUID()};
-        run=await adminApi('runs',{method:'POST',value:{runId:startTicket.id,grantId:testGrant,steps}});
-        startTicket=undefined;
-        await watch(run);
+        const ticket = {id:crypto.randomUUID(),submitting:true};
+        sessionStorage.setItem(pendingBatchKey,ticket.id);
+        pendingStart = ticket;
+        viewedRun = undefined;
+        paint('#mh-run-report',runReport);
+        paintBatchControls();
+        report('');
+        void submitBatch(ticket,grant.id,steps);
+        return;
       }
       if (type === 'usage') {filters=formValues(form);await loadUsage();}
       render(type === 'grant' ? '[data-mh="confirm-grant"]' : undefined);
@@ -605,8 +787,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     }
     if (catalog) {
       if (page === 'usage') await loadUsage();
-      const pending=catalog.runs.find(batch => batch.status === 'running');
-      if (pending) {run=pending;void watch(pending);}
+      restoreBatches();
     }
     render(status.initialized && !catalog ? '[name="password"]' : undefined);
   });

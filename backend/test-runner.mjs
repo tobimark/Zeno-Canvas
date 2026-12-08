@@ -73,7 +73,7 @@ export function createTestRunner({directory, now, jobs, lookup, providerStore, a
   }
   function get(id) {
     const run = runs.get(id);
-    ensure(run, 404, '测试批次不存在');
+    ensure(run, 404, '测试批次不存在', 'run_not_found');
     return report(run);
   }
   async function execute(run, token, control) {
@@ -136,7 +136,9 @@ export function createTestRunner({directory, now, jobs, lookup, providerStore, a
       const jobId = 'req_' + digest(input.runId + '/' + index).slice(0,40);
       return {jobId,bindingId,caseId,model:route.binding.upstreamModel,routeRevision:rule.routeRevision,reserveMicros:rule.reserveMicros};
     });
-    const run = {id:input.runId, grantId:grant.id, currency:grant.currency, createdAt:now(),
+    const channel = catalog.channels.find(item => item.id === grant.channelId);
+    const run = {id:input.runId, grantId:grant.id, channelId:channel.id, channelLabel:channel.label,
+      currency:grant.currency, createdAt:now(),
       sequence:lastSequence+1, steps, evidence, status:'running'};
     await save(run);
     lastSequence = run.sequence;
@@ -162,5 +164,5 @@ export function createTestRunner({directory, now, jobs, lookup, providerStore, a
       runs:[...runs.values()].sort(newestFirst).slice(offset,offset+historyPageSize).map(report)};
   }
   return {load, start, stop, stopAll, get, settled:() => Promise.all([...active.values()].map(item => item.done)),
-    list};
+    list, inProgress:() => [...runs.values()].filter(run => run.status === 'running').sort(newestFirst).map(report)};
 }

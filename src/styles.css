@@ -374,6 +374,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .mh-budget-details summary{font-size:12px;font-weight:500}
 .mh-budget-details ul{margin:5px 0 0;padding-left:18px}
 .mh-run-steps{padding-left:22px}
+.mh-test-steps{border:0;margin:0;padding:0;min-width:0}
+#mh-batch-controls{flex-wrap:wrap}
 .mh-run-steps li+li{margin-top:10px}
 .mh-break{overflow-wrap:anywhere}
 .mh-usage-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:8px;align-items:center}

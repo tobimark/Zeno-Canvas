@@ -32,11 +32,18 @@ test('A13 A15 a fixed two-sample run is serial, idempotent and only spends its o
   const steps=['gen-v1','edit-v1'].map(caseId=>({bindingId:route.id,caseId}));
   const runId=randomUUID();
   const input={runId,grantId:grant.id,steps};
+  const missing=await send('GET','/api/admin/runs/'+runId);
+  assert.equal(missing.status,404);
+  assert.equal(missing.body.code,'run_not_found');
   assert.equal((await send('POST','/api/admin/runs',{...input,prompt:'forged'})).status,400);
   assert.equal((await send('POST','/api/admin/runs',{...input,steps:[{...steps[0],assets:[]}]})).status,400);
   assert.equal(total,0);
   const started=await Promise.all([send('POST','/api/admin/runs',input),send('POST','/api/admin/runs',input)]);
   assert.deepEqual(started.map(item=>item.status),[200,200]);
+  const catalog=await loadCatalog(send);
+  assert.equal(started[0].body.channelId,route.channelId);
+  assert.equal(started[0].body.channelLabel,route.channelLabel);
+  assert.deepEqual(catalog.activeRuns.map(run=>run.id),[runId]);
   assert.equal((await send('POST','/api/admin/runs',{...input,steps:[steps[0]]})).status,409);
   const final=(await until(()=>send('GET','/api/admin/runs/'+runId),item=>item.body.status==='complete')).body;
   assert.equal(peak,1);
@@ -46,7 +53,8 @@ test('A13 A15 a fixed two-sample run is serial, idempotent and only spends its o
   assert.ok(final.steps.every(step=>step.result.metrics.width===2048 && /^[a-f0-9]{64}$/.test(step.result.metrics.sha256)));
   assert.equal((await send('POST','/api/admin/runs',{...input,runId:randomUUID(),steps:[steps[0]]})).status,429);
   assert.equal(total,2);
-  const {grants:[balance]}=await loadCatalog(send);
+  const {grants:[balance],activeRuns}=await loadCatalog(send);
+  assert.deepEqual(activeRuns,[]);
   assert.equal(balance.usedCalls,2);
   assert.equal(balance.usedMicros,400000);
   assert.equal(balance.routes[0].remaining,0);
@@ -101,12 +109,13 @@ test('MH-QA-03 history retains the latest batch and stable same-millisecond page
   assert.equal(calls,32);
 });
 
-for (const mode of ['stop','lock','revoke','expire','restart','upstream']) {
+for (const mode of ['stop','lock','revoke','expire','restart','upstream','upstream-loss']) {
   test('A14 interrupts the second step after '+mode+' and restores the original run ID', async t => {
     let calls=0, clock=Date.now();
     const {send,call,directory,gateway,create}=await fixture(t,{now:()=>clock,upstream:async (_url,{signal})=>{
       calls++;
       await wait(300,undefined,{signal});
+      if (mode==='upstream-loss') throw Error('Fixture connection lost');
       return mode==='upstream' ? new Response(null,{status:429}) : nodeResponse();
     }});
     const {models:[route]}=await addChannel(send,channelInput());

@@ -40,11 +40,11 @@ export function setProviderSession(value) {
   if (!value) localDefaultModel = 'mock';
 }
 const sessionHeader = () => providerSession ? {'x-zeno-session':providerSession} : {};
-export async function adminApi(path, {method='GET', value, revision} = {}) {
+export async function adminApi(path, {method='GET', value, revision, signal} = {}) {
   try {
     const headers = {...sessionHeader(), ...(revision !== undefined && {'if-match':String(revision)})};
     if (value !== undefined) headers['content-type'] = 'application/json';
-    const response = await api('admin/'+path, {method,headers,body:value === undefined ? undefined : JSON.stringify(value)});
+    const response = await api('admin/'+path, {method,headers,signal,body:value === undefined ? undefined : JSON.stringify(value)});
     return response.json();
   } catch (error) {
     if (['invalid_session','vault_locked'].includes(error.code)) setProviderSession();

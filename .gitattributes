@@ -4,4 +4,5 @@
 /reviews/G1-alpha/evidence/**/*.txt text eol=crlf
 /reviews/G1-R1-alpha/** -text
 /reviews/mh01-qa-857564d/** -text
+/reviews/mh01-qa-8a185da/** -text
 /docs/evidence/mh01-r1/independent/** -text

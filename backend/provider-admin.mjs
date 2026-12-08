@@ -192,7 +192,7 @@ export function createProviderAdmin({store, jobs, runs, serialize, now, upstream
         evidence, legacy:legacy(), channels:catalog.channels.map(channelPublic), grants:grants(catalog),
         models:publicModels(catalog).map(model => ({...model,
           recentChecks:[...(recentChecks.get(model.id+'/'+model.routeRevision)?.values() || [])]})),
-        runs:recentRuns,runTotal};
+        runs:recentRuns,runTotal,activeRuns:runs.inProgress()};
     }
     if (method === 'GET' && path === 'grants') return grants(store.authorize(token));
     if (method === 'GET' && path === 'usage') {
@@ -207,7 +207,10 @@ export function createProviderAdmin({store, jobs, runs, serialize, now, upstream
     const run = path.match(/^runs\/([a-z0-9-]{8,64})(\/stop)?$/);
     if (run || path === 'runs') {
       if (method === 'GET' && path === 'runs') { store.authorize(token); return runs.list(params.get('offset')); }
-      if (method === 'GET' && run && !run[2]) { store.authorize(token); return runs.get(run[1]); }
+      if (method === 'GET' && run && !run[2]) return serialize(() => {
+        store.authorize(token);
+        return runs.get(run[1]);
+      });
       if (method === 'POST' && run?.[2]) return serialize(() => { store.authorize(token, true); return runs.stop(run[1]); });
       if (method === 'POST' && path === 'runs') return serialize(() => {
         const catalog = store.authorize(token, true);
