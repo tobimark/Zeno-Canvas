@@ -1,6 +1,7 @@
 import {demoProject,emptyProject,exceedsProjectLimits,MAX_OBJECTS,clone,uid,bounds,descendants,groupObjects,deleteObjects,makeHistory,clamp,safeImage} from './model.js';
 import {addAsset,readInlineAsset,retainAssetURLs,assetForURL,knownCanvasImage} from './assets.js';
-import {exportProjectFile,importProjectFile,prepareProject} from './project-file.js';
+import {prepareProject} from './project-file.js';
+import {exportBundle,importBundle,restoreMedia} from './project-bundle.js';
 import {normalizePoint,rectFrom,rasterizeAnnotations,loadImage,brushDiameter,sourcePoints} from './visual.js';
 import {MODELS,buildRequest,executeRequest} from './providers.js';
 import {loadProjectEntry,saveProject,listProjects,activateProject,readWorkspace,saveWorkspace} from './storage.js';
@@ -15,6 +16,9 @@ import {applyAreas,beginRevision,branchFromRevision,currentAreas,hasInheritedEdi
 import {proposeDocument} from './document-edits.js';
 import {arrangeObjects,availableResultSpace,insertResult} from './result-placement.js';
 import {materializeResult,pendingResult,upsertJob} from './job-state.js';
+import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
+import {scenes,sceneFrames} from './scenes.js';
+import {openMedia,saveGeneratedVideo} from './media.js';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const attr=esc;const btn=(action,ico,label='',extra='')=>`<button type="button" class="icon-btn ${extra}" data-act="${action}" title="${attr(label)}" aria-label="${attr(label)}">${icon(ico)}</button>`;
@@ -405,6 +409,7 @@ function renderComposer(){
   selected.managed?`${selected.channelLabel} · ${incompatible?'任务类型不兼容':selected.ready
    ? '余 '+selected.remaining+' 次' : selected.blockedReason}`:
   selected.ready?`${selected.provider} · 余 ${selected.remaining} 次`:'未启用';
+ if(operation==='video.generate')modelStatus.textContent+=' · 5 秒无声 · 720p';
  if(selected.id!=='mock'&&gatewayEvidence==='fixture')modelStatus.textContent='Fixture · '+modelStatus.textContent;
  modelStatus.title=modelStatus.textContent;
  const run=$('#run-button');
@@ -441,11 +446,12 @@ function inspectorContent(image){
  ${o.kind==='image'?`<img src="${attr(o.src)}" alt=""/>`:icon(o.kind==='frame'?'frame':o.kind==='note'?'note':'text',16)}
  <span>${esc(o.title||o.kind)}</span>${o.mock?'<small>MOCK</small>':''}</button>`).join('')||'<p class="muted">暂无对象</p>';
  if(tab==='jobs')return project.jobs.slice().reverse().map(j=>`<div class="job-row"><div>
- <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','image.merge':'合并版本','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
+ <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','video.generate':'图生视频','image.merge':'合并版本','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
  <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败',unknown:'状态未知',ready:'待放置','awaiting-result':'待取回'})[j.status]||'未知')}</span></div>
  <p>${esc(j.request.prompt)}</p><small>${esc(j.request.target?.upstreamModel||j.request.model)}${j.evidence==='fixture'?' · 本地 fixture':''}</small>
  ${j.error?`<p>${esc(j.error)}</p>`:''}
  <div class="row-actions"><button class="text-btn" data-job="${attr(j.id)}">详情</button>
+ ${j.request.operation==='video.generate'&&j.status==='success'?'<button class="text-btn" data-act="media">查看媒体</button>':''}
  ${['error','cancelled'].includes(j.status)?`<button class="text-btn" data-retry="${attr(j.id)}">恢复指令</button>`:''}
  ${(['unknown','awaiting-result'].includes(j.status)||j.status==='error'&&j.billing||
    j.status==='cancelled'&&(j.billing||j.submissionPrepared))?`<button class="secondary-btn compact" data-recover="${attr(j.id)}">查询原任务</button>`:''}
@@ -866,11 +872,12 @@ function downloadSrc(src,name){const a=document.createElement('a');a.href=src;a.
 async function exportAnnotation(kind){const req=previewReq||requestNow();const o=canvasVersion(project,req.sourceId);if(!o?.src||!req.annotations?.length){toast('当前请求没有可导出的图片标注');return;}if(kind==='mask'&&!editableAreas(req.annotations).length){toast('当前请求没有可导出的编辑区');return;}try{const im=await loadImage(o.src);const c=kind==='mask'?selectionMask(req.annotations,im.naturalWidth,im.naturalHeight):rasterizeAnnotations(req.annotations,im.naturalWidth,im.naturalHeight,kind);c.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);downloadSrc(url,`${kind}-${o.id}.png`);setTimeout(()=>URL.revokeObjectURL(url),2000);}});}catch(e){toast(e.message);}}
 async function exportProject(){
  try{
-  const {blob,suffix}=await exportProjectFile(project);
+  const snapshot=documentSnapshot();
+  const {blob,suffix,hasMedia}=await exportBundle(snapshot);
   const url=URL.createObjectURL(blob);
-  downloadSrc(url,project.name.replace(/[\\/:*?"<>|]/g,'-')+suffix);
+  downloadSrc(url,snapshot.name.replace(/[\\/:*?"<>|]/g,'-')+suffix);
   setTimeout(()=>URL.revokeObjectURL(url),30_000);
-  toast('项目备份已生成');
+  toast(hasMedia?'项目备份已生成，包含动画与视频':'项目备份已生成');
  }catch(error){toast(error.message||'无法导出项目');}
 }
 function openProject(p,{revision=0,recovery=null,legacy=false,activate=false,failedId=null,session=null}={}){
@@ -888,7 +895,8 @@ function openProject(p,{revision=0,recovery=null,legacy=false,activate=false,fai
  const workspace=session?.workspace||readWorkspace(p.id)||project.settings.workspace;
  selection=new Set(session?.selection||[]);
  explicitRefs=new Set(Array.isArray(workspace?.explicitRefs)?workspace.explicitRefs:[]);
- activeSource=typeof workspace?.activeSource==='string'?workspace.activeSource:getObject('source')?.id||null;
+ activeSource=typeof workspace?.activeSource==='string'?workspace.activeSource:
+  workspace?.activeSource===null?null:getObject('source')?.id||null;
  targetPinned=!!workspace?.targetPinned;
  if(!session&&getObject(activeSource))selection.add(activeSource);
  prompt=typeof workspace?.prompt==='string'?workspace.prompt:activeSource?'将圈选的沙发改为浅米色布艺，其他保持不变。':'';
@@ -904,7 +912,7 @@ function openProject(p,{revision=0,recovery=null,legacy=false,activate=false,fai
  saveStatus(recovery?'只读恢复':'本地保存',recovery?'error':'');
  if(recovery)toast(recovery);
 }
-async function newProject(p,existing=false,{restoreAssets=false,previous=false,useDefault=false}={}){
+async function newProject(p,existing=false,{restoreAssets=false,previous=false,useDefault=false,media}={}){
  if(switching)return;
  if(busy){toast('请先停止运行中的任务');return;}
  switching=true;
@@ -928,13 +936,15 @@ async function newProject(p,existing=false,{restoreAssets=false,previous=false,u
    }
   }else{
    const copy={...p,id:uid('project'),jobs:p.jobs.map(job=>job.status==='running'?{...job,status:'error',error:'导入副本中断的任务，可恢复指令'}:job)};
-   if(useDefault)copy.settings={...copy.settings,workspace:{...copy.settings.workspace,model:localDefaultModel}};
+   if(useDefault)copy.settings={...copy.settings,workspace:{...copy.settings.workspace,model:localDefaultModel,ratio:MODELS.find(m=>m.id===localDefaultModel)?.defaultRatio||'auto'}};
    const recovery=exceedsProjectLimits(copy)?'项目超出当前编辑上限，已打开只读副本。可导出原项目或拆分后继续。':null;
+   if(recovery&&media)throw Error('项目超出编辑上限，无法完整导入媒体包。原文件保持不变。');
    if(recovery){checkpointSession=null;openProject(copy,{recovery});}
    else{
     const saved=await saveProject(copy,{restoreAssets});
     const entry=restoreAssets?await loadProjectEntry(saved.id,{strict:true}):{project:copy,revision:saved.revision};
     if(!entry||entry.recovery)throw Error('未能重新读取备份，保留当前项目。');
+    if(media)await restoreMedia(saved.id,media);
     await activateProject(saved.id);
     checkpointSession=null;
     openProject(entry.project,entry);
@@ -1014,7 +1024,7 @@ async function run(){
   else settingsMenu();
   toast(selected.blockedReason||'请选择已启用且已授权此操作的模型');return;
  }
- if(project.objects.length>=MAX_OBJECTS&&req.operation!=='layout'){toast('项目已达到对象上限，请先移除对象');return;}
+ if(project.objects.length>=MAX_OBJECTS&&!['layout','video.generate'].includes(req.operation)){toast('项目已达到对象上限，请先移除对象');return;}
  if(req.model!=='mock'){
   const unfinished=project.jobs.some(job=>['unknown','ready','awaiting-result'].includes(job.status)&&job.request.model===req.model&&
    job.request.sourceId===req.sourceId&&job.request.operation===req.operation&&job.request.prompt===req.prompt);
@@ -1102,7 +1112,7 @@ async function performJob(initial,objects,recovering=false,selected){
  const paid=req.model!=='mock';
  const workspaceAtStart=JSON.stringify(workspace());
  const selectionAtStart=[...selection].join(',');
- busy={controller,event:recovering?'恢复执行记录':'准备执行',id:job.id};
+ busy={controller,video:req.operation==='video.generate',event:recovering?'恢复执行记录':'准备执行',id:job.id};
  renderComposer();
  const options={objects,signal:controller.signal,assetOutput:true,selected,onEvent:event=>{
   if(busy?.id===job.id){busy.event=event;renderComposer();}
@@ -1121,7 +1131,19 @@ async function performJob(initial,objects,recovering=false,selected){
   if(result.type==='image'&&result.src.startsWith('data:'))result.src=(await readInlineAsset(result.src)).src;
   controller.signal.throwIfAborted();
   const follow=workspaceAtStart===JSON.stringify(workspace())&&selectionAtStart===[...selection].join(',');
-  acceptResult(job,result,objects,follow);
+  if(result.type==='video'){
+   const record={...job,billing:result.billing,evidence:result.evidence,
+    providerRequestId:result.providerRequestId,durationMs:Date.now()-job.createdAt,error:undefined};
+   try{
+    await saveGeneratedVideo(project.id,new File([result.blob],'video.mp4',{type:'video/mp4'}),req.id);
+    record.status='success';
+   }catch(error){
+    record.status='awaiting-result';
+    record.error='视频已生成，但无法保存到媒体库。可查询原任务。'+error.message;
+   }
+   commit(candidate=>upsertJob(candidate,record),{background:true,undoable:false});
+   panel='open';tab='jobs';toast(record.error||'视频已保存到动画与视频');
+  }else acceptResult(job,result,objects,follow);
  }catch(error){
   const cancelled=error.name==='AbortError';
   Object.assign(job,{status:error.name==='AdmissionUnknown'?'unknown':cancelled?'cancelled':'error',
@@ -1286,6 +1308,18 @@ app.addEventListener('click',e=>{
  if(recover){const job=project.jobs.find(item=>item.id===recover.dataset.recover);if(job&&!busy)void performJob(job,clone(taskAssets(job.request)),true);return;}
  const retry=e.target.closest('[data-retry]');if(retry){restoreIntent(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
  const a=e.target.closest('[data-act]');if(!a)return;if(a.classList.contains('modal-backdrop')&&e.target!==a)return;switch(a.dataset.act){
+  case 'examples':showScenes({openModal,newProject,toast});break;
+  case 'gallery':libraryMenu();break;
+  case 'media':void mediaMenu().catch(error=>toast(error.message));break;
+  case 'animate':videoMenu();break;
+  case 'open-local-media':closeModal();void mediaMenu().catch(error=>toast(error.message));break;
+  case 'use-video':{
+   const target=getObject(a.dataset.image);
+   if(!target||target.kind!=='image'||revisionDraft){toast('请先选中首帧图片并退出修订');break;}
+   closeModal();selection=new Set([target.id]);explicitRefs=new Set([target.id]);
+   setActiveSource(null,true);mode='video.generate';setModel(a.dataset.model);
+   showComposer();$('#prompt').select();save();break;
+  }
   case 'project-menu':projectMenu();break;case 'settings':settingsMenu();break;case 'help':helpMenu();break;case 'panel':panel=panel?'':'open';renderInspector();if(panel)focusObject(getSelected()[0]);break;case 'export':exportProject();break;case 'empty-import':$('#image-input').click();break;case 'dismiss-empty':dismissedEmpty=true;$('#empty-canvas').hidden=true;break;case 'model-setup':modelSetup();break;case 'close-modal':closeModal();break;case 'new-project':newProject(emptyProject(),false,{useDefault:true});break;case 'restore-demo':newProject(demoProject(),false,{useDefault:true});break;case 'import-project':if(busy){toast('请先停止运行中的任务');break;}$('#project-input').click();break;case 'composer':showComposer(!expanded);save();break;
   case 'rescue-copy':{
    const snapshot=documentSnapshot();
@@ -1343,6 +1377,45 @@ app.addEventListener('click',e=>{
   case 'request-preview':requestPreview();break;case 'copy-request':navigator.clipboard?.writeText(JSON.stringify(previewReq,null,2)).then(()=>toast('已复制请求')).catch(()=>toast('无法复制，请下载 JSON'));break;case 'download-request':download(JSON.stringify(previewReq,null,2),'canvas-request.json','application/json');break;case 'download-mask':exportAnnotation('mask');break;case 'download-markup':exportAnnotation('markup');break;case 'run':run();break;
  }
 });
+function libraryMenu(){
+ const marks=sketchShapes(getSelected());
+ showLibrary({project,openModal,esc,closeModal,pick:pickVersion,
+  toggle:ids=>commit(candidate=>{candidate.settings.favorites=ids;}),
+  refer:id=>{explicitRefs.add(id);showComposer();save();},
+  applyPrompt:value=>{prompt=value;$('#prompt').value=value;showComposer();save();},
+  sketch:marks.length?async()=>{
+   const state=documentState;
+   try{
+    const file=await renderSketch(marks);
+    if(state!==documentState)return;
+    await importImages([file]);
+    const image=getSelected().find(o=>o.kind==='image');
+    if(!image||state!==documentState)return;
+    explicitRefs.add(image.id);setActiveSource(null,true);mode='image.generate';
+    showComposer();save();toast('已引用草图，原始笔画保留在画布上');
+   }catch(error){toast(error.message);}
+  }:null});
+}
+async function mediaMenu(){
+ if(documentState.recovery||revisionDraft){toast('请先另存可编辑副本或退出修订');return;}
+ if(busy?.video){toast('请等待视频保存或先停止任务');return;}
+ const scene=scenes.find(item=>item.id===project.settings.scene&&item.count>1);
+ const state=documentState;
+ await openMedia({projectId:project.id,images:project.objects.filter(o=>o.kind==='image'),
+  seedFrames:scene?()=>sceneFrames(scene):undefined,
+  onImport:files=>state===documentState&&importImages(files)});
+}
+function videoMenu(){
+ const image=getSelected().find(o=>o.kind==='image');
+ if(!image)return;
+ const targets=MODELS.filter(m=>m.managed&&m.enabled&&m.operations.includes('video.generate'));
+ openModal('图生视频',`<p>以「${esc(image.title)}」为首帧，使用当前指令与项目约束。只发送这一张图，选区和像素保护不适用于视频。</p>
+ <p class="muted">Seedance · 5 秒 · 720p · 无声 · 自动比例 · 真实服务未验证</p>
+ ${targets.map(m=>`<button class="menu-row" data-act="use-video" data-image="${attr(image.id)}" data-model="${attr(m.id)}">${esc(m.channelLabel)} · ${esc(m.upstreamModel)} · ${m.ready?'余 '+m.remaining+' 次':esc(m.blockedReason)}</button>`).join('')}
+ ${targets.length?'':'<p>请在模型管理中解锁并启用方舟视频模型，或用本地序列制作动画。</p>'}
+ <div class="modal-actions"><button class="secondary-btn" data-act="open-local-media">本地动画</button>
+ <button class="primary-btn" data-act="settings">管理模型</button></div>`);
+}
 function contextDialog(){
  openModal('项目风格与约束',`<form id="context-form"><label for="creative-context">用于后续指令的项目约束</label>
  <textarea id="creative-context" maxlength="1000" rows="5">${esc(project.settings.creativeContext||'')}</textarea>
@@ -1352,6 +1425,8 @@ function setModel(id){
  const selected=MODELS.find(item=>item.id===id);
  if(!selected)return;
  model=id;
+ ratio=selected.defaultRatio||'auto';
+ if(mode==='video.generate'&&!selected.operations.includes(mode)&&!revisionDraft)mode='auto';
  renderComposer();save();
 }
 function activateWorkspace(settings){
@@ -1473,9 +1548,9 @@ app.addEventListener('change',e=>{
  if(el.id==='image-input'){void importImages(el.files);el.value='';}
  if(el.id==='project-input'){
   const file=el.files[0],state=documentState;
-  if(file)void importProjectFile(file).then(p=>{
+  if(file)void importBundle(file).then(({document:p,media})=>{
    if(documentState!==state){toast('当前项目已切换，请重新选择备份');return;}
-   return newProject(p,false,{restoreAssets:true});
+   return newProject(p,false,{restoreAssets:true,media});
   }).catch(error=>{
    toast(error.message||'导入失败');
    if(documentState===state&&error.rescue){

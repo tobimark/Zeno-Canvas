@@ -3,7 +3,7 @@ from pathlib import Path
 import json, os, zipfile
 from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
-from browser_provider_admin import gateway, click, unlock, add_channel, prepare_grant, confirm
+from browser_provider_admin import gateway, click
 
 out=Path(os.environ.get("ZENO_RC_OUT","test-results/rc"))
 out.mkdir(exist_ok=True,parents=True)
@@ -28,6 +28,27 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
     page.on('console',lambda msg: print(msg.text[:240]) if msg.type=='error' else None)
     page.goto(url)
     expect(page.locator('[data-obj=source]')).to_be_visible()
+    expect(page.locator('#save-state')).to_contain_text('本地保存')
+    page.locator('[data-remove-ref="source"]').click()
+    page.locator('#prompt').fill('保留当前输入')
+    draft=dl('draft.json',lambda:click(page,'export'))
+    assert json.loads(draft.read_text('utf-8'))['settings']['workspace']['prompt']=='保留当前输入'
+    page.reload()
+    expect(page.locator('#prompt')).to_have_value('保留当前输入')
+    expect(page.locator('[data-remove-ref="source"]')).to_have_count(0)
+    page.locator('[data-tool=stroke]').click()
+    page.mouse.move(260,240)
+    page.mouse.down()
+    page.mouse.move(350,310,steps=12)
+    page.mouse.up()
+    click(page,'gallery')
+    page.locator('[data-sketch]').click()
+    expect(page.locator('#mode')).to_have_value('image.generate')
+    click(page,'request-preview')
+    req=json.loads(page.locator('.json-view').first.inner_text())
+    assert len(req['referenceIds'])==1 and req['sourceId'] is None
+    page.keyboard.press('Escape')
+    print('draft, removal on reload and explicit sketch passed')
     for scene,frames in [('poster',1),('exit',16),('display',24)]:
         click(page,'examples')
         if scene=='poster':shot('examples')
@@ -76,7 +97,7 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
         page.wait_for_function("x=>document.querySelector('[data-id=counter]').textContent!==x",arg=before)
         action('play')
         shot(scene+'-motion')
-        for fmt in (['gif','zip'] if scene=='exit' else ['webm']):
+        for fmt in (['zip','gif'] if scene=='exit' else ['webm']):
             page.locator('[data-id=format]').select_option(fmt)
             file=dl(scene+'.'+fmt,lambda:action('export'))
             if fmt=='zip':
@@ -95,9 +116,15 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
                 shot('video')
         dl(scene+'.zenomedia',lambda:action('backup'))
         action('close')
+        active=page.evaluate("sessionStorage.getItem('zeno:active-project')")
+        combined=dl(scene+'.zeno',lambda:click(page,'export'))
+        assert combined.read_bytes().startswith(b'ZENO-BUNDLE/1')
+        page.locator('#project-input').set_input_files(str(combined))
+        page.wait_for_function("id=>sessionStorage.getItem('zeno:active-project')!==id",arg=active)
         page.reload()
         click(page,'media')
         expect(strip).to_have_count(frames)
+        if scene=='display':expect(page.locator('[data-id=clips] button')).to_have_count(1)
         action('close')
         print(scene,'media, playback, export and reopen passed')
     assert not errors,errors

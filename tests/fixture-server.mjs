@@ -1,5 +1,5 @@
 import {deflateSync} from 'node:zlib';
-import {mkdir, mkdtemp} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -39,6 +39,16 @@ function solidPNG(width,height,value) {
     pngChunk('IDAT',deflateSync(data)),pngChunk('IEND',Buffer.alloc(0))]);
 }
 async function upstream(url,{body,signal,method,headers}) {
+  if(url.endsWith('/contents/generations/tasks') && method==='POST'){
+    const input=JSON.parse(body);
+    calls.push({type:'video',audio:input.generate_audio,role:input.content[1]?.role});
+    await wait(responseDelay,undefined,{signal});
+    return Response.json({id:'task-local-fixture'});
+  }
+  if(url.endsWith('/tasks/task-local-fixture'))return Response.json({status:'succeeded',
+    content:{video_url:'https://demo.tos-cn-beijing.volces.com/fixture.mp4'}});
+  if(url==='https://demo.tos-cn-beijing.volces.com/fixture.mp4' && !headers.authorization)
+    return new Response(await readFile(new URL('./fixture-silent.mp4',import.meta.url)));
   if (method === 'GET') {
     calls.push({type:'directory',host:new URL(url).hostname});
     const outcome=probePlan.shift();
