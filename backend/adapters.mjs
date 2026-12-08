@@ -1,3 +1,4 @@
+import {publicRequest} from './public-https.mjs';
 import {imageSize} from '../src/registry.js';
 import {providerPrompt} from '../src/operation.js';
 
@@ -6,9 +7,20 @@ const ark = 'https://ark.cn-beijing.volces.com/api/v3';
 
 export const officialTemplates = [
   {id:'ark', name:'火山方舟', host:new URL(ark).hostname, currency:'CNY', profiles:{
-    seedream:'doubao-seedream-5-0-flash-260915', 'seedream-4':'doubao-seedream-4-0-20260415'}},
+    seedream:'doubao-seedream-5-0-flash-260915', 'seedream-4':'doubao-seedream-4-0-20260415', seedance:'doubao-seedance-2-5-260628'}},
   {id:'openai', name:'OpenAI', host:new URL(openai).hostname, currency:'USD', probe:true, profiles:{
     openai:'gpt-image-2.6-flare', 'openai-text':'gpt-5.4-mini-2026-03-17'}},
+];
+
+export const compatibleTemplate = {id:'compatible',name:'OpenAI Compatible',currency:'USD',probe:true,
+  profiles:{'compatible-image':'','compatible-edit':'','compatible-chat':'','compatible-vision':''}};
+
+export const managedProfiles = [
+  {id:'compatible-image',name:'图像生成',operations:['image.generate'],references:0,detail:'Images · 仅文生图'},
+  {id:'compatible-edit',name:'图像编辑',operations:['image.edit'],mask:'native',references:3,detail:'Images · 多图与透明蒙版'},
+  {id:'compatible-chat',name:'语言对话',operations:['text.generate'],references:0,detail:'Chat Completions · 文本卡片'},
+  {id:'compatible-vision',name:'视觉理解',operations:['text.generate'],references:3,detail:'Chat Completions · 图像解读'},
+  {id:'seedance',name:'Seedance 2.5',operations:['video.generate'],references:1,detail:'首帧图生视频 · 720p · 5 秒 · 无声'},
 ];
 
 export function paidProviders(env) {
@@ -62,9 +74,15 @@ export function validateNodes(value) {
 export function mapUpstream(request, provider, images, mask) {
   const profile = provider.profileId || request.model;
   const prompt = providerPrompt(request, profile);
+  if (profile === 'compatible-chat' || profile === 'compatible-vision') {
+    const content = images.length ? [{type:'text',text:prompt},...images.map(bytes =>
+      ({type:'image_url',image_url:{url:asPNG(bytes)}}))] : prompt;
+    return {url:provider.endpoint+'/chat/completions',body:{model:provider.model,
+      messages:[{role:'user',content}],max_tokens:provider.maxTokens || 800}};
+  }
   if (profile === 'openai-text') {
     return {url:openai + '/responses', body:{
-      model:provider.model, store:false, max_output_tokens:1600,
+      model:provider.model, store:false, max_output_tokens:provider.maxTokens || 1600,
       input:[{role:'developer',content:'Create editable canvas nodes from the user request. Return up to 12 simple text, rectangle, or ellipse nodes. The application handles placement and grouping. Use plain text.'},
         {role:'user',content:(request.operation === 'diagram' ? '创建图形流程，' : '创建文本卡片，') + prompt}],
       text:{format:{type:'json_schema',name:'canvas_nodes',strict:true,schema}},
@@ -78,16 +96,25 @@ export function mapUpstream(request, provider, images, mask) {
       ...(images.length && {image:images.length === 1 ? asPNG(images[0]) : images.map(asPNG)}),
     }};
   }
-  const imageParameters = {model:provider.model, prompt, size, quality:'low', complexity:'low', n:1, output_format:'png'};
-  if (!images.length) return {url:openai + '/images/generations', body:imageParameters};
+  const imageParameters = provider.endpoint
+    ? {model:provider.model,prompt,size,n:1,response_format:'b64_json'}
+    : {model:provider.model, prompt, size, quality:'low', complexity:'low', n:1, output_format:'png'};
+  const base = provider.endpoint || openai;
+  if (!images.length) return {url:base + '/images/generations', body:imageParameters};
   const form = new FormData();
   for (const [name, value] of Object.entries(imageParameters)) form.set(name, String(value));
   for (const [i, image] of images.entries()) form.append('image[]', new Blob([image], {type:'image/png'}), 'input-' + i + '.png');
   if (mask) form.append('mask', new Blob([mask], {type:'image/png'}), 'mask.png');
-  return {url:openai + '/images/edits', body:form};
+  return {url:base + '/images/edits', body:form};
 }
 
 export function resultFromUpstream(model, data) {
+  if (model === 'compatible-chat' || model === 'compatible-vision') {
+    const answer=data.choices?.[0]?.message?.content;
+    if (typeof answer !== 'string' || !answer.trim() || answer.length>9600) throw Error('无效文本响应');
+    const parts=answer.match(/[\s\S]{1,800}/g);
+    return validateNodes({title:model==='compatible-chat'?'语言对话':'视觉理解',nodes:parts.map(text=>({kind:'text',text}))});
+  }
   if (model === 'openai-text') {
     if (data.status !== 'completed') throw Error('结构化输出未完成');
     const text = data.output?.flatMap(item => item.content || []).find(item => item.type === 'output_text')?.text;
@@ -135,12 +162,13 @@ export async function readUpstreamJson(response, limit) {
   return JSON.parse(payload + decoder.decode());
 }
 
-export async function probeOfficial(key, signal, request = fetch) {
-  const response = await request(openai + '/models', {method:'GET', signal, redirect:'error',
+export async function probeOfficial(key, signal, request, endpoint) {
+  const send = request || (endpoint ? publicRequest : fetch);
+  const response = await send((endpoint || openai) + '/models', {method:'GET', signal, redirect:'error',
     headers:{authorization:'Bearer ' + key}});
   if (!response.ok) return {error:providerError(response.status)};
   const data = await readUpstreamJson(response, 1024 * 1024);
   if (!Array.isArray(data.data)) throw Error('无效目录');
   return {ids:[...new Set(data.data.map(model => model?.id).filter(id =>
-    typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(id) && !id.includes(key)))].slice(0,200)};
+    typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,127}$/.test(id) && !id.includes(key)))].slice(0,200)};
 }

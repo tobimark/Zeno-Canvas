@@ -3,7 +3,7 @@ import {selectionBounds} from './visual.js';
 
 export const operationLabels = {
   'image.generate':'整图生成','image.edit':'局部编辑','text.generate':'文本卡片',
-  diagram:'结构图',layout:'整理布局'
+  'video.generate':'图生视频',diagram:'结构图',layout:'整理布局'
 };
 export const MAX_GATEWAY_JOB_BYTES = 96 * 1024;
 const uploadEnvelopeBytes = 1024;
@@ -11,6 +11,7 @@ const uploadEnvelopeBytes = 1024;
 const isArea = item => item.role!=='protect' && !['point','arrow'].includes(item.type);
 export function resolveOperation(mode,model,source) {
   if (mode!=='auto') return mode;
+  if (model?.operations?.length===1) return model.operations[0];
   if (profileOf(model)==='openai-text' || (model?.operations?.includes('text.generate') &&
       !model.operations.includes('image.generate'))) return 'text.generate';
   if (source) return 'image.edit';
@@ -78,6 +79,10 @@ export function buildOperationPlan(request,model,source) {
   const plan = {request:{...request,planVersion:1},areaCount:areas.length,error:null};
   const reject = message=>({...plan,error:message});
   if (!model?.operations.includes(request.operation)) return reject('请选择模型支持的任务类型');
+  if (request.operation==='video.generate' && (request.referenceIds.length!==1 || request.sourceId ||
+      request.annotations.length || request.context.length!==1 || request.context[0].kind!=='image' ||
+      request.context[0].id!==request.referenceIds[0])) return reject('请选择一张首帧图片并移除其他引用');
+  if (profileOf(model)==='compatible-vision' && !request.referenceIds.length) return reject('请引用至少一张图片进行视觉理解');
   if (request.operation==='image.edit' && !source) return reject('请先设置编辑目标');
   if (request.operation==='image.edit' && !areas.length) return reject('请绘制编辑区，或明确切换到整图生成');
   if (request.operation==='layout' && request.context.length<2) return reject('请至少选择两个对象');

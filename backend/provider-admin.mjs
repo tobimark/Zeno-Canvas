@@ -1,23 +1,25 @@
 import {randomUUID} from 'node:crypto';
-import {MODELS} from '../src/registry.js';
-import {officialTemplates, probeOfficial} from './adapters.mjs';
+import {endpointBase} from './public-https.mjs';
+import {allowedRatios, MODELS} from '../src/registry.js';
+import {officialTemplates, compatibleTemplate, managedProfiles, probeOfficial} from './adapters.mjs';
 import {balance, cases, invalidateGrants, issueGrant, liveGrant, usageFor} from './grants.mjs';
 import {requireAdmin as ensure} from './provider-store.mjs';
 import {historyPageSize, newestFirst, pageOffset} from './ledger-order.mjs';
 
-const templates = officialTemplates.map(template => ({...template,
+const profiles = [...MODELS,...managedProfiles];
+const templates = [...officialTemplates,compatibleTemplate].map(template => ({...template,
   presets:Object.entries(template.profiles).map(([id, upstreamModel]) => {
-    const {name, operations, mask, references, detail} = MODELS.find(model => model.id === id);
+    const {name, operations, mask, references, detail} = profiles.find(model => model.id === id);
     return {id, upstreamModel, name, operations, mask, references, detail};
   })}));
 const templateMap = new Map(templates.map(template => [template.id, template]));
-const validModel = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(value);
+const validModel = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,127}$/.test(value);
 const label = value => {
   ensure(typeof value === 'string' && value.trim().length > 0 && value.length <= 48 && !/[\x00-\x1f\x7f]/.test(value), 400, '名称应为 1–48 个字符');
   return value.trim();
 };
-const channelPublic = ({id, providerId, label, enabled, updatedAt, credentialUpdatedAt, revision, key, bindings}) =>
-  ({id, providerId, label, enabled, updatedAt, credentialUpdatedAt, revision,
+const channelPublic = ({id, providerId, endpoint, concurrency = 2, label, enabled, updatedAt, credentialUpdatedAt, revision, key, bindings}) =>
+  ({id, providerId, endpoint, concurrency, label, enabled, updatedAt, credentialUpdatedAt, revision,
     credentialSource:'vault', configured:!!key, bindings:bindings.map(binding => ({...binding}))});
 
 export function resolveBinding(id, catalog) {
@@ -25,19 +27,19 @@ export function resolveBinding(id, catalog) {
     const binding = channel.bindings.find(item => item.id === id);
     if (!binding) continue;
     const template = templateMap.get(channel.providerId);
-    const builtin = MODELS.find(item => item.id === binding.profileId);
-    const candidate = template.profiles[binding.profileId] !== binding.upstreamModel;
+    const builtin = profiles.find(item => item.id === binding.profileId);
+    const candidate = !channel.endpoint && template.profiles[binding.profileId] !== binding.upstreamModel;
     const descriptor = {...builtin, ...binding, name:binding.label, managed:true, candidate,
-      channelId:channel.id, channelLabel:channel.label, host:template.host, configured:!!channel.key,
+      channelId:channel.id, channelLabel:channel.label, provider:template.name, host:channel.endpoint ? new URL(channel.endpoint).hostname : template.host, configured:!!channel.key,
       verification:candidate ? 'candidate' : 'unknown', currency:template.currency,
       routeRevision:[channel.routeVersion, binding.routeVersion, 1].join('.')};
-    return {channel, binding, descriptor, provider:{key:channel.key, profileId:binding.profileId, model:binding.upstreamModel}};
+    return {channel, binding, descriptor, provider:{key:channel.key, endpoint:channel.endpoint, maxTokens:binding.maxTokens, profileId:binding.profileId, model:binding.upstreamModel}};
   }
 }
 
 function saveChannel(catalog, id, input, now) {
-  ensure(Object.keys(input).every(key => ['providerId','label','enabled','credentialAction','writeOnlyKey','bindings'].includes(key)),
-    400, '渠道仅接受官方模板和已知配置字段');
+  ensure(Object.keys(input).every(key => ['providerId','label','enabled','credentialAction','writeOnlyKey','bindings','endpoint','concurrency'].includes(key)),
+    400, '渠道仅接受已注册模板和已知配置字段');
   const prior = id && catalog.channels.find(channel => channel.id === id);
   ensure(!id || prior, 404, '渠道不存在');
   ensure(prior || catalog.channels.length < 32, 409, '本机最多可配置 32 条渠道');
@@ -48,17 +50,25 @@ function saveChannel(catalog, id, input, now) {
   ensure(input.credentialAction === 'replace' ? typeof newKey === 'string' && /^[\x21-\x7e]{8,512}$/.test(newKey) : !newKey,
     400, 'Key 格式无效，或凭据操作互相冲突');
   const key = input.credentialAction === 'replace' ? newKey : input.credentialAction === 'clear' ? undefined : prior?.key;
+  const compatible = template.id === 'compatible';
+  ensure(compatible || input.endpoint === undefined,400,'官方模板不接受自定义地址');
+  const endpoint = compatible ? endpointBase(input.endpoint) : undefined;
+  const endpointChanged = prior && prior.endpoint !== endpoint;
+  ensure(!endpointChanged || !prior.key || input.credentialAction !== 'keep',400,'修改基础地址时，请重新输入或清除 Key');
+  const concurrency = input.concurrency ?? prior?.concurrency ?? 2;
+  ensure(Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= 8,400,'渠道并发数应为 1–8');
   const channelLabel = label(input.label);
   ensure(Array.isArray(input.bindings) && input.bindings.length <= 64, 400, '每条渠道最多配置 64 个模型');
   const pairs = new Set();
   const ids = new Set();
   const changed = new Set();
   const keys = [...catalog.channels.map(channel => channel.key), key].filter(Boolean);
+  ensure(!endpoint || !keys.some(secret => endpoint.toLowerCase().includes(secret.toLowerCase())),400,'基础地址不能包含凭据');
   ensure(!keys.some(secret => channelLabel.includes(secret)), 400, '名称不能包含凭据');
   const bindings = input.bindings.map(row => {
     const preset = template.presets.find(item => item.id === row?.profileId);
     ensure(preset && validModel(row.upstreamModel) && typeof row.enabled === 'boolean' &&
-      Object.keys(row).every(key => ['id','profileId','upstreamModel','label','enabled','routeVersion'].includes(key)), 400, '型号或能力模板无效');
+      Object.keys(row).every(key => ['id','profileId','upstreamModel','label','enabled','routeVersion','defaultRatio','maxTokens'].includes(key)), 400, '型号或能力模板无效');
     const name = label(row.label);
     ensure(!keys.some(secret => name.includes(secret) || row.upstreamModel.includes(secret)), 400, '模型信息不能包含凭据');
     const pair = row.profileId + '/' + row.upstreamModel;
@@ -68,16 +78,25 @@ function saveChannel(catalog, id, input, now) {
     ensure(!row.id || (old && !ids.has(row.id) && old.profileId === row.profileId &&
       old.upstreamModel === row.upstreamModel), 400, '更换型号或能力时，请新增模型绑定');
     if (row.id) ids.add(row.id);
-    const enabled = row.enabled && preset.upstreamModel === row.upstreamModel;
-    const routeChanged = old && old.enabled !== enabled;
+    const enabled = row.enabled && (compatible || preset.upstreamModel === row.upstreamModel);
+    const image = preset.operations.some(op=>op.startsWith('image.'));
+    const text = preset.operations.includes('text.generate');
+    ensure(row.defaultRatio === undefined || image && allowedRatios.includes(row.defaultRatio),400,'不支持该模型默认比例');
+    ensure(row.maxTokens === undefined || text && Number.isInteger(row.maxTokens) && row.maxTokens>=128 && row.maxTokens<=4096,
+      400,'文本输出上限应为 128–4096');
+    const defaultRatio = image ? row.defaultRatio || 'auto' : undefined;
+    const tokenDefault = row.profileId==='openai-text' ? 1600 : 800;
+    const maxTokens = text ? row.maxTokens ?? tokenDefault : undefined;
+    const routeChanged = old && (old.enabled !== enabled || text && (old.maxTokens ?? tokenDefault)!==maxTokens ||
+      image && (old.defaultRatio || 'auto')!==defaultRatio);
     if (routeChanged) changed.add(old.id);
     return {id:old?.id || 'm-' + randomUUID(), profileId:row.profileId, upstreamModel:row.upstreamModel,
-      label:name, enabled, routeVersion:old ? old.routeVersion + Number(routeChanged) : 1};
+      label:name, enabled, defaultRatio, maxTokens, routeVersion:old ? old.routeVersion + Number(routeChanged) : 1};
   });
   const credentialChanged = key !== prior?.key;
-  const changedChannel = !!prior && (credentialChanged || input.enabled !== prior.enabled);
+  const changedChannel = !!prior && (credentialChanged || endpointChanged || input.enabled !== prior.enabled);
   const channel = {id:prior?.id || 'ch-' + randomUUID(), providerId:template.id, label:channelLabel, enabled:input.enabled,
-    key, credentialUpdatedAt:credentialChanged ? now : prior?.credentialUpdatedAt, updatedAt:now,
+    key, endpoint, concurrency, credentialUpdatedAt:credentialChanged ? now : prior?.credentialUpdatedAt, updatedAt:now,
     revision:(prior?.revision || 0) + 1, routeVersion:(prior?.routeVersion || 0) + Number(!prior || changedChannel), bindings};
   if (prior) {
     for (const binding of prior.bindings) if (!ids.has(binding.id)) changed.add(binding.id);
@@ -150,7 +169,7 @@ export function createProviderAdmin({store, jobs, runs, serialize, now, upstream
       let result;
       const signal = AbortSignal.timeout(5000);
       try {
-        result = await probeOfficial(channel.key, signal, upstream);
+        result = await probeOfficial(channel.key, signal, upstream, channel.endpoint);
       } catch {
         result = {error:signal.aborted ? '试连超时' : '目录连接失败或响应格式无效'};
       }

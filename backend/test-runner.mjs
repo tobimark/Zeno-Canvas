@@ -21,13 +21,15 @@ async function fixtureAsset(name) {
 export async function buildTestRequest(run, step, model, stageAsset) {
   const sample = cases.find(item => item.id === step.caseId);
   const edit = sample.operation === 'image.edit';
+  const reference = !edit && sample.imageCount === 1;
   const request = {version:1, id:step.jobId, model:step.bindingId, operation:sample.operation,
-    prompt:sample.prompt, context:edit ? [editSample.source] : [], sourceId:edit ? editSample.source.id : null,
-    annotations:edit ? editSample.annotations : [], referenceIds:[], constraints:{preserveOutsideSelection:true},
+    prompt:sample.prompt, context:sample.imageCount ? [editSample.source] : [], sourceId:edit ? editSample.source.id : null,
+    annotations:edit ? editSample.annotations : [], referenceIds:reference ? [editSample.source.id] : [], constraints:{preserveOutsideSelection:true},
     output:{ratio:'1:1', count:1}, createdAt:run.createdAt, grantId:run.grantId, routeRevision:step.routeRevision};
   const plan = buildOperationPlan(request, model, edit ? editSample.source : undefined);
   ensure(!plan.error, 400, plan.error);
   const body = {...plan.request, imageAssets:[]};
+  if (reference) body.imageAssets = [stageAsset(await fixtureAsset('source.png')).id];
   if (edit) {
     const {transportSize, bindings} = plan.request.plan;
     const size = transportSize[0];

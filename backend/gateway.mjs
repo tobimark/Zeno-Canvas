@@ -1,9 +1,11 @@
+import {generateVideo} from './video.mjs';
+import {publicRequest} from './public-https.mjs';
 import {createHash} from 'node:crypto';
 import {readFile, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {MODELS, allowedRatios, imageSize} from '../src/registry.js';
 import {buildOperationPlan,MAX_GATEWAY_JOB_BYTES} from '../src/operation.js';
-import {callProvider, mapUpstream, providerRegistry, resultFromUpstream} from './adapters.mjs';
+import {callProvider, mapUpstream, managedProfiles, providerRegistry, resultFromUpstream} from './adapters.mjs';
 import {atomicPrivate, createProviderStore} from './provider-store.mjs';
 import {createProviderAdmin, resolveBinding} from './provider-admin.mjs';
 import {balance, cases, liveGrant, usageFor} from './grants.mjs';
@@ -106,13 +108,13 @@ function modelLimits(raw, providers) {
   }
   const limits = Object.entries(parsed);
   if (!limits.length || !limits.every(([id, limit]) =>
-    providers.has(id) && Number.isInteger(limit) && limit >= 1 && limit <= 100)) {
+    (providers.has(id) || managedProfiles.some(item=>item.id===id)) && Number.isInteger(limit) && limit >= 1 && limit <= 100)) {
     throw Error('ZENO_MODEL_CALL_LIMITS 包含无效模型或次数');
   }
   return new Map(limits);
 }
 
-export function createGateway({directory, env = process.env, upstream, timeoutMs = 150_000, adapters,
+export function createGateway({directory, env = process.env, upstream, timeoutMs = 150_000, videoTimeoutMs = 900_000, adapters,
   now = Date.now, writeVault = atomicPrivate, writeJob = atomicPrivate}) {
   const {models,providers} = providerRegistry(env,MODELS,adapters);
   const maxCalls = Number(env.ZENO_MAX_PAID_CALLS);
@@ -177,13 +179,21 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
     })();
   }
   async function execute(job, provider, mapped, controller) {
-    const timer = setTimeout(() => controller.abort('timeout'), timeoutMs);
+    const video = job.operation==='video.generate';
+    const timer = setTimeout(() => controller.abort('timeout'), video ? videoTimeoutMs : timeoutMs);
     let next;
     try {
-      const {data, error, providerRequestId:rawId} = await callProvider(mapped, provider.key, controller.signal, upstream);
+      const response = video
+        ? await generateVideo({...mapped,provider,signal:controller.signal,upstream})
+        : await callProvider(mapped,provider.key,controller.signal,upstream || (provider.endpoint ? publicRequest : fetch));
+      const {data,error,providerRequestId:rawId}=response;
       const providerRequestId = rawId && !containsCredential(rawId,provider.key) ? rawId : undefined;
       if (controller.signal.aborted) throw Error('执行中止');
       if (error) next = {...job,status:'error',error,providerRequestId};
+      else if (video) {
+        await atomicPrivate(join(directory, job.id + '.video'),response.bytes);
+        next = {...job,status:'success',result:{type:'video',contentType:response.contentType},providerRequestId};
+      }
       else {
         const result = provider.decode ? provider.decode(data) : resultFromUpstream(provider.profileId || job.model, data);
         if (result.type === 'image') {
@@ -234,7 +244,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
     const provider = managed ? route?.provider : providers.get(model?.id);
     let rule, grant, routeSnapshot;
     if (managed) {
-      requireValue(!['approved','purpose','reserveMicros','runId','caseId','billing','profileId','routeSnapshot','upstreamModel','host','url']
+      requireValue(!['approved','purpose','reserveMicros','runId','caseId','billing','profileId','routeSnapshot','upstreamModel','host','url','endpoint','maxTokens']
         .some(field => Object.hasOwn(request,field)), '请求包含服务端保留字段');
       requireValue(route && provider.key && route.channel.enabled && route.binding.enabled && !model.candidate,
         '原渠道或模型不可用，请检查设置或重新选择', 409);
@@ -247,6 +257,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         (!test || rule.caseIds.includes(test.caseId) && cases.some(sample =>
           sample.id === test.caseId && sample.operation === request.operation)), '缺少当前用途与操作的有效授权', 403);
       requireValue(balance(grant,rule,usageFor(grant,jobs.values())) > 0, '当前授权预留或调用次数已用完', 429);
+      const inFlight = [...running.keys()].filter(id=>jobs.get(id)?.routeSnapshot?.channelId===route.channel.id).length;
+      requireValue(inFlight < (route.channel.concurrency ?? 2),'渠道并发已满，请等待其他任务结束后重试。本次未预留。',429);
       routeSnapshot = {channelId:route.channel.id, channelLabel:route.channel.label, bindingId:model.id, profileId:model.profileId,
         upstreamModel:model.upstreamModel, revision:model.routeRevision, host:model.host};
     } else {
@@ -268,7 +280,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
       if (mask) requireValue(mask.size.join('x') === inputs[0].size.join('x') && mask.bytes.length < 4 * 1024 * 1024, '蒙版尺寸无效');
     }
     const encode = provider.encode || mapUpstream;
-    const mapped = encode(request, provider, inputs.map(input => input.bytes), mask?.bytes);
+    const images = inputs.map(input => input.bytes);
+    const mapped = request.operation==='video.generate' ? {request,images} : encode(request,provider,images,mask?.bytes);
     const job = {id:request.id, status:'running', model:model.id, signature, createdAt:now(),
       sequence:lastJobSequence+1, operation:request.operation, evidence,
       billing:{estimated:rule ? rule.reserveMicros / 1e6 : provider.reserve, actual:null,
@@ -354,8 +367,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         cancel(id);
         return json(res,202,{status:job.status,acknowledged:true});
       }
-      if (req.method === 'GET' && action === 'result' && job.status === 'success' && job.result.type === 'image') {
-        const bytes = await readFile(join(directory,id + '.image'));
+      if (req.method === 'GET' && action === 'result' && job.status === 'success' && ['image','video'].includes(job.result.type)) {
+        const bytes = await readFile(join(directory,id + '.' + job.result.type));
         res.writeHead(200,{'content-type':job.result.contentType,'cache-control':'no-store','x-content-type-options':'nosniff'});
         return res.end(bytes);
       }
