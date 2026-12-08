@@ -190,6 +190,7 @@ def take(page, name, section=None):
 
 
 def open_models(page):
+    expect(page.locator("#project-name")).not_to_have_text("")
     click(page,"settings")
     expect(page.get_by_role("dialog",name="模型")).to_be_visible()
 

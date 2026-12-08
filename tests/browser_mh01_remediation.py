@@ -137,6 +137,7 @@ def exercise(browser, url, folder, width, height):
     mh(page,"budget")
     expect(page.locator('[data-mh="confirm-grant"]')).to_have_count(0)
     expect(page.locator('select[name="channel"]')).to_have_value(second)
+    expect(page.locator(".mh-message")).to_have_text("")
     assert len(posts)==before_grants
     screenshot(page,"grant-context-"+str(width))
     b=prepare_grant(page,second,"create",["image.edit"],"Seedream 5.0 Flash",3,"0.20","0.60")

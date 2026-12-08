@@ -274,6 +274,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     return true;
   }
   function grantContext(channelId, draftValues = {}, preferredBinding) {
+    if (selected !== channelId || bindingId !== preferredBinding) report('');
     selected = channelId;
     bindingId = preferredBinding;
     grantDraft = {...draftValues,channelId};
@@ -365,7 +366,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     }
     if (key === 'choose') {onChoose(id);return;}
     if (key === 'tab') {
-      if (page !== id) preview = undefined;
+      if (page !== id) {
+        preview = undefined;
+        report('');
+      }
       page = id;
       draft = copy(channel());
       resetContentScroll();
