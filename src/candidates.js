@@ -46,10 +46,10 @@ export async function dispatchCandidates(entries,signal,execute){
 
 export function chooseCandidates({models,input,openModal,esc,onStart}){
   const rows=models.filter(m=>eligible(m,input.mode)).map(model=>({model,plan:candidatePlan(model,input)}));
-  if(!openModal('探索多个方案',`<p class="muted">同一指令和引用将发送给所选渠道。每个方案独立预留，最多 4 个。不同渠道最多同时运行两个。</p>
+  if(!openModal('探索多个方案',`<p class="muted">选择 2–4 个方案。各渠道使用相同的指令和参考图，每个方案单独预留费用。</p>
     <p class="batch-prompt">${esc(input.prompt)}</p>
     <div class="batch-rows">${rows.map(({model:m,plan},i)=>`<label class="batch-option">
-     <span>${esc(m.channelLabel)} · ${esc(m.upstreamModel)}<small>${esc(m.host)} · ${esc(plan.error||
+     <span><strong>${esc(m.channelLabel)}</strong> · ${esc(m.upstreamModel)}<small>${esc(m.host)} · ${esc(plan.error||
        (m.currency+' '+m.reserve+' / 次 · '+(plan.request.referenceIds.length+(plan.request.sourceId?1:0))+' 张输入图'))}</small></span>
      <select data-candidate="${i}" aria-label="${esc(m.channelLabel+' '+m.upstreamModel)} 方案数" ${plan.error?'disabled':''}>
      ${Array.from({length:Math.min(4,m.remaining)+1},(_,n)=>'<option value="'+n+'">'+n+' 个</option>').join('')}</select>

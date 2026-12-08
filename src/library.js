@@ -4,14 +4,17 @@ import {bounds} from './model.js';
 import {pngBlob} from './precision.js';
 
 export function showScenes({openModal,newProject,toast}){
-  if(!openModal('创作示例','<div class="scene-grid"></div><p class="muted">每次打开都会创建独立项目。图案与动画由本地绘图程序制作，默认使用 Mock 演示编辑。</p>',true))return;
+  if(!openModal('创作示例','<div class="scene-grid"></div><p class="muted">打开示例会创建独立副本。海报与动画均在本地绘制，编辑默认使用本地模拟。</p>',true))return;
   const grid=document.querySelector('.scene-grid');
   for(const scene of scenes){
     const button=document.createElement('button');
     button.type='button';button.dataset.scene=scene.id;
     button.innerHTML='<strong>'+scene.name+'</strong><span>'+scene.size.join(' × ')+'  ·  '+
       (scene.count>1?scene.count+' 帧循环':'静态海报')+'</span>';
-    button.prepend(sceneCanvas(scene,0,.5));
+    const art=document.createElement('div');
+    art.className='scene-art';
+    art.append(sceneCanvas(scene,0,.5));
+    button.prepend(art);
     button.onclick=async()=>{
       if(grid.inert)return;
       grid.inert=true;

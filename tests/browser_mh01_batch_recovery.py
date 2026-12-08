@@ -117,7 +117,7 @@ def verify(browser, url, directory, width, height):
     active = start_run()
     expect(stop).to_have_attribute("data-id", active)
     expect(report).to_contain_text("gen-v1")
-    expect(report.locator("li").first).to_contain_text("在途")
+    expect(report.locator("li").first).to_contain_text("执行中")
     if width == 1280:
         mh(page, "open-run", old)
         expect(report).to_contain_text("Beta-B")

@@ -15,15 +15,15 @@ export const safeImage = (src, runtime = true) => typeof src==='string' && (
 export const demoProject = () => ({
   version:VERSION,id:'studio-demo',name:'空间改造实验', updatedAt:Date.now(),
   objects:[
-    {id:'frame_ref',kind:'frame',x:0,y:0,w:300,h:442,title:'参考素材'},
-    {id:'ref1',kind:'image',x:16,y:26,w:268,h:184,title:'自然材质',src:'assets/studio-reference.svg',pixelWidth:960,pixelHeight:660,parent:'frame_ref',annotations:[],demo:true},
-    {id:'brief',kind:'text',x:16,y:241,w:268,h:175,title:'设计 Brief',text:'自然材质与柔和暖光。\n弱化色彩对比，保留原始空间比例、构图与家具轮廓。\n\n目标：局部替换沙发布艺。',parent:'frame_ref'},
-    {id:'frame_src',kind:'frame',x:334,y:0,w:464,h:442,title:'编辑工作区'},
-    {id:'source',kind:'image',x:350,y:26,w:432,h:297,title:'原始设计 · V1',src:'assets/studio-original.svg',pixelWidth:960,pixelHeight:660,parent:'frame_src',annotations:[{id:'anno_demo',type:'ellipse',x:0.29,y:0.47,w:0.57,h:0.31,color:'#cb604e'}],demo:true},
-    {id:'src_note',kind:'note',x:350,y:361,w:432,h:55,title:'修改目标',text:'圈选区域：将沙发换成浅米色布艺，其他保持不变。',parent:'frame_src'},
-    {id:'frame_out',kind:'frame',x:832,y:0,w:376,h:442,title:'版本对照'},
-    {id:'sample_output',kind:'image',x:848,y:26,w:344,h:237,title:'示例方案 · V2',src:'assets/studio-cream.svg',pixelWidth:960,pixelHeight:660,parent:'frame_out',annotations:[],sourceId:'source',demo:true},
-    {id:'result_note',kind:'text',x:848,y:298,w:344,h:118,title:'设计评审',text:'对照浅米色布艺与原始方案，观察沙发以外的光线和比例。',parent:'frame_out'},
+    {id:'frame_ref',kind:'frame',x:0,y:0,w:248,h:438,title:'灵感参考'},
+    {id:'ref1',kind:'image',x:0,y:0,w:248,h:170.5,title:'自然材质',src:'assets/sunlit-pine.jpg',pixelWidth:960,pixelHeight:660,parent:'frame_ref',annotations:[],demo:true},
+    {id:'brief',kind:'text',x:0,y:225,w:248,h:160,title:'光与质地',text:'取松枝的疏影、陶器的哑光。\n让午后的日光落在粗织布面上，保留空间里的暖调。',parent:'frame_ref'},
+    {id:'frame_src',kind:'frame',x:294,y:0,w:544,h:460,title:'局部改造'},
+    {id:'source',kind:'image',x:294,y:0,w:544,h:374,title:'原始设计 · V1',src:'assets/sunlit-room.jpg',pixelWidth:960,pixelHeight:660,parent:'frame_src',annotations:[{id:'anno_demo',type:'ellipse',x:0.19,y:0.54,w:0.74,h:0.30,color:'#cb604e'}],demo:true},
+    {id:'src_note',kind:'note',x:294,y:417,w:544,h:43,title:'修改目标',text:'仅替换沙发布料，保留木色、光影和家具轮廓。',parent:'frame_src'},
+    {id:'frame_out',kind:'frame',x:884,y:0,w:324,h:438,title:'方案对照'},
+    {id:'sample_output',kind:'image',x:884,y:0,w:324,h:222.75,title:'示例方案 · V2',src:'assets/sunlit-ivory.jpg',pixelWidth:960,pixelHeight:660,parent:'frame_out',annotations:[],sourceId:'source',demo:true},
+    {id:'result_note',kind:'text',x:884,y:277,w:324,h:126,title:'象牙白织物',text:'用浅米色接住窗外的光。对照原图，观察沙发与墙面之间的明暗关系。',parent:'frame_out'},
   ],jobs:[],relations:[],settings:{defaultModel:'mock',theme:'dark'},
 });
 export const emptyProject = () => ({version:VERSION,id:uid('project'),name:'未命名画布',updatedAt:Date.now(),objects:[],jobs:[],relations:[],settings:{defaultModel:'mock',theme:'dark'}});

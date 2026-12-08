@@ -41,7 +41,11 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     const target = q('.mh-message');
     target.textContent = message;
     target.classList.toggle('request-error',error);
-    if (error) target.focus();
+    if (error) {
+      const loading=q('.mh-empty');
+      if(!status&&loading)loading.textContent='无法连接本机模型服务。请确认服务可用后重新打开模型。';
+      target.focus();
+    }
   };
   async function load() {
     applyCatalog(await adminApi('catalog'));
@@ -57,13 +61,16 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     }
   }
   function vault() {
-    if (!status) return '<p class="mh-empty">正在读取网关状态…</p>';
+    if (!status) return '<p class="mh-empty">正在连接本机模型服务…</p>';
     return `<div class="mh-locked"><section class="mh-card"><h3>${status.initialized ? '解锁本机凭据库' : '创建本机凭据库'}</h3>
       <p>${status.initialized ? '解锁后可管理渠道、授权与测试记录。' : 'Key 会加密保存在本机。请保管口令，遗失后无法找回已保存的 Key。'}</p>
-      <form data-mh-form="vault"><label>本机口令<input name="password" type="password" autocomplete="off" minlength="12" maxlength="256" required></label>
-      ${status.initialized ? '' : '<label>再次输入口令<input name="repeat" type="password" autocomplete="off" minlength="12" maxlength="256" required></label>'}
+      <form data-mh-form="vault"><label>本机口令<input placeholder="至少 12 个字符" name="password" type="password" autocomplete="off" minlength="12" maxlength="256" required></label>
+      ${status.initialized ? '' : '<label>再次输入口令<input placeholder="确认本机口令" name="repeat" type="password" autocomplete="off" minlength="12" maxlength="256" required></label>'}
       <div class="modal-actions"><button class="primary-btn">${status.initialized ? '解锁' : '创建凭据库'}</button></div></form></section>
-      <section class="mh-card"><h3>可用模板</h3><div class="mh-template-list">Canvas Mock · 本地模拟<br>Seedream 5.0 Flash<br>Seedream 4.0 · Seedance 2.5<br>OpenAI Compatible<br>GPT Image 2.6 Flare<br>GPT-5.4 mini</div>
+      <section class="mh-card"><h3>可用模板</h3><div class="mh-template-list">
+       <span>本机</span><strong>Canvas Mock · 本地模拟</strong>
+       <span>火山方舟</span><strong>Seedream 5.0 Flash</strong><strong>Seedream 4.0 · Seedance 2.5</strong>
+       <span>OpenAI Compatible</span><strong>GPT Image 2.6 Flare</strong><strong>GPT-5.4 mini</strong></div>
       <button type="button" class="text-btn" data-act="model-setup">旧版环境配置说明</button></section></div>`;
   }
   function compilation(form) {
@@ -101,7 +108,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
           }).join('') : '<p>后续主动执行将发送当次指令与显式选取的素材。</p>'}</div>`).join('')}
         <details class="mh-budget-details"><summary>预留明细</summary>
           <ul>${value.routes.map(rule => `<li>${e(model(rule.bindingId)?.name)} · ${e(value.currency+' '+rule.reserve)} / 次</li>`).join('')}</ul>
-        </details><p class="muted">实际费用未知。供应商按其账户和用量计费，本机预留仅用于准入控制。</p>
+        </details><p class="muted">实际费用未知。预留金额用于限制调用，最终费用以供应商账单为准。</p>
         <div class="modal-actions">${button('edit-grant','返回修改')}<button type="button" class="primary-btn" data-mh="confirm-grant">确认授权</button></div></section>`;
     }
     const target = catalog.channels.find(item => item.id === (grantDraft.channelId ?? selected));
@@ -135,11 +142,14 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     return `<section class="mh-card"><h4>${state[run.status]} · ${e(evidence[run.evidence])}</h4>
       <p>${e(batchChannel(run))} · ${time(run.createdAt)}${run.reason ? ' · '+e(run.reason) : ''}</p>
       <p class="muted">本批已预留 ${money(run.steps.reduce((sum,step) => sum+(step.startedAt ? step.reserveMicros : 0),0),run.currency)} · 实际费用未知</p>
-      <ol class="mh-run-steps">${run.steps.map(step => `<li><strong>${e(step.model)} / ${e(step.caseId)}</strong> · ${state[step.status]}
+      <ol class="mh-run-steps">${run.steps.map(step => `<li><strong>${e(operationLabels[catalog.cases.find(item=>item.id===step.caseId)?.operation]||'样例测试')}</strong>
+        <span class="mh-step-state">${state[step.status]}</span><small>${e(step.model)}</small>
+        <details><summary>样例信息</summary><code>${e(step.caseId)}</code>
+          ${step.result?.metrics?`<small>SHA-256 ${e(step.result.metrics.sha256)}</small>`:''}</details>
         ${step.message ? `<small>${e(step.message)}</small>` : ''}
         ${step.result?.type==='video' ? `<a class="text-btn" href="/api/jobs/${step.jobId}/result" target="_blank" rel="noopener">查看样例视频</a>` : ''}
         ${step.result?.nodeCount ? `<small>${step.result.nodeCount} 个节点 · ${e(step.result.nodeKinds.join(' / '))}</small>` : ''}
-        ${step.result?.metrics ? `<small>${step.result.metrics.width} × ${step.result.metrics.height} · SHA-256 ${e(step.result.metrics.sha256.slice(0,12))}…</small>
+        ${step.result?.metrics ? `<small>${step.result.metrics.width} × ${step.result.metrics.height}</small>
           <small>${e(checks.get(step.jobId) || '等待本机图像验证')}</small><a class="text-btn" href="/api/jobs/${step.jobId}/result" target="_blank" rel="noopener">查看样例图像</a>` : ''}</li>`).join('')}</ol></section>`;
   }
   function testEditor() {
@@ -147,7 +157,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     if (!grant) return '';
     const steps = grant.routes.flatMap(rule => rule.caseIds.map(caseId => ({rule,caseId})));
     return `<section class="mh-card"><h4>固定样例批次</h4>
-      <p class="muted">${e(channel()?.label)} · 授权于 ${time(grant.issuedAt)} · ${e(grant.id.slice(-8))}</p>
+      <p class="muted">${e(channel()?.label)} · 授权于 ${time(grant.issuedAt)} <span class="mh-grant-id">授权编号 ${e(grant.id.slice(-8))}</span></p>
       <form data-mh-form="run" data-grant="${e(grant.id)}"><fieldset class="mh-test-steps" ${disabled(batchInProgress())}>
       ${steps.map(({rule,caseId},i) => `<label class="mh-check"><input type="checkbox" name="step" value="${rule.bindingId}/${caseId}" data-cost="${rule.reserveMicros}"
         ${checked(i === 0 && !batchInProgress() && rule.remaining)} ${disabled(!rule.remaining)}> ${e(model(rule.bindingId)?.name)} ·
@@ -185,7 +195,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       ${pendingStart ? `<span role="status">${pendingStart.submitting ? '正在提交测试批次…' :
         '网关可能已接单，正在查询原批次…'}</span>` : ''}
       ${[...activeRuns.values()].map(batch => `<div class="mh-inline">
-        ${button('active-run',batchChannel(batch)+' · 在途批次',batch.id)}
+        ${button('active-run',batchChannel(batch)+' · 执行中的批次',batch.id)}
         ${button('stop','停止批次',batch.id,stopping.has(batch.id))}</div>`).join('')}
       ${checkDelayed && activeRuns.size ? '<span role="status">批次状态暂未更新，正在重试…</span>' : ''}
       ${refreshAfterRun && !activeRuns.size && !pendingStart ? '<span role="status">正在核对批次用量…</span>' : ''}</div>`;
@@ -194,7 +204,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     return JSON.stringify([pendingStart?.submitting,[...activeRuns.keys()],[...stopping],checkDelayed]);
   }
   function records() {
-    if (job) return `<section class="mh-card"><h3>请求详情</h3><p class="mh-break">${e(job.id)}</p><p>
+    if (job) return `<section class="mh-card"><h3>请求详情</h3><p>
       ${e(job.routeSnapshot?.channelLabel || '环境渠道')} · ${e(job.routeSnapshot?.upstreamModel || job.model)} · ${e(state[job.status] || job.status)}</p>
       <p>${time(job.createdAt)} · ${job.finishedAt ? Math.max(0,job.finishedAt-job.createdAt)+' 毫秒' : '等待完成'}</p>
       ${job.billing ? `<dl class="mh-budget-totals">${job.billing.estimated != null ?
@@ -204,7 +214,8 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       ${job.result?.type === 'image' ? `<a class="text-btn" href="/api/jobs/${e(job.id)}/result" target="_blank" rel="noopener">打开图像结果</a>` : ''}
       ${job.result?.type === 'video' ? `<a class="text-btn" href="/api/jobs/${e(job.id)}/result" target="_blank" rel="noopener">打开视频结果</a>` : ''}
       ${job.result?.nodes ? `<ul>${job.result.nodes.map(node => `<li>${e(node.kind)} · ${e(node.text)}</li>`).join('')}</ul>` : ''}
-      ${button('back-records','返回记录')}</section>`;
+      ${button('back-records','返回记录')}
+      <details class="mh-id"><summary>请求编号</summary><code class="mh-break">${e(job.id)}</code></details></section>`;
     const select = (name,label,options) => `<label>${label}<select name="${name}">${option('','全部')}${options.map(([id,text])=>option(id,text,filters[name])).join('')}</select></label>`;
     return `<h3>调用记录</h3><form class="mh-usage-filters" data-mh-form="usage">
       ${select('purpose','用途',[['create','创作'],['test','测试'],['legacy','环境渠道']])}
@@ -229,7 +240,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     const unlocked = !!catalog && vaultUnlocked();
     root.innerHTML = `<div class="mh-head">${unlocked ? `<nav class="mh-navigation">${[['channels','渠道'],['grants','额度与测试'],['usage','记录']]
       .map(([id,name]) => `<button type="button" data-mh="tab" data-id="${id}" aria-current="${page===id}">${name}</button>`).join('')}</nav>` : ''}
-      <span class="mh-env">${status?.evidence === 'fixture' ? '本地 fixture · 无外部费用' : '本机模型网关'}</span>
+      <span class="mh-env">${status?.evidence === 'fixture' ? '本地测试 · 无外部费用' : '本机模型服务'}</span>
       ${unlocked ? button('lock','锁定凭据库') : '<span>凭据库已锁定</span>'}</div>
       <div class="mh-message" role="status" tabindex="-1">${e(notice)}</div>
       ${unlocked ? `<div class="mh-layout"><aside class="mh-sidebar">${channelSidebar({catalog,selected,draft,dirty,manual})}</aside>

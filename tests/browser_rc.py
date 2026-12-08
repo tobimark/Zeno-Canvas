@@ -45,6 +45,7 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
     page.locator('[data-sketch]').click()
     expect(page.locator('#mode')).to_have_value('image.generate')
     click(page,'request-preview')
+    page.locator(".request-brief + details > summary").click()
     req=json.loads(page.locator('.json-view').first.inner_text())
     assert len(req['referenceIds'])==1 and req['sourceId'] is None
     page.keyboard.press('Escape')

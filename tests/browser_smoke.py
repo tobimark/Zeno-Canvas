@@ -18,6 +18,7 @@ with sync_playwright() as p:
     r=page.locator('[data-obj="source"]').bounding_box()
     page.mouse.move(r['x']+r['width']*.3,r['y']+r['height']*.48);page.mouse.down();page.mouse.move(r['x']+r['width']*.85,r['y']+r['height']*.76,steps=8);page.mouse.up()
     page.locator('[data-act="request-preview"]').click()
+    page.locator(".request-brief + details > summary").click()
     req=json.loads(page.locator('.json-view').first.inner_text());assert req['operation']=='image.edit' and len(req['annotations'])==2
     with page.expect_download() as mask:page.locator('[data-act="download-mask"]').click()
     assert mask.value.suggested_filename.endswith('.png')

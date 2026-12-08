@@ -99,6 +99,7 @@ with sync_playwright() as p:
     page.locator("#creative-context").fill("保留自然光与室内材质")
     page.get_by_role("button", name="保存", exact=True).click()
     click(page, "request-preview")
+    page.locator(".request-brief + details > summary").click()
     req = json.loads(page.locator(".json-view").first.inner_text())
     assert req["sourceId"] == "source"
     assert req["creativeContext"] == "保留自然光与室内材质"

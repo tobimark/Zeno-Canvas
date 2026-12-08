@@ -166,6 +166,7 @@ def exercise(browser, url, folder, width, height):
 
     page.locator("#model").select_option(a)
     click(page,"request-preview")
+    page.locator(".request-brief + details > summary").click()
     preview=json.loads(page.locator(".json-view").first.inner_text())
     assert preview["target"]["channelLabel"]=="QA-A"
     assert preview["referenceIds"]==["qa-ref-one","qa-ref-two"]

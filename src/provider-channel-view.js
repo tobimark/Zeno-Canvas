@@ -7,7 +7,7 @@ export function channelSidebar({catalog,selected,draft,dirty,manual}) {
     ${catalog.channels.map(channel => {
       const provider = catalog.templates.find(template => template.id === channel.providerId);
       return `<button type="button" class="mh-channel" data-mh="channel" data-id="${e(channel.id)}" aria-current="${selected === channel.id}">
-        <strong>${e(channel.label)}</strong><small>${e(provider.name)} · ${channel.enabled ? (channel.configured ? 'Key 已保存' : '缺少 Key') : '已停用'}</small>
+        <strong>${e(channel.label)}</strong><small>${e(provider.name)}<span class="mh-key-state">${channel.enabled ? (channel.configured ? 'Key 已保存' : '缺少 Key') : '已停用'}</span></small>
       </button>`;
     }).join('')}
     <button type="button" class="mh-channel" data-mh="choose" data-id="mock">
@@ -34,18 +34,18 @@ function connection({draft,template,probe}) {
       <label>渠道名称<input name="label" maxlength="48" value="${e(draft.label)}" placeholder="例如 方舟·创作" required></label>
       <label>API Key<input name="key" type="password" maxlength="512" autocomplete="off"
         placeholder="${draft.configured ? '输入新 Key 可替换' : '输入此渠道的 Key'}"></label>
-      ${compatible ? `<label class="mh-field-wide">基础地址 · Endpoint<input type="url" name="endpoint" required maxlength="256"
+      ${compatible ? `<label class="mh-field-wide">基础地址<input type="url" name="endpoint" required maxlength="256"
         placeholder="https://api.example.com/v1" value="${e(draft.endpoint)}"></label>` : ''}
     </div>
     <div class="mh-panel-actions mh-probe">
       <small>${draft.configured ? 'Key 已加密保存' : 'Key 尚未保存'}</small>
       ${button('probe','测试连接','',!draft.id || !draft.enabled || template.probe && !draft.configured)}
       ${template.probe ? button('models','拉取模型','',!draft.id || !draft.enabled || !draft.configured) : ''}
-      ${probe ? `<p class="mh-probe-result">${e(probe.message)} · ${time(probe.at)}${probe.lastSuccessAt ? ' · 上次成功 '+time(probe.lastSuccessAt) : ''}</p>` : ''}
+      ${probe ? `<p class="mh-probe-result">${e(probe.message)} <time>${time(probe.at)}</time>${probe.lastSuccessAt ? ' · 上次成功 '+time(probe.lastSuccessAt) : ''}</p>` : ''}
     </div>
     <details class="mh-channel-options" data-mh-section="connection-${e(draft.id || template.id)}"><summary>连接选项</summary>
       ${compatible ? '<p class="muted">使用受信任的公网 HTTPS 服务。测试连接会将 Key 发给这个地址。更换地址时请重新填写 Key。</p>' : ''}
-      <div class="mh-inline"><label>渠道并发上限<select name="concurrency">${Array.from({length:8},(_,i)=>
+      <div class="mh-inline"><label>同时运行的任务上限<select name="concurrency">${Array.from({length:8},(_,i)=>
         option(i+1,i+1+' 个任务',draft.concurrency??2)).join('')}</select></label>
         ${draft.configured ? button('clear','清除 Key') : ''}</div>
     </details>
@@ -59,7 +59,7 @@ function modelEditor({row,index,template,draft,desc,isDefault}) {
   const checks = desc?.recentChecks || [];
   return `<article class="mh-binding">
     <div class="mh-model-head">
-      <div class="mh-model-name"><strong>${e(row.label)}</strong><small>${e(row.upstreamModel)}</small>
+      <div class="mh-model-name"><strong>${e(row.label)}</strong>
         <small>${e(preset.operations.map(op => operationLabels[op]).join(' / '))} · ${preset.references} 张参考图</small></div>
       <div class="mh-model-actions">
         ${available ? button('choose','在画布使用',row.id,false,desc?.ready ? 'secondary' : 'primary') : ''}
@@ -68,6 +68,7 @@ function modelEditor({row,index,template,draft,desc,isDefault}) {
       </div>
     </div>
     <details class="mh-model-options" ${row.id ? `data-mh-section="model-${e(row.id)}"` : 'open'}><summary>模型选项</summary>
+      <small>模型标识　${e(row.upstreamModel)}</small>
       <div class="mh-fields">
         <label>显示名称<input name="label-${index}" value="${e(row.label)}" maxlength="48" required></label>
         <label class="mh-check"><input type="checkbox" name="enabled-${index}" ${checked(row.enabled)} ${disabled(candidate)}> 启用</label>
@@ -116,7 +117,7 @@ export function channelEditor({catalog,draft,model,probe,manual}) {
     </div>
     ${connection({draft,template,probe})}
     <section class="mh-panel">
-      <div class="mh-panel-head"><h4>模型</h4><small>${draft.bindings.length} 个</small></div>
+      <div class="mh-panel-head"><h4>模型<span class="count">${draft.bindings.length}</span></h4></div>
       <div class="mh-bindings">${draft.bindings.map((row,index) => modelEditor({
         row,index,template,draft,desc:model(row.id),isDefault:catalog.defaultBindingId === row.id
       })).join('')}</div>

@@ -30,7 +30,7 @@ with TemporaryDirectory() as tmp, gateway(tmp,delay_ms=2300) as url, sync_playwr
         click(page,'run')
     page.reload()
     expect(page.locator('.job-row')).to_contain_text('已完成',timeout=20000)
-    expect(page.locator('.job-row')).to_contain_text('fixture')
+    expect(page.locator('.job-row')).to_contain_text('本地测试')
     click(page,'media')
     page.wait_for_function('()=>document.querySelector("video")?.videoWidth===320')
     page.locator('video').evaluate('v=>v.play()')

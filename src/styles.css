@@ -1,15 +1,24 @@
-/* System fonts keep project files and the offline workbench independent of web fonts. */
+@font-face {
+ font-family:Manrope;src:url("../assets/fonts/Manrope.woff2") format("woff2");
+ font-weight:200 800;font-display:swap;
+}
+@font-face {
+ font-family:"Zeno SC";src:url("../assets/fonts/ZenoSC.woff2") format("woff2");
+ font-weight:100 900;font-display:swap;
+}
 :root {
- --font-ui: "Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
- --font-display: "Space Grotesk","Segoe UI Variable Display","Segoe UI",var(--font-ui);
- --font-mono: "IBM Plex Mono","Cascadia Mono",Consolas,ui-monospace,monospace;
- --canvas:#101110; --surface:#191b19; --raised:#242724; --hover:#30342f; --line:#363b35;
- --ink:#f3f5f2; --muted:#aeb6ac; --accent:#b7fa52; --accent-soft:#28361e; --protect:#b2bfff;
+ --font-ui:Manrope,"Zeno SC","PingFang SC","Microsoft YaHei UI",sans-serif;
+ --font-display:var(--font-ui);
+ --font-mono:"Cascadia Mono",Consolas,ui-monospace,monospace;
+ --canvas:#101113; --surface:#1b1c1f; --raised:#26272b; --hover:#303136; --line:#36373b;
+ --ink:#f3f4f6; --muted:#a9abb3; --accent:#b4f653; --accent-soft:#2b381f; --protect:#b2bfff;
+ --edge:#ffffff16; --subtle:#888b94; --field:#141518;
+ --shadow:0 12px 32px #0004,0 2px 6px #0003,inset 0 1px #ffffff04; --top:58px;
  --gap-sm:4px; --gap:8px; --gap-lg:16px; --radius-sm:5px; --radius:8px; --radius-lg:12px;
- --shadow:0 2px 6px #0002,0 8px 26px #0004; --top:54px;
- --type-small:12px; --type-body:13px; --type-title:16px; --weight-medium:600;
+
+ --type-small:12px; --type-body:13px; --type-title:17px; --weight-medium:600;
  color:var(--ink); background:var(--canvas); font:var(--type-body) var(--font-ui);
- font-synthesis:none; color-scheme:dark; scrollbar-width:thin; scrollbar-color:#484e47 transparent;
+ font-synthesis:none; color-scheme:dark; scrollbar-width:thin; scrollbar-color:#494950 transparent;
 }
 html,body,#app,button,summary,svg,img,label { -webkit-user-select:none; user-select:none; }
 input,textarea,[contenteditable]:not([contenteditable=false]),pre,code,output,.job-row :is(p,small,strong),
@@ -82,7 +91,7 @@ button[hidden],[hidden]{display:none!important}
 .card-head strong{font-weight:600;max-width:90%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .card-meta{font-size:9px;color:var(--muted);margin-left:auto}
 .card-text{font-size:12.5px;line-height:1.65;color:var(--ink);overflow:hidden;overflow-wrap:anywhere;white-space:normal;flex:1;min-height:0}
-.kind-note{background:var(--raised)!important;border-color:var(--raised)!important;padding:9px 13px!important;gap:3px!important}
+.kind-note{padding:9px 13px;gap:3px}
 .kind-note .card-head{color:var(--muted);font-size:10px}
 .kind-note .card-head>span{color:var(--muted)}
 .kind-note .card-text{font-size:11px;color:var(--muted);line-height:1.35}
@@ -284,7 +293,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .canvas-object.kind-frame { background: #191b19; border-radius: 6px; }
 .canvas-object.kind-frame.selected { background: #1d2419; }
 .frame-title { color: var(--ink); }
-.kind-note { background: #252319 !important; border-color: #3d3929 !important; }
+.kind-note { background:transparent; border-color:transparent; }
 .kind-note .card-text { color: #d3c7a6; }
 .object-label { color: var(--ink); }
 .chip.primary-chip, .inspector-tabs button.active, .object-row.active, .menu-row.active {
@@ -443,7 +452,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .coverage-stats i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 7px; background: var(--accent); }
 .coverage-stats [data-coverage-overlap] i { background: #9daefe; }
 button[data-act="selection-coverage"][aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
-.effective-operation { margin-left: auto; flex-shrink: 0; color: var(--ink); font-size: 12px; }
 .empty-canvas { position:absolute; top:37%; left:50%; transform:translate(-50%,-50%); display:grid; gap:16px; color:var(--muted); font-size:var(--type-small); }
 .empty-canvas[hidden] { display: none; }
  .empty-canvas>div { display:flex; align-items:center; gap:10px; }
@@ -544,7 +552,6 @@ input[type=checkbox] { accent-color: var(--accent); }
  .topbar .quiet-btn { width:28px; }
  .inspector { bottom:62px; }
  .composer-controls { gap:4px; }
- .effective-operation { font-size:11px; }
  .empty-canvas { top:28%; }
 }
 @media (prefers-reduced-motion:reduce) {

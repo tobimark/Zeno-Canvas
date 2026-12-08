@@ -1,0 +1,421 @@
+[unit]
+
+> zeno-canvas@1.0.0-rc.2 test
+> node --test tests/*.test.mjs
+
+TAP version 13
+# Subtest: strict composite preserves decoded protected RGBA and respects soft selected edges
+ok 1 - strict composite preserves decoded protected RGBA and respects soft selected edges
+  ---
+  duration_ms: 1.9946
+  type: 'test'
+  ...
+# Subtest: transport fitting preserves original aspect and centers the padded axes
+ok 2 - transport fitting preserves original aspect and centers the padded axes
+  ---
+  duration_ms: 0.2789
+  type: 'test'
+  ...
+# Subtest: archived versions remain available after canvas deletion, with safe size-compatible merge set
+ok 3 - archived versions remain available after canvas deletion, with safe size-compatible merge set
+  ---
+  duration_ms: 2.8717
+  type: 'test'
+  ...
+# Subtest: OpenAI contract uses source first and multipart alpha mask, Seedream uses single-output reference JSON
+ok 4 - OpenAI contract uses source first and multipart alpha mask, Seedream uses single-output reference JSON
+  ---
+  duration_ms: 23.2807
+  type: 'test'
+  ...
+# Subtest: Seedream 4.0 uses the activated revision and one output with prompt-guided image editing
+ok 5 - Seedream 4.0 uses the activated revision and one output with prompt-guided image editing
+  ---
+  duration_ms: 0.666
+  type: 'test'
+  ...
+# Subtest: structured canvas output rejects unexpected operations and accepts editable nodes
+ok 6 - structured canvas output rejects unexpected operations and accepts editable nodes
+  ---
+  duration_ms: 0.4761
+  type: 'test'
+  ...
+# Subtest: gateway enforces same origin, authorization, idempotency, durable budget, cancellation and timeout
+ok 7 - gateway enforces same origin, authorization, idempotency, durable budget, cancellation and timeout
+  ---
+  duration_ms: 234.917
+  type: 'test'
+  ...
+# Subtest: single-model acceptance mode blocks other externally configured models
+ok 8 - single-model acceptance mode blocks other externally configured models
+  ---
+  duration_ms: 10.1876
+  type: 'test'
+  ...
+# Subtest: model ceilings independently reserve and recover authorized calls
+ok 9 - model ceilings independently reserve and recover authorized calls
+  ---
+  duration_ms: 87.7714
+  type: 'test'
+  ...
+# Subtest: one operation plan preserves binding text and rejects unsupported scope before submission
+ok 10 - one operation plan preserves binding text and rejects unsupported scope before submission
+  ---
+  duration_ms: 2.6974
+  type: 'test'
+  ...
+# Subtest: combined v1 backup keeps canvas bytes and an intentionally empty timeline
+ok 11 - combined v1 backup keeps canvas bytes and an intentionally empty timeline
+  ---
+  duration_ms: 6.4967
+  type: 'test'
+  ...
+# Subtest: candidate lanes respect per-channel order, cancellation and two workers
+ok 12 - candidate lanes respect per-channel order, cancellation and two workers
+  ---
+  duration_ms: 9.7693
+  type: 'test'
+  ...
+# Subtest: candidate costs preserve currencies and exact micro-units
+ok 13 - candidate costs preserve currencies and exact micro-units
+  ---
+  duration_ms: 0.5894
+  type: 'test'
+  ...
+# Subtest: manual canvas access is explicit, isolated per binding, and cleared by rotation or budgeted creation
+ok 14 - manual canvas access is explicit, isolated per binding, and cleared by rotation or budgeted creation
+  ---
+  duration_ms: 2122.4716
+  type: 'test'
+  ...
+# Subtest: demo schema and import roundtrip
+ok 15 - demo schema and import roundtrip
+  ---
+  duration_ms: 7.5256
+  type: 'test'
+  ...
+# Subtest: reject malicious or malformed import
+ok 16 - reject malicious or malformed import
+  ---
+  duration_ms: 1.61
+  type: 'test'
+  ...
+# Subtest: coordinates unaffected by scaled visual geometry
+ok 17 - coordinates unaffected by scaled visual geometry
+  ---
+  duration_ms: 1.5417
+  type: 'test'
+  ...
+# Subtest: edge point bounds clipped
+ok 18 - edge point bounds clipped
+  ---
+  duration_ms: 0.5088
+  type: 'test'
+  ...
+# Subtest: frame descendants and grouping
+ok 19 - frame descendants and grouping
+  ---
+  duration_ms: 1.0473
+  type: 'test'
+  ...
+# Subtest: history is transactional
+ok 20 - history is transactional
+  ---
+  duration_ms: 0.8804
+  type: 'test'
+  ...
+# Subtest: request uses canonical annotations and references
+ok 21 - request uses canonical annotations and references
+  ---
+  duration_ms: 0.66
+  type: 'test'
+  ...
+# Subtest: unconfigured providers fail explicitly
+ok 22 - unconfigured providers fail explicitly
+  ---
+  duration_ms: 0.4904
+  type: 'test'
+  ...
+# Subtest: mock textual operation is explicitly labelled
+ok 23 - mock textual operation is explicitly labelled
+  ---
+  duration_ms: 1158.7997
+  type: 'test'
+  ...
+# Subtest: mock can be cancelled
+ok 24 - mock can be cancelled
+  ---
+  duration_ms: 3.9432
+  type: 'test'
+  ...
+# Subtest: A08 calculates mixed-route budget with integer microunits and rejects malformed money
+ok 25 - A08 calculates mixed-route budget with integer microunits and rejects malformed money
+  ---
+  duration_ms: 3.2216
+  type: 'test'
+  ...
+# Subtest: A06 A07 A08 test authority is isolated, overlap is atomic and only one of ten spends the last available call
+ok 26 - A06 A07 A08 test authority is isolated, overlap is atomic and only one of ten spends the last available call
+  ---
+  duration_ms: 1909.7956
+  type: 'test'
+  ...
+# Zeno gateway: local processing failure
+# Subtest: A06 A09 failed disk write preserves balance, while upstream failure, timeout and cancellation retain reservations
+ok 27 - A06 A09 failed disk write preserves balance, while upstream failure, timeout and cancellation retain reservations
+  ---
+  duration_ms: 1051.5708
+  type: 'test'
+  ...
+# Subtest: A16 legacy ceilings apply cumulatively across aliases, with an explicit zero stopping all paid work
+ok 28 - A16 legacy ceilings apply cumulatively across aliases, with an explicit zero stopping all paid work
+  ---
+  duration_ms: 776.5762
+  type: 'test'
+  ...
+# Zeno gateway: local processing failure
+# Subtest: A09 encoding failure leaves the ledger empty and does not send anything upstream
+ok 29 - A09 encoding failure leaves the ledger empty and does not send anything upstream
+  ---
+  duration_ms: 1105.2435
+  type: 'test'
+  ...
+# Subtest: rejected proposals never mutate the published document or advance undo
+ok 30 - rejected proposals never mutate the published document or advance undo
+  ---
+  duration_ms: 6.2629
+  type: 'test'
+  ...
+# Subtest: revision drafts, optional historical context and region intent have independent lifetimes
+ok 31 - revision drafts, optional historical context and region intent have independent lifetimes
+  ---
+  duration_ms: 6.1072
+  type: 'test'
+  ...
+# Subtest: systematic region operations retain approved metadata and protection after append and inherited replacement
+ok 32 - systematic region operations retain approved metadata and protection after append and inherited replacement
+  ---
+  duration_ms: 3.6744
+  type: 'test'
+  ...
+# Subtest: pending results preserve an independent job, reject invalid output and count every placed node
+ok 33 - pending results preserve an independent job, reject invalid output and count every placed node
+  ---
+  duration_ms: 2.0462
+  type: 'test'
+  ...
+# Subtest: Media backup round trips checked frames, videos and frame rate only
+ok 34 - Media backup round trips checked frames, videos and frame rate only
+  ---
+  duration_ms: 14.6571
+  type: 'test'
+  ...
+# Subtest: Media limits reject wrong categories, hostile MIME and invalid timing
+ok 35 - Media limits reject wrong categories, hostile MIME and invalid timing
+  ---
+  duration_ms: 1.4974
+  type: 'test'
+  ...
+# Subtest: GIF and frame archive have proper image blocks, sizes and central directory
+ok 36 - GIF and frame archive have proper image blocks, sizes and central directory
+  ---
+  duration_ms: 3.0642
+  type: 'test'
+  ...
+# Subtest: public endpoints reject literals, credentials, private IPv4, reserved networks and URL tricks
+ok 37 - public endpoints reject literals, credentials, private IPv4, reserved networks and URL tricks
+  ---
+  duration_ms: 9.3771
+  type: 'test'
+  ...
+# Subtest: compatible channel binds endpoint, capabilities and concurrency to server-side approvals
+ok 38 - compatible channel binds endpoint, capabilities and concurrency to server-side approvals
+  ---
+  duration_ms: 1162.7813
+  type: 'test'
+  ...
+# Subtest: compatible profiles send only explicit vision input or edit mask and never follow result URLs
+ok 39 - compatible profiles send only explicit vision input or edit mask and never follow result URLs
+  ---
+  duration_ms: 2.1503
+  type: 'test'
+  ...
+# Subtest: Seedance single frame uses managed allowance, returns MP4 and keeps signed URLs private
+ok 40 - Seedance single frame uses managed allowance, returns MP4 and keeps signed URLs private
+  ---
+  duration_ms: 842.9739
+  type: 'test'
+  ...
+# Zeno gateway: local processing failure
+# Subtest: A03 encrypts and authenticates the vault, retains the old revision on disk failure, clears credentials and survives restart
+ok 41 - A03 encrypts and authenticates the vault, retains the old revision on disk failure, clears credentials and survives restart
+  ---
+  duration_ms: 2836.6563
+  type: 'test'
+  ...
+# Subtest: A05 denies hostile origins and Host, handles stale edits and expires each in-memory session
+ok 42 - A05 denies hostile origins and Host, handles stale edits and expires each in-memory session
+  ---
+  duration_ms: 1627.0216
+  type: 'test'
+  ...
+# Subtest: A01 same-template aliases produce the same plans and upstream encodings for all official profiles
+ok 43 - A01 same-template aliases produce the same plans and upstream encodings for all official profiles
+  ---
+  duration_ms: 44.4877
+  type: 'test'
+  ...
+# Subtest: A02 extensions retain independent codecs, invalid registrations cannot overwrite templates
+ok 44 - A02 extensions retain independent codecs, invalid registrations cannot overwrite templates
+  ---
+  duration_ms: 1.8888
+  type: 'test'
+  ...
+# Subtest: A04 A10 A11 A18 fixed destination, probe revisions, channel key routing and secret-free public output
+ok 45 - A04 A10 A11 A18 fixed destination, probe revisions, channel key routing and secret-free public output
+  ---
+  duration_ms: 1734.2389
+  type: 'test'
+  ...
+# Subtest: A16 imported JSON and binary manifests cannot install provider authority
+ok 46 - A16 imported JSON and binary manifests cannot install provider authority
+  ---
+  duration_ms: 3.1715
+  type: 'test'
+  ...
+# Subtest: a running gateway serves one HTML, script and asset snapshot until restart
+ok 47 - a running gateway serves one HTML, script and asset snapshot until restart
+  ---
+  duration_ms: 277.3243
+  type: 'test'
+  ...
+# Subtest: A13 A15 a fixed two-sample run is serial, idempotent and only spends its own authorization
+ok 48 - A13 A15 a fixed two-sample run is serial, idempotent and only spends its own authorization
+  ---
+  duration_ms: 1601.0066
+  type: 'test'
+  ...
+# Subtest: MH-QA-03 history retains the latest batch and stable same-millisecond pages on disk
+ok 49 - MH-QA-03 history retains the latest batch and stable same-millisecond pages on disk
+  ---
+  duration_ms: 7112.9331
+  type: 'test'
+  ...
+# Subtest: A14 interrupts the second step after stop and restores the original run ID
+ok 50 - A14 interrupts the second step after stop and restores the original run ID
+  ---
+  duration_ms: 992.9167
+  type: 'test'
+  ...
+# Subtest: A14 interrupts the second step after lock and restores the original run ID
+ok 51 - A14 interrupts the second step after lock and restores the original run ID
+  ---
+  duration_ms: 1497.3682
+  type: 'test'
+  ...
+# Subtest: A14 interrupts the second step after revoke and restores the original run ID
+ok 52 - A14 interrupts the second step after revoke and restores the original run ID
+  ---
+  duration_ms: 1150.7848
+  type: 'test'
+  ...
+# Subtest: A14 interrupts the second step after expire and restores the original run ID
+ok 53 - A14 interrupts the second step after expire and restores the original run ID
+  ---
+  duration_ms: 1225.2113
+  type: 'test'
+  ...
+# Subtest: A14 interrupts the second step after restart and restores the original run ID
+ok 54 - A14 interrupts the second step after restart and restores the original run ID
+  ---
+  duration_ms: 1331.7736
+  type: 'test'
+  ...
+# Subtest: A14 interrupts the second step after upstream and restores the original run ID
+ok 55 - A14 interrupts the second step after upstream and restores the original run ID
+  ---
+  duration_ms: 1193.725
+  type: 'test'
+  ...
+# Subtest: A14 interrupts the second step after upstream-loss and restores the original run ID
+ok 56 - A14 interrupts the second step after upstream-loss and restores the original run ID
+  ---
+  duration_ms: 1151.1801
+  type: 'test'
+  ...
+# Subtest: Seedance posts a silent first frame once, polls, downloads without credentials
+ok 57 - Seedance posts a silent first frame once, polls, downloads without credentials
+  ---
+  duration_ms: 44.2025
+  type: 'test'
+  ...
+# Subtest: Seedance rejects unsafe task IDs, foreign hosts, oversized or non-MP4 downloads and failures
+ok 58 - Seedance rejects unsafe task IDs, foreign hosts, oversized or non-MP4 downloads and failures
+  ---
+  duration_ms: 10.9114
+  type: 'test'
+  ...
+# Subtest: Seedance abort stops polling without a second submission
+ok 59 - Seedance abort stops polling without a second submission
+  ---
+  duration_ms: 1.3078
+  type: 'test'
+  ...
+1..59
+# tests 59
+# suites 0
+# pass 59
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 18259.3594
+
+[rc]
+
+> zeno-canvas@1.0.0-rc.2 test:rc
+> python tests/browser_rc.py && python tests/browser_media.py && python tests/browser_video.py && python tests/browser_candidates.py && python tests/browser_model_center.py
+
+draft, removal on reload and explicit sketch passed
+poster revisions, export, compare, favorites and reload passed
+exit media, playback, export and reopen passed
+display media, playback, export and reopen passed
+Chrome media PASS 156.0.8078.4 {'zeno.zenomedia': 524052, 'zeno-sequence.gif': 100423, 'zeno-sequence.zip': 422516, 'zeno-sequence.webm': 176075}
+Seedance fixture grant, single submission, reload, MP4 playback and byte-identical download passed
+Two channels, three independent requests, original source, mixed currencies and job provenance passed
+1440x900 compatible channel fixture passed
+1440x900 manual canvas access fixture passed
+1280x720 compatible channel fixture passed
+1280x720 manual canvas access fixture passed
+
+[studio]
+.brand strong [{'familyName': 'Manrope ExtraLight', 'postScriptName': 'Manrope-ExtraLight-Medium', 'isCustomFont': True, 'glyphCount': 6}, {'familyName': 'Manrope ExtraLight', 'postScriptName': 'Manrope-ExtraLight-ExtraBold', 'isCustomFont': True, 'glyphCount': 5}]
+#project-name [{'familyName': 'Noto Sans SC Thin', 'postScriptName': 'NotoSansSC-Medium', 'isCustomFont': True, 'glyphCount': 6}]
+
+[smoke]
+Real localhost browser smoke checks passed.
+
+[design]
+Design checks passed 156.0.8078.4
+
+[alpha]
+Mock strict lock: 111,180 个变化像素 · 522,399 个保护像素 · 0 个保护像素变化
+Local merge strict lock: 110,681 个变化像素 · 522,399 个保护像素 · 0 个保护像素变化
+Browser Alpha checks passed: masks, bindings, strict lock, versions, merge, import/export, persistence, v1 migration, two viewport sizes.
+
+[integrity]
+{"draft": {"unchangedRevision": 6, "appliedRevision": 7, "officialAreaCount": 2, "optionalContextScope": "branch", "formalExportUnchanged": true, "checkpointRetainsUndo": true}, "gesture": {"exportDuringDrag": true, "cancelledDrag": true, "cancelledNewText": true}, "recovery": {"sharedProjectsRepaired": 2, "coldRead": true, "abortedImportAtomic": true, "badInlineRejected": true, "verifiedHashWrongDimensionsRejected": true, "explicitRescue": true}}
+
+[reliability]
+{"G1-01": {"original": {"id": "studio-demo", "name": "空间改造实验", "revision": 3, "recovery": null, "objects": 10, "jobs": 1, "versions": 2, "context": "来自 A 的项目约束", "assetCount": 4}, "conflict": {"id": "project_9f9848b0-7327-4552-805c-0f894c90704f", "name": "空间改造实验 · 冲突副本", "revision": 1, "recovery": null, "objects": 9, "jobs": 0, "versions": 0, "context": "来自 B 的并行项目约束", "assetCount": 3}}, "G1-02": {"accepted": 1024, "rescuedReadonly": 2048}, "G1-03": {"objects": 32, "uniqueAssets": 1, "packedBytes": 3217338, "legacyBytes": 136824367, "assetSha256": "59b15356bdaba899da24bc6a29d599414618288e30ce092ff55a977f7b5cb9ad"}, "recovery": {"revisionBeforeAbort": 2, "initial": 1, "checkpoint": {"id": "studio-demo", "name": "空间改造实验", "revision": 3, "recovery": "最新记录无法读取，已打开上一份有效检查点。另存副本后可以继续编辑。", "objects": 9, "jobs": 0, "versions": 0, "context": "检查点保留", "assetCount": 3}}, "G1-11": {"nonFixtureRefused": true, "posts": 0}, "G1-04": [{"size": [320, 90], "zoom": "fit", "visible": 14.400000312111592, "covered": 16, "nominal": 14.399999999999999}, {"size": [320, 90], "zoom": "zoom-in", "visible": 14.399997941733588, "covered": 16, "nominal": 14.399999999999999}, {"size": [90, 320], "zoom": "fit", "visible": 4.05, "covered": 6, "nominal": 4.05}, {"size": [90, 320], "zoom": "zoom-in", "visible": 4.049999907210067, "covered": 6, "nominal": 4.05}, {"size": [128, 128], "zoom": "fit", "visible": 5.7600001248446375, "covered": 6, "nominal": 5.76}, {"size": [128, 128], "zoom": "zoom-in", "visible": 5.760000080917817, "covered": 6, "nominal": 5.76}], "G1-08-10": {"restoredTitle": "G1-renamed · 分支\n模拟结果", "annotationRects": 1, "fitsBesideInspector": true}, "G1-09": {"uiCase": "archived original result", "pixelZoom": 100, "overlayToggle": true, "revisionAction": true}}
+
+[performance]
+{"chrome": "156.0.8078.4", "viewport": [1440, 900], "images": 100, "pixelsPerImage": [192, 192], "importBytes": 4736903, "importAndSaveMs": 360, "dragSamples": 47, "dragFrameP50Ms": 16.7, "dragFrameP95Ms": 16.8, "dragSaveMs": 200, "exportMs": 486, "reopenMs": 342, "longTasks": [], "sameNodes": true}
+
+[admin]
+1440×900 MH-01 delivered fixture loop passed
+1280×720 MH-01 delivered fixture loop passed
+
+[batch]
+1280x720: MH-QA-08 through MH-QA-10 passed
+1440x900: MH-QA-08 through MH-QA-10 passed

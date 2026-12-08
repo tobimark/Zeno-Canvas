@@ -55,7 +55,8 @@ def check(browser, width, height):
     expect(page.locator(".preview-foot output")).to_have_text("125%")
     with page.expect_download() as downloaded:
         page.locator("#preview-download").click()
-    assert downloaded.value.suggested_filename.endswith(".svg")
+    assert downloaded.value.suggested_filename.endswith(".jpg")
+    assert downloaded.value.path().read_bytes() == Path("assets/sunlit-room.jpg").read_bytes()
     page.keyboard.press("Escape")
     src.dblclick()
     expect(page.locator(".image-view")).to_be_visible()

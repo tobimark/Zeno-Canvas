@@ -47,3 +47,25 @@
   .zeno-media .zm-controls button {padding-inline:6px}
   .zeno-media [data-id=library] {grid-template-columns:minmax(0,1fr)}
 }
+
+.zeno-media .zm-stage { background:#0d0e10; padding:14px; }
+.zeno-media .zm-stage strong { font-size:21px; font-weight:540; }
+.zeno-media .zm-stage p { font-size:13px; color:var(--muted); }
+.zeno-media aside { background:var(--field); }
+.zeno-media .zm-add { border:1px dashed #52545b; color:#d5d7de; background:transparent; }
+.zeno-media .zm-add:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
+.zeno-media [data-id=library] button { padding:0; background:none; }
+.zeno-media button img { border-radius:4px; background:var(--canvas); }
+.zeno-media button[data-action=play] { background:var(--accent-soft); color:var(--accent); min-width:70px; }
+.zeno-media .zm-controls { padding:8px 15px; }
+.zeno-media .zm-controls button { border-radius:7px; color:#d4d7dd; }
+.zeno-media [data-action=remove]:hover:not(:disabled) { color:#ffa49a; }
+.zeno-media [data-id=strip] { gap:5px; padding:4px 16px 10px; scrollbar-width:thin; }
+.zeno-media [data-id=strip] button { position:relative; padding:2px; background:transparent; border-radius:6px; }
+.zeno-media [data-id=strip] img { margin:0; }
+.zeno-media [data-id=strip] span { position:absolute; bottom:5px; left:5px; background:#101114d9; border-radius:3px; padding:1px 5px; font-size:10px; font-variant-numeric:tabular-nums; }
+.zeno-media [data-id=strip] button.zm-selected { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.zeno-media [data-id=strip] button.zm-selected span { background:var(--accent); color:var(--canvas); }
+.zeno-media footer { padding:12px 18px; gap:12px; }
+.zeno-media [data-id=counter] { color:var(--ink); font-weight:550; }
+.zeno-media [data-id=duration] { font-variant-numeric:tabular-nums; }

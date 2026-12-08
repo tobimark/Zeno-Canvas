@@ -6,6 +6,7 @@ import {normalizePoint,rectFrom,rasterizeAnnotations,loadImage,brushDiameter,sou
 import {MODELS,buildRequest,executeRequest} from './providers.js';
 import {loadProjectEntry,saveProject,listProjects,activateProject,readWorkspace,saveWorkspace} from './storage.js';
 import {icon} from './icons.js';
+import {installTooltips} from './tooltips.js';
 import {composeSelection,editableAreas,inspectImages,selectionMask,selectionPreview} from './precision.js';
 import {refreshModels,recoverRemote,localDefaultModel,vaultUnlocked,gatewayEvidence} from './remote.js';
 import {mountProviderSettings} from './provider-settings.js';
@@ -23,7 +24,8 @@ import {chooseCandidates,eligible,dispatchCandidates} from './candidates.js';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const attr=esc;const btn=(action,ico,label='',extra='')=>`<button type="button" class="icon-btn ${extra}" data-act="${action}" title="${attr(label)}" aria-label="${attr(label)}">${icon(ico)}</button>`;
-const toolbar=[['select','cursor','选择','V'],['hand','hand','平移','H'],['text','text','文本','T'],['note','note','便签','N'],['image','image','导入图片','I'],['rect','square','矩形','R'],['ellipse','circle','椭圆','E'],['stroke','pen','画笔','P'],['arrow','arrow','箭头','A'],['frame','frame','分组框','F'],['annotate','scan','AI 视觉标注','M']];
+const toolbar=[['select','cursor','选择','V'],['hand','hand','平移','H'],['text','text','文本','T'],['note','note','便签','N'],['image','image','导入图片','I'],['rect','square','矩形','R'],['ellipse','circle','椭圆','E'],['stroke','pen','画笔','P'],['arrow','arrow','箭头','A'],['frame','frame','分组框','F'],['annotate','scan','绘制选区','M']];
+const extraToolIds=['note','arrow','frame'];
 const annotationTools=[['ellipse','circle','圈选'],['rect','square','矩形框选'],['brush','brush','涂抹'],['lasso','lasso','自由圈选'],['point','point','点选'],['arrow','arrow','箭头标注']];
 const modes=[['auto','自动识别'],...Object.entries(operationLabels)];
 let project;let history;let selection=new Set();let explicitRefs=new Set();let activeSource=null;let targetPinned=false;let annoRole='edit';let replacingRegion=null;let expanded=true;let tool='select';let annoTool='ellipse';let view={x:0,y:0,z:1};let pointer=null;let draft=null;let prompt='将圈选的沙发改为浅米色布艺，其他保持不变。';let mode='auto';let model='mock';let ratio='auto';let busy=null;let panel='';let tab='objects';let showAnnotMenu=false;let space=false;let copyBuffer=[];let saveChain=Promise.resolve();let saveTimer;let saveGeneration=0;let switching=false;let toastTimer;
@@ -32,9 +34,9 @@ const topAction=(id,glyph,label,attributes='')=>
  `<button class="quiet-btn" data-act="${id}" title="${label}" aria-label="${label}" ${attributes}>${icon(glyph,17)}<span>${label}</span></button>`;
 app.innerHTML=`
 <header class="topbar">
- <div class="brand"><img src="assets/zeno-symbol.svg" alt="" draggable="false"/><strong>Zeno Canvas</strong></div>
+ <div class="brand"><img src="assets/zeno-symbol.svg" alt="" draggable="false"/><strong>Zeno <span>Canvas</span></strong></div>
  <div class="top-divider"></div>
- <button class="project-name" data-act="project-menu" aria-haspopup="dialog">${icon('folder',17)}<span id="project-name"></span>${icon('chevron',13)}</button>
+ <button class="project-name" data-act="project-menu" aria-haspopup="dialog"><span id="project-name"></span>${icon('chevron',13)}</button>
  <div class="save-state" id="save-state" role="status"><span class="status-dot"></span>本地保存</div>
  <div class="top-spacer"></div>
  <nav aria-label="创作资源">${topAction('examples','explore','创作示例')}${topAction('gallery','gallery','素材库')}${topAction('media','video','动画与视频')}</nav>
@@ -44,22 +46,45 @@ app.innerHTML=`
 </header>
 <main id="viewport" tabindex="0" aria-label="无限画布"><div id="world"></div>
  <div class="empty-canvas" id="empty-canvas" hidden>
-  <div class="empty-heading"><strong>从哪里开始？</strong>${btn('dismiss-empty','x','关闭提示')}</div>
+  <div class="empty-heading"><img src="assets/zeno-symbol.svg" alt=""><strong>从一张画布开始</strong>${btn('dismiss-empty','x','关闭提示')}</div>
   <div><button class="quiet-btn" data-act="empty-prompt">${icon('spark',18)} 描述画面</button>
   <button class="quiet-btn" data-act="empty-import">${icon('image',18)} 导入图片</button></div>
   <span>也可以直接拖入图片，或按 Ctrl + V 粘贴</span>
  </div><div id="marquee" hidden></div></main>
-<aside id="tools" class="toolbar" aria-label="画布工具"></aside><div id="annot-menu" class="popover" hidden></div>
+<aside id="tools" class="toolbar" aria-label="画布工具"></aside>
+<div id="extra-tools" popover class="popover">${toolbar.filter(([id])=>extraToolIds.includes(id)).map(([id,glyph,label,key])=>
+ `<button class="menu-row" data-tool="${id}">${icon(glyph,17)}<span>${label}</span><kbd>${key}</kbd></button>`).join('')}</div>
+<div id="annot-menu" class="popover" hidden></div>
 <div id="floating" class="object-toolbar" role="group" aria-label="所选对象" hidden></div>
 <div id="context-menu" class="popover" role="menu" aria-label="画布快捷操作" hidden></div>
 <div class="hint-bar" id="hint-bar" hidden></div>
-<section class="composer" id="composer" aria-label="AI 指令面板"><div class="composer-head"><div class="composer-title">${icon('spark',17)}<strong>创作指令</strong><span class="tiny-sep"></span><span class="mock-label" id="mock-label">本地模拟</span></div><button class="text-btn" data-act="request-preview">${icon('file',14)} 请求预览</button></div><div id="context-chips" class="chips"></div><textarea id="prompt" aria-label="创作指令" maxlength="3000" placeholder="描述想要生成、修改或整理的内容…" rows="2" spellcheck="false"></textarea><div class="composer-foot"><div class="composer-controls"><div class="select-wrap">${icon('spark',15)}<select id="mode" aria-label="任务类型">${modes.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('')}</select></div><span class="tiny-sep"></span><div class="select-wrap"><select id="model" aria-label="模型">${MODELS.map(m=>`<option value="${m.id}">${m.name}${m.ready?'':' · 待接入'}</option>`).join('')}</select></div><div class="select-wrap ratio-wrap"><select id="ratio" aria-label="比例"><option value="auto">原图比例</option><option value="1:1">1:1</option><option value="16:9">16:9</option><option value="9:16">9:16</option></select></div></div><button class="send-btn" data-act="run" id="run-button" aria-label="执行指令" title="执行指令">${icon('send',20)}</button></div><div id="job-progress" role="status" class="job-progress" hidden></div></section>
+<section class="composer" id="composer" aria-label="AI 指令面板">
+ <div class="composer-head">
+  <div id="context-chips" class="chips"></div>
+  <button class="text-btn" data-act="request-preview" title="预览发送内容" aria-label="请求预览">${icon('file',16)}<span>请求预览</span></button>
+ </div>
+ <textarea id="prompt" aria-label="创作指令" maxlength="3000" placeholder="描述想要生成、修改或整理的内容…" rows="1" spellcheck="false"></textarea><div class="composer-foot"><div class="composer-controls"><div class="select-wrap">${icon('spark',15)}<select id="mode" aria-label="任务类型">${modes.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('')}</select></div><span class="tiny-sep"></span><div class="select-wrap model-choice">${icon('layers',15)}<select id="model" aria-label="模型">${MODELS.map(m=>`<option value="${m.id}">${m.name}${m.ready?'':' · 待接入'}</option>`).join('')}</select><span class="mock-label" id="mock-label"></span></div><div class="select-wrap ratio-wrap"><select id="ratio" aria-label="比例"><option value="auto">原图比例</option><option value="1:1">1:1</option><option value="16:9">16:9</option><option value="9:16">9:16</option></select></div></div><button class="send-btn" data-act="run" id="run-button" aria-label="执行指令" title="执行指令">${icon('send',20)}</button></div><div id="job-progress" role="status" class="job-progress" hidden></div></section>
 <div class="bottom-left"><div class="nav-controls">${btn('undo','undo','撤销 Ctrl+Z')}${btn('redo','redo','重做 Ctrl+Shift+Z')}<span class="tiny-sep"></span>${btn('zoom-out','minus','缩小')}<button id="zoom-label" class="zoom-label" data-act="fit" title="适应画布">100%</button>${btn('zoom-in','plus','放大')}${btn('fit','fit','适应全部对象')}</div></div>
 <div class="mini-map" id="minimap" title="点击定位画布"></div>
 <aside class="inspector" id="inspector" hidden></aside><div id="modal-root"></div><div class="toast" id="toast" role="status" hidden></div>
 <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><input id="project-input" type="file" accept="application/json,.json,.zeno" hidden>
 `;
 const vp=$('#viewport'), world=$('#world');
+installTooltips(app);
+if(CSS.supports('appearance:base-select')){
+ const glyphs={auto:'spark','image.generate':'image','image.edit':'scan','text.generate':'text','video.generate':'video',diagram:'group',layout:'align'};
+ for(const option of $('#mode').options){
+  option.insertAdjacentHTML('afterbegin',icon(glyphs[option.value],16));
+ }
+}
+const extraTools=$('#extra-tools');
+extraTools.addEventListener('beforetoggle',event=>{
+ if(event.newState!=='open')return;
+ const anchor=$('[popovertarget="extra-tools"]').getBoundingClientRect();
+ extraTools.style.left=anchor.right+10+'px';
+ extraTools.style.top=Math.max(8,Math.min(anchor.top-42,innerHeight-148))+'px';
+});
+extraTools.addEventListener('click',()=>extraTools.hidePopover());
 let coveragePreview;
 let objectNodes=new Map();
 let lineageLinks;
@@ -203,7 +228,14 @@ function undoRedo(action){
 function toast(msg){const t=$('#toast');t.innerHTML=`${icon('info',17)}<span>${esc(msg)}</span>`;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,2800);}
 function setTool(t){if(t!=='annotate')replacingRegion=null;tool=t;showAnnotMenu=t==='annotate';renderTools();renderFloating();renderHint();vp.dataset.tool=t;}
 function renderTools(){
- $('#tools').innerHTML=toolbar.map(([t,i,l,k],n)=>`${[2,5,10].includes(n)?'<div class="tool-divider"></div>':''}<button class="tool-btn ${tool===t?'active':''} ${t==='annotate'?'ai-tool':''}" data-tool="${t}" aria-pressed="${tool===t}" title="${l} (${k})" aria-label="${l}">${icon(i,20)}</button>`).join('');
+ const active=toolbar.find(([id])=>extraToolIds.includes(id)&&id===tool);
+ const buttons=toolbar.filter(([id])=>!extraToolIds.includes(id)&&(id!=='annotate'||activeSource||tool==='annotate'));
+ $('#tools').innerHTML=buttons.map(([id,glyph,label,key])=>
+  `${['text','rect','annotate'].includes(id)?'<div class="tool-divider"></div>':''}
+   <button class="tool-btn ${tool===id?'active':''}" data-tool="${id}" aria-pressed="${tool===id}"
+    data-tip="${label}" aria-keyshortcuts="${key}" aria-label="${label}">${icon(glyph,19)}</button>`).join('')+
+  `<button class="tool-btn ${active?'active':''}" popovertarget="extra-tools" aria-label="更多工具" data-tip="更多工具">
+    ${icon(active?.[1]||'more',19)}</button>`;
  const menu=$('#annot-menu');menu.hidden=!showAnnotMenu;menu.innerHTML=`<div class="popover-title">${annoRole==='protect'?'绘制保护区':'绘制编辑区'}</div>
  <div class="region-purpose"><button data-act="choose-edit" aria-pressed="${annoRole==='edit'}">修改</button>
  <button data-act="choose-protect" aria-pressed="${annoRole==='protect'}">${icon('protect',14)} 保留</button></div>${annotationTools.filter(([t])=>annoRole!=='protect'||!['point','arrow'].includes(t)).map(([t,i,l])=>`<button class="menu-row ${annoTool===t?'active':''}" data-anno="${t}">${icon(i,17)}<span>${l}</span>${annoTool===t?icon('check',15):''}</button>`).join('')}<div class="region-help">${annoRole==='protect'?'与编辑区重叠时，保护区内保留原始像素。':'点和箭头只标明位置。要限制修改范围，请画出选区。'}</div><div class="menu-divider"></div><button class="menu-row" data-act="clear-annotations">${icon('trash',16)} 清除选中图片标注</button>`;
@@ -239,7 +271,7 @@ function renderHint(){
  const description=annoRole==='protect'?'添加保护区':replacingRegion?'重画指定选区':annotationOperation==='replace-inherited'?'替换上轮编辑区':'添加编辑区';
  h.innerHTML=`<button class="change-tool" data-act="choose-tool" aria-haspopup="true">${icon(annoRole==='protect'?'protect':'scan',16)} <span>${description} · ${esc(annotationTools.find(t=>t[0]===annoTool)?.[2])}</span>${icon('chevron',14)}</button><button data-act="exit-annot" title="退出标注">Esc ${icon('x',13)}</button>`;
 }
-function selectionSvg(a,image){const color=a.role==='protect'?'#9caefe':a.type==='point'||a.type==='arrow'?'#f0aa68':'#b7fa52';const st=`stroke="${color}" stroke-width="2.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"`;if(a.type==='rect')return `<rect x="${a.x*1000}" y="${a.y*1000}" width="${a.w*1000}" height="${a.h*1000}" fill="${color}" fill-opacity=".08" ${st} stroke-dasharray="6 4"/>`;if(a.type==='ellipse')return `<ellipse cx="${(a.x+a.w/2)*1000}" cy="${(a.y+a.h/2)*1000}" rx="${a.w*500}" ry="${a.h*500}" fill="${color}" fill-opacity=".04" ${st}/>`;if(a.type==='point')return `<circle cx="${a.x*1000}" cy="${a.y*1000}" r="19" fill="${color}" fill-opacity=".18" ${st}/><circle cx="${a.x*1000}" cy="${a.y*1000}" r="4" fill="${color}"/>`;const pts=(a.points||[]).map(p=>`${p[0]*1000},${p[1]*1000}`).join(' ');if(a.type==='lasso')return `<polygon points="${pts}" fill="${color}" fill-opacity=".08" ${st}/>`;if(a.type==='brush'){const {pixelWidth:w,pixelHeight:h}=image;const path=sourcePoints(a.points,w,h).map(point=>point.join(',')).join(' ');return `<svg width="1000" height="1000" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${path}" stroke="${color}" stroke-opacity=".42" stroke-width="${brushDiameter(a,w)}" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>`;}if(a.type==='arrow'){const end=a.points?.at(-1)||[0,0],start=a.points?.[0]||[0,0];const ang=Math.atan2(end[1]-start[1],end[0]-start[0]);const a1=[end[0]-.035*Math.cos(ang-.5),end[1]-.035*Math.sin(ang-.5)],a2=[end[0]-.035*Math.cos(ang+.5),end[1]-.035*Math.sin(ang+.5)];return `<polyline points="${pts}" ${st} fill="none"/><polyline points="${a1[0]*1000},${a1[1]*1000} ${end[0]*1000},${end[1]*1000} ${a2[0]*1000},${a2[1]*1000}" ${st} fill="none"/>`;}return '';}
+function selectionSvg(a,image){const color=a.role==='protect'?'#9caefe':a.type==='point'||a.type==='arrow'?'#f0aa68':'#b7fa52';const st=`stroke="${color}" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"`;if(a.type==='rect')return `<rect x="${a.x*1000}" y="${a.y*1000}" width="${a.w*1000}" height="${a.h*1000}" fill="${color}" fill-opacity=".08" ${st} stroke-dasharray="6 4"/>`;if(a.type==='ellipse')return `<ellipse cx="${(a.x+a.w/2)*1000}" cy="${(a.y+a.h/2)*1000}" rx="${a.w*500}" ry="${a.h*500}" fill="${color}" fill-opacity=".04" ${st}/>`;if(a.type==='point')return `<circle cx="${a.x*1000}" cy="${a.y*1000}" r="19" fill="${color}" fill-opacity=".18" ${st}/><circle cx="${a.x*1000}" cy="${a.y*1000}" r="4" fill="${color}"/>`;const pts=(a.points||[]).map(p=>`${p[0]*1000},${p[1]*1000}`).join(' ');if(a.type==='lasso')return `<polygon points="${pts}" fill="${color}" fill-opacity=".08" ${st}/>`;if(a.type==='brush'){const {pixelWidth:w,pixelHeight:h}=image;const path=sourcePoints(a.points,w,h).map(point=>point.join(',')).join(' ');return `<svg width="1000" height="1000" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${path}" stroke="${color}" stroke-opacity=".42" stroke-width="${brushDiameter(a,w)}" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>`;}if(a.type==='arrow'){const end=a.points?.at(-1)||[0,0],start=a.points?.[0]||[0,0];const ang=Math.atan2(end[1]-start[1],end[0]-start[0]);const a1=[end[0]-.035*Math.cos(ang-.5),end[1]-.035*Math.sin(ang-.5)],a2=[end[0]-.035*Math.cos(ang+.5),end[1]-.035*Math.sin(ang+.5)];return `<polyline points="${pts}" ${st} fill="none"/><polyline points="${a1[0]*1000},${a1[1]*1000} ${end[0]*1000},${end[1]*1000} ${a2[0]*1000},${a2[1]*1000}" ${st} fill="none"/>`;}return '';}
 function refreshCoverage(image){
  const preview=coveragePreview;
  if(!preview?.width||preview.id!==image.id||!selection.has(image.id))return null;
@@ -270,11 +302,11 @@ async function toggleCoverage(){
  }catch(error){preview.error=error.message;}
  if(coveragePreview===preview){renderWorld();renderInspector();}
 }
-function objectHTML(o,isDraft=false){
+function objectHTML(o,isDraft=false,frameNumber){
  o=pointer?.geometry?.get(o.id)||o;
  const selected=selection.has(o.id)&&!isDraft;const style=`left:${o.x}px;top:${o.y}px;width:${Math.max(1,o.w)}px;height:${Math.max(1,o.h)}px;`;const common=`class="canvas-object kind-${o.kind}${selected?' selected':''}${isDraft?' draft':''}" style="${style}" data-obj="${attr(o.id)}"`;
  const handles=selected&&selection.size===1&&o.kind!=='arrow'&&o.kind!=='stroke'?['nw','ne','sw','se'].map(c=>`<i class="resize-handle ${c}" data-resize="${c}"></i>`).join(''):'';
- if(o.kind==='frame')return `<div ${common}><div class="frame-title"><span class="frame-index">${icon('frame',13)}</span>${esc(o.title||'分组')}</div>${handles}</div>`;
+ if(o.kind==='frame')return `<div ${common}><div class="frame-title"><span class="frame-index">${frameNumber?String(frameNumber).padStart(2,'0'):icon('frame',13)}</span>${esc(o.title||'分组')}</div>${handles}</div>`;
  if(o.kind==='image'){
   const drawing=draft?.annotation&&draft.targetId===o.id;
   const anns=[...(o.annotations||[]),...(drawing?[draft.annotation]:[])];
@@ -293,7 +325,7 @@ function renderLinks(){
 function renderWorld(){
  const objects=displayObjects();
  const frames=objects.filter(o=>o.kind==='frame');const other=objects.filter(o=>o.kind!=='frame');
- world.innerHTML=frames.map(o=>objectHTML(o)).join('')+'<svg class="relations" width="1" height="1" overflow="visible"></svg>'+other.map(o=>objectHTML(o)).join('')+(draft?.object?objectHTML(draft.object,true):'');
+ world.innerHTML=frames.map((o,i)=>objectHTML(o,false,i+1)).join('')+'<svg class="relations" width="1" height="1" overflow="visible"></svg>'+other.map(o=>objectHTML(o)).join('')+(draft?.object?objectHTML(draft.object,true):'');
  objectNodes=new Map([...world.querySelectorAll('[data-obj]')].map(node=>[node.dataset.obj,node]));
  lineageLinks=world.querySelector('.relations');
  renderLinks();
@@ -304,7 +336,7 @@ function updateObjectGeometry(object){
  if(!node)return;
  Object.assign(node.style,{left:object.x+'px',top:object.y+'px',width:object.w+'px',height:object.h+'px'});
 }
-function updateView(chrome=true){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.z})`;const s=20*view.z*(view.z<.3?5:view.z<.6?2:1);vp.style.backgroundSize=`${s}px ${s}px`;vp.style.backgroundPosition=`${view.x}px ${view.y}px`;$('#zoom-label').textContent=`${Math.round(view.z*100)}%`;if(chrome){renderFloating();renderMinimap();}}
+function updateView(chrome=true){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.z})`;world.style.setProperty('--inverse',clamp(1/view.z,.45,2));const s=24*view.z*(view.z<.3?5:view.z<.6?2:1);vp.style.backgroundSize=`${s}px ${s}px`;vp.style.backgroundPosition=`${view.x}px ${view.y}px`;$('#zoom-label').textContent=`${Math.round(view.z*100)}%`;if(chrome){renderFloating();renderMinimap();}}
 function usableCanvas(){
  const r=vp.getBoundingClientRect();
  const composer=$('#composer');
@@ -332,7 +364,12 @@ function focusObject(o){
  view.y=top+height/2-(o.y+o.h/2)*view.z;
  updateView();
 }
-function renderMinimap(){$('#minimap').hidden=!project.objects.length;const r=vp.getBoundingClientRect(),b=bounds(project.objects),s=Math.min(122/(b.w+60),62/(b.h+60)),ox=8+(122-b.w*s)/2-b.x*s,oy=7+(62-b.h*s)/2-b.y*s;$('#minimap').innerHTML=`<svg viewBox="0 0 138 77" width="138" height="77">${project.objects.map(o=>`<rect x="${o.x*s+ox}" y="${o.y*s+oy}" width="${Math.max(1,o.w*s)}" height="${Math.max(1,o.h*s)}" rx="1" fill="${o.kind==='frame'?'#2a2e28':selection.has(o.id)?'#b7fa52':o.kind==='image'?'#7e847a':'#555b52'}" stroke="${o.kind==='frame'?'#3b4239':'none'}"/>`).join('')}<rect x="${-view.x/view.z*s+ox}" y="${-view.y/view.z*s+oy}" width="${r.width/view.z*s}" height="${r.height/view.z*s}" stroke="#a3aaa1" stroke-width="1" fill="none" rx="1"/></svg>`;$('#minimap').onclick=e=>{const svg=e.target.closest('svg');if(!svg)return;const rr=svg.getBoundingClientRect();const wx=((e.clientX-rr.left)*138/rr.width-ox)/s,wy=((e.clientY-rr.top)*77/rr.height-oy)/s;view.x=r.width/2-wx*view.z;view.y=r.height/2-wy*view.z;updateView();save();};}
+function renderMinimap(){const r=vp.getBoundingClientRect(),b=bounds(project.objects),s=Math.min(122/(b.w+60),62/(b.h+60)),ox=8+(122-b.w*s)/2-b.x*s,oy=7+(62-b.h*s)/2-b.y*s;const map=$('#minimap');
+ const inside=view.x+b.x*view.z>=0&&view.y+b.y*view.z>=0&&
+  view.x+(b.x+b.w)*view.z<=r.width&&view.y+(b.y+b.h)*view.z<=r.height;
+ map.hidden=!project.objects.length||inside;
+ if(map.hidden)return;
+ map.innerHTML=`<svg viewBox="0 0 138 77" width="138" height="77">${project.objects.map(o=>`<rect x="${o.x*s+ox}" y="${o.y*s+oy}" width="${Math.max(1,o.w*s)}" height="${Math.max(1,o.h*s)}" rx="1" fill="${o.kind==='frame'?'#2a2e28':selection.has(o.id)?'#b7fa52':o.kind==='image'?'#7e847a':'#555b52'}" stroke="${o.kind==='frame'?'#3b4239':'none'}"/>`).join('')}<rect x="${-view.x/view.z*s+ox}" y="${-view.y/view.z*s+oy}" width="${r.width/view.z*s}" height="${r.height/view.z*s}" stroke="#a3aaa1" stroke-width="1" fill="none" rx="1"/></svg>`;$('#minimap').onclick=e=>{const svg=e.target.closest('svg');if(!svg)return;const rr=svg.getBoundingClientRect();const wx=((e.clientX-rr.left)*138/rr.width-ox)/s,wy=((e.clientY-rr.top)*77/rr.height-oy)/s;view.x=r.width/2-wx*view.z;view.y=r.height/2-wy*view.z;updateView();save();};}
 function renderFloating(){
  const el=$('#floating'),sels=getSelected();
  el.hidden=!sels.length||!!pointer||!!revisionDraft||tool!=='select';
@@ -343,15 +380,15 @@ function renderFloating(){
  const actions=sels.length>1?`
    <button data-act="group">${icon('group',16)} 分组</button><button data-act="layout">${icon('align',16)} 整理</button>`
   :item.kind==='image'?`
-   <button class="ai-action" data-act="edit-image" data-region-action="${inherited?'replace-inherited':'append'}">${icon('spark',16)} ${inherited?'重画上轮范围':'局部编辑'}</button>
+   <button class="ai-action" data-act="edit-image" title="绘制局部编辑的范围" data-region-action="${inherited?'replace-inherited':'append'}">${icon('spark',16)} ${inherited?'重画上轮范围':'绘制选区'}</button>
    <button data-act="choose-protect" title="绘制保护区，保留原始像素">${icon('protect',16)} 保留</button>
    <button data-act="image-inspector" title="检查图像和版本">${icon('panel',16)} 检查</button>
-   <button data-act="add-reference">${icon('plus',16)} 引用</button>
-   <button data-act="animate" title="图生视频">${icon('video',16)} 图生视频</button>
+   <i></i>${btn('add-reference','plus','引用')}${btn('animate','video','图生视频')}
    ${source?btn('go-source','link','查看原图'):''}${btn('download-image','download','下载图片')}`
   :item.kind==='frame'?`<button data-act="edit-object">${icon('edit',16)} 重命名</button><button data-act="ungroup">${icon('layers',16)} 解组</button>`
   :`<button data-act="edit-object">${icon('edit',16)} 编辑</button><button data-act="add-reference">${icon('plus',16)} 引用</button>`;
- const markup=actions+common;
+ const markup=actions+(sels.length===1&&item.kind==='image'
+  ? btn('object-menu','more','更多操作') : common);
  if(el._markup!==markup){el.innerHTML=markup;el._markup=markup;}
  const b=bounds(sels),r=vp.getBoundingClientRect(),inspector=$('#inspector');
  const parent=sels.length===1&&getObject(item.parent);
@@ -389,9 +426,21 @@ function renderComposer(){
  const defined=MODELS.find(item=>item.id===model);
  const selected=defined||{id:model,operations:[]};
  const options=MODELS.filter(item=>!item.managed||item.enabled||item.id===model);
- $('#model').innerHTML=options.map(item=>`<option value="${item.id}">${esc(item.managed?item.provider+' / '+item.channelLabel+' / '+item.name:item.name)}${item.managed?'':item.ready?'':' · 未启用'}</option>`).join('')
+ $('#model').innerHTML=options.map(item=>`<option value="${item.id}">${esc(item.managed?item.name:item.id==='mock'?'本地模拟':item.name)}${item.managed?'':item.ready?'':' · 未启用'}</option>`).join('')
   +(!defined?`<option value="${attr(model)}">原渠道不可用</option>`:'');
  $('#model').value=model;
+ for(const option of $('#model').options){
+  const item=options.find(m=>m.id===option.value);
+  if(!item)continue;
+  if(!item.managed&&!item.ready&&CSS.supports('appearance:base-select')){
+   option.textContent=item.name;
+   option.dataset.state='未启用';
+   option.setAttribute('aria-label',item.name+' · 未启用');
+  }
+  const detail=item.managed?[item.provider,item.channelLabel,modelAvailability(item)].filter(Boolean).join(' · ')
+   :item.id==='mock'?'Canvas Mock · 不调用外部模型':item.provider;
+  if(detail)option.dataset.detail=detail;
+ }
  for(const option of $('#mode').options)option.disabled=option.value!=='auto'&&!selected.operations.includes(option.value);
  const source=getDisplayObject(activeSource);
  const operation=resolveOperation(mode,selected,source);
@@ -406,12 +455,13 @@ function renderComposer(){
    !MODELS.some(m=>eligible(m,operation)));
  const count=editableAreas(source?.annotations||[]).length;
  const operationLabel=operation==='image.edit'&&hasInheritedEdit(source)?'继续编辑':operationLabels[operation];
- if(!$('#effective-operation')){
-  const label=document.createElement('span');
-  label.id='effective-operation';label.className='effective-operation';
-  $('#run-button').before(label);
+ const target=$('.primary-chip');
+ if(target&&operation==='image.edit'){
+  const scope=document.createElement('span');
+  scope.className='target-scope';
+  scope.textContent=count?count+' 个编辑区':'未划定编辑区';
+  target.querySelector('button').before(scope);
  }
- $('#effective-operation').textContent=operation==='image.edit'?`${operationLabel} · ${count} 区`:operationLabel;
  $('.ratio-wrap').hidden=selected.id==='mock'||!operation.startsWith('image.');
  $('#ratio').value=ratio;
  const incompatible=defined&&!selected.operations.includes(operation);
@@ -422,10 +472,12 @@ function renderComposer(){
    ? modelAvailability(selected) : selected.blockedReason}`:
   selected.ready?`${selected.provider} · 余 ${selected.remaining} 次`:'未启用';
  if(operation==='video.generate')modelStatus.textContent+=' · 5 秒无声 · 720p';
- if(selected.id!=='mock'&&gatewayEvidence==='fixture')modelStatus.textContent='Fixture · '+modelStatus.textContent;
+ if(selected.id!=='mock'&&gatewayEvidence==='fixture')modelStatus.textContent='本地测试 · '+modelStatus.textContent;
  modelStatus.title=modelStatus.textContent;
+ modelStatus.hidden=selected.id==='mock';
+ $('#model').title=[$('#model').selectedOptions[0]?.text,modelStatus.textContent].join(' · ');
  const run=$('#run-button');
- run.innerHTML=icon(busy?'stop':'send',20);
+ run.innerHTML=`<span id="effective-operation">${busy?'停止':esc(operationLabel)}</span>${icon(busy?'stop':'send',18)}`;
  run.title=busy?'停止等待':revisionDraft?'先应用修订草稿':operationLabel+'（Ctrl+Enter）';
  run.setAttribute('aria-label',run.title);
  run.classList.toggle('running',!!busy);
@@ -460,7 +512,7 @@ function inspectorContent(image){
  if(tab==='jobs')return project.jobs.slice().reverse().map(j=>`<div class="job-row"><div>
  <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','video.generate':'图生视频','image.merge':'合并版本','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
  <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败',unknown:'状态未知',ready:'待放置','awaiting-result':'待取回'})[j.status]||'未知')}</span></div>
- <p>${esc(j.request.prompt)}</p><small>${esc(j.request.target?.upstreamModel||j.request.model)}${j.evidence==='fixture'?' · 本地 fixture':''}</small>
+ <p>${esc(j.request.prompt)}</p><small>${esc(j.request.target?.upstreamModel||j.request.model)}${j.evidence==='fixture'?' · 本地测试':''}</small>
  ${j.error?`<p>${esc(j.error)}</p>`:''}
  <div class="row-actions"><button class="text-btn" data-job="${attr(j.id)}">详情</button>
  ${j.batchId&&j.status==='success'?`<button class="text-btn" data-batch-view="${attr(j.batchId)}">对比方案</button>`:''}
@@ -483,7 +535,7 @@ function inspectorContent(image){
  return `<div class="image-inspector"><strong>${esc(image.title)}</strong><small>${image.pixelWidth} × ${image.pixelHeight}</small>${btn('rename-image','edit','重命名图像')}</div>
  ${revisionDraft?'':`<div class="row-actions"><button class="secondary-btn compact" data-act="target-image">设为目标</button>
  ${image.sourceId?`<button class="secondary-btn compact" data-compare="${attr(image.id)}">编辑对照</button>`:''}</div>`}
- <div class="section-label">图像选区<span>${annotations.length} 处</span></div>
+ <div class="section-label">图像选区<span class="count">${annotations.length}</span></div>
  <p class="selection-guide">${hasRegions?'仅修改编辑区。保护区优先，区外像素由本机保留。':'在图片上圈出要修改的范围。点和箭头只标明位置。'}</p>
  <div class="row-actions"><button class="secondary-btn compact" data-act="edit-image" data-region-action="append">添加编辑区</button>
  ${hasInheritedEdit(image)?'<button class="text-btn" data-act="replace-inherited">替换上轮范围</button>':''}
@@ -506,18 +558,27 @@ function hideContextMenu(focusCanvas=false){
  contextMenu.replaceChildren();
  if(focusCanvas)vp.focus({preventScroll:true});
 }
+$('#floating').addEventListener('click',e=>{
+ const button=e.target.closest('[data-act="object-menu"]');
+ if(!button)return;
+ const rect=button.getBoundingClientRect();
+ openContextMenu(true,rect.left,rect.bottom+8);
+});
 function showContextMenu(e){
  if(e.target.closest('#empty-canvas'))return;
  e.preventDefault();
  if(pointer||revisionDraft||documentState.recovery||tool==='annotate')return;
  const object=e.target.closest('[data-obj]');
  if(object&&!selection.has(object.dataset.obj))selectObject(object.dataset.obj);
+ openContextMenu(!!object,e.clientX,e.clientY);
+}
+function openContextMenu(object,x,y){
  const selected=getSelected(),item=selected[0];
  if(object&&!item)return;
  const actions=object?[
   ...(selected.length>1?[['group','group','分组'],['layout','align','整理']]:
    item.kind==='image'?[
-    ['preview-image','search','预览图片'],['edit-image','spark','局部编辑'],['choose-protect','protect','绘制保护区'],
+    ['preview-image','search','预览图片'],['edit-image','spark','绘制选区'],['choose-protect','protect','绘制保护区'],
     ['image-inspector','panel','检查图像'],['download-image','download','下载图片']
    ]:[['edit-object','edit',item.kind==='frame'?'重命名':'编辑对象']]),
   ['duplicate','copy','复制对象','Ctrl D'],['delete','trash','删除对象','Del']
@@ -526,8 +587,8 @@ function showContextMenu(e){
   `<button role="menuitem" class="menu-row" data-act="${action}" ${action==='edit-image'&&hasInheritedEdit(item)?'data-region-action="replace-inherited"':''}>
    ${icon(glyph,16)}<span>${label}</span>${key?`<kbd>${key}</kbd>`:''}</button>`).join('');
  contextMenu.hidden=false;
- contextMenu.style.left=clamp(e.clientX,8,innerWidth-contextMenu.offsetWidth-8)+'px';
- contextMenu.style.top=clamp(e.clientY,8,innerHeight-contextMenu.offsetHeight-8)+'px';
+ contextMenu.style.left=clamp(x,8,innerWidth-contextMenu.offsetWidth-8)+'px';
+ contextMenu.style.top=clamp(y,8,innerHeight-contextMenu.offsetHeight-8)+'px';
  contextMenu.querySelector('button').focus({preventScroll:true});
 }
 vp.addEventListener('contextmenu',showContextMenu);
@@ -544,6 +605,10 @@ contextMenu.addEventListener('keydown',e=>{
   buttons[next].focus();
  }
  e.stopPropagation();
+});
+// Keep native editing and copy menus available in text and diagnostics.
+app.addEventListener('contextmenu',e=>{
+ if(e.target.closest('button, .brand, .toolbar, .nav-controls, .mini-map, .frame-title, .object-label'))e.preventDefault();
 });
 app.addEventListener('dragstart',e=>{if(e.target.closest('img,svg,button'))e.preventDefault();});
 vp.addEventListener('wheel',e=>{
@@ -640,6 +705,7 @@ vp.addEventListener('pointermove',e=>{
   const dx=w[0]-p.start[0],dy=w[1]-p.start[1];
   if((Math.abs(dx)+Math.abs(dy))*view.z>2)p.moved=true;
   if(p.moved){
+   vp.classList.add("moving");
    for(const original of p.originals){const o={...original,x:original.x+dx,y:original.y+dy};p.geometry.set(o.id,o);updateObjectGeometry(o);}
    renderLinks();
   }
@@ -684,6 +750,7 @@ vp.addEventListener('pointermove',e=>{
  }
 });
 function cancelPointer(redraw=true){
+ vp.classList.remove('moving');
  const captured=pointer?.pointerId;
  pointer=null;draft=null;$('#marquee').hidden=true;
  if(captured!==undefined&&vp.hasPointerCapture(captured))vp.releasePointerCapture(captured);
@@ -822,7 +889,7 @@ async function projectMenu(){
  <button class="menu-row" data-act="restore-demo">${icon('grid',18)} 打开新的示例</button>
  <button class="menu-row" data-act="import-project">${icon('upload',18)} 导入项目副本</button>
  <button class="menu-row" data-act="export">${icon('download',18)} 导出当前项目</button>
- ${documentState.recovery?'<button class="menu-row" data-act="current-project">打开最新保存稿</button>':'<button class="menu-row" data-act="checkpoint">浏览上次保存检查点</button>'}
+ ${documentState.recovery?'<button class="menu-row" data-act="current-project">打开最新保存稿</button>':`<button class="menu-row" data-act="checkpoint">${icon('clock',18)} 浏览上次保存检查点</button>`}
  ${documentState.recovery?`<p class="recovery-note">${esc(documentState.recovery)}</p>`:''}
  ${documentState.recovery&&!documentState.failedId?`<button class="menu-row" data-act="rescue-copy">${icon('copy',18)} ${exceedsProjectLimits(project)?'另存选中对象':'另存可编辑副本'}</button>`:''}
  ${projects.filter(item=>item.id!==project.id).map(item=>`<button class="menu-row" data-project="${attr(item.id)}">${icon('folder',18)} ${esc(item.name)}</button>`).join('')}`);
@@ -863,24 +930,32 @@ function requestPreview(request,billing){
  const plan=request?null:planNow();
  const req=request||plan.request;
  previewReq=req;
+ const images=[...new Set([req.sourceId,...(req.referenceIds||[])].filter(Boolean))]
+  .map(id=>canvasVersion(project,id)).filter(image=>image&&safeImage(image.src));
  const compiled=plan?.providerPrompt||(req.planVersion===1&&req.model!=='mock'&&req.context
    ?providerPrompt({...req,bindings:req.plan?.bindings},req.target?.profileId||req.model):'');
  openModal('请求预览',`<div class="request-scope">${esc(operationLabels[req.operation]||req.operation)}
  ${req.sourceId?` · ${esc(canvasVersion(project,req.sourceId)?.title||'图像')}`:''}
- ${req.operation==='image.edit'?` · ${editableAreas(req.annotations||[]).length} 区`:''}</div>
- ${req.target?`<p class="request-scope">${esc(req.target.channelLabel)} · ${esc(req.target.host)} · ${esc(req.target.upstreamModel)}
+ ${req.operation==='image.edit'?` · ${editableAreas(req.annotations||[]).length} 个编辑区`:''}</div>
+ ${req.target?`<p class="request-route">${esc(req.target.channelLabel)} · ${esc(req.target.host)}
  · ${(req.referenceIds?.length||0)+(req.sourceId?1:0)} 张图片</p>`:''}
  ${plan?.error?`<p class="request-error" role="status">${esc(plan.error)}</p>`:''}
- <pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre>
+ <section class="request-brief">
+  <div>${images.map(image=>`<img src="${attr(image.src)}" alt="${attr(image.title)}">`).join('')}</div>
+  <p>${esc(req.prompt)}</p>
+  <small>${req.model==='mock'?'Canvas Mock · 在本机模拟，不会发送给外部模型':esc(req.target?.upstreamModel||req.model)}
+  · ${req.referenceIds?.length||0} 张参考图 · ${req.annotations?.filter(a=>a.role==='protect').length||0} 个保护区</small>
+ </section>
+ <details><summary>请求数据 · JSON</summary><pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre></details>
  ${compiled?`<details><summary>发送给模型的完整文字</summary><pre class="json-view small">${esc(compiled)}</pre></details>`:''}
  ${billing?`<details><summary>调用用量</summary><p>${billing.estimated != null ?
   '本机预留 '+esc(money(billing.estimated,billing.currency))+' · ' : ''}实际费用未知</p></details>`:''}
  <div class="modal-actions wrap"><button class="secondary-btn" data-act="copy-request">复制 JSON</button>
  <button class="secondary-btn" data-act="download-request">下载 JSON</button>
- ${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出 Mask PNG</button>':''}
- ${req.annotations?.length?'<button class="secondary-btn" data-act="download-markup">导出 Markup PNG</button>':''}</div>`,true);
+ ${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出蒙版 PNG</button>':''}
+ ${req.annotations?.length?'<button class="secondary-btn" data-act="download-markup">导出标注图 PNG</button>':''}</div>`,true);
 }
-function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑，双击图片预览。右键可打开快捷操作。点击「局部编辑」圈出修改范围，点击「保留」保护细节。滚轮缩放，空格拖拽平移。</p>`);}
+function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑，双击图片预览。右键可打开快捷操作。点击「绘制选区」圈出修改范围，点击「保留」保护细节。滚轮缩放，空格拖拽平移。</p>`);}
 function download(data,name,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function downloadSrc(src,name){const a=document.createElement('a');a.href=src;a.download=name;a.click();}
 async function exportAnnotation(kind){const req=previewReq||requestNow();const o=canvasVersion(project,req.sourceId);if(!o?.src||!req.annotations?.length){toast('当前请求没有可导出的图片标注');return;}if(kind==='mask'&&!editableAreas(req.annotations).length){toast('当前请求没有可导出的编辑区');return;}try{const im=await loadImage(o.src);const c=kind==='mask'?selectionMask(req.annotations,im.naturalWidth,im.naturalHeight):rasterizeAnnotations(req.annotations,im.naturalWidth,im.naturalHeight,kind);c.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);downloadSrc(url,`${kind}-${o.id}.png`);setTimeout(()=>URL.revokeObjectURL(url),2000);}});}catch(e){toast(e.message);}}
@@ -1129,8 +1204,8 @@ function compareCandidates(id){
   .map(job=>({job,image:canvasVersion(project,job.resultId)})).filter(item=>item.image);
  if(!options.length){toast('暂无可查看的方案');return;}
  openModal('对比方案',`<div class="candidate-grid">${options.map(({job,image},i)=>`
-  <section><button data-zoom-candidate="${i}"><img alt="${esc(image.title)}" src="${attr(image.src)}"/></button>
-  <strong>${esc(image.title)}</strong><small>${esc(job.request.target?.upstreamModel)} · ${image.pixelWidth} × ${image.pixelHeight}</small>
+  <section><div class="candidate-caption">方案 ${String(job.candidate??i+1).padStart(2,'0')}${job.evidence==='fixture'?'<span>本地测试</span>':''}</div><button data-zoom-candidate="${i}"><img alt="${esc(image.title)}" src="${attr(image.src)}"/></button>
+  <strong>${esc(job.request.target?.channelLabel||image.title)}</strong><small>${esc(job.request.target?.upstreamModel)} · ${image.pixelWidth} × ${image.pixelHeight}</small>
   <button class="secondary-btn" data-pick-candidate="${i}">选择此方案</button></section>`).join('')}</div>`,true);
  $('.candidate-grid').onclick=e=>{
   const button=e.target.closest('button');
@@ -1493,7 +1568,7 @@ function videoMenu(){
  const targets=MODELS.filter(m=>m.managed&&m.enabled&&m.operations.includes('video.generate'));
  openModal('图生视频',`<p>以「${esc(image.title)}」为首帧，使用当前指令与项目约束。只发送这一张图，选区和像素保护不适用于视频。</p>
  <p class="muted">Seedance · 5 秒 · 720p · 无声 · 自动比例 · 真实服务未验证</p>
- ${targets.map(m=>`<button class="menu-row" data-act="use-video" data-image="${attr(image.id)}" data-model="${attr(m.id)}">${esc(m.channelLabel)} · ${esc(m.upstreamModel)} · ${esc(modelAvailability(m))}</button>`).join('')}
+ ${targets.map(m=>`<button class="menu-row video-choice" data-act="use-video" data-image="${attr(image.id)}" data-model="${attr(m.id)}">${icon('video',18)}<span>${esc(m.channelLabel)}<small>${esc(m.upstreamModel)}</small></span><small>${esc(modelAvailability(m))}</small></button>`).join('')}
  ${targets.length?'':'<p>请在模型管理中解锁并启用方舟视频模型，或用本地序列制作动画。</p>'}
  <div class="modal-actions"><button class="secondary-btn" data-act="open-local-media">本地动画</button>
  <button class="primary-btn" data-act="settings">管理模型</button></div>`);
@@ -1651,6 +1726,9 @@ vp.addEventListener('dragover',e=>{e.preventDefault();vp.classList.add('drop-hov
 function isTyping(e){return ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)||e.target?.isContentEditable;}
 window.addEventListener('keydown',e=>{
  if(e.defaultPrevented||e.isComposing||document.querySelector('dialog[open]'))return;
+ // Escape belongs to the topmost picker, before the modal or the canvas.
+ if(e.key==='Escape'&&extraTools.matches(':popover-open'))return;
+ if(e.key==='Escape'&&CSS.supports('selector(select:open)')&&document.querySelector('select:open'))return;
  const dialog=$('.modal');
  if(dialog&&e.key==='Tab'){
   const elements=[...dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea,select,summary,a[href]')].filter(item=>item.getClientRects().length);

@@ -342,6 +342,7 @@ def exercise(browser, url, directory, width, height):
     click(page,"request-preview")
     preview=page.get_by_role("dialog",name="请求预览")
     expect(preview).to_contain_text("方舟·创作 · ark.cn-beijing.volces.com")
+    page.locator(".request-brief + details > summary").click()
     original_plan=json.loads(preview.locator(".json-view").first.inner_text())
     assert original_plan["target"]["upstreamModel"]=="doubao-seedream-5-0-flash-260915"
     no_secret(preview.inner_text())
@@ -350,6 +351,7 @@ def exercise(browser, url, directory, width, height):
     page.locator("#model").select_option(text_binding)
     click(page,"request-preview")
     expect(preview.locator(".request-error")).to_contain_text("请选择模型支持的任务类型")
+    page.locator(".request-brief + details > summary").click()
     switched=json.loads(preview.locator(".json-view").first.inner_text())
     assert switched["operation"]==original_plan["operation"]
     assert switched["annotations"]==original_plan["annotations"]
