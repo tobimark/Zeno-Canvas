@@ -11,7 +11,7 @@ export function installTooltips(app){
   tip.hidden=true;
  }
  function enter(event){
-  const button=event.target.closest('.tool-btn, .icon-btn, .quiet-btn, #floating button, #run-button');
+  const button=event.target.closest('.tool-btn, .icon-btn, .quiet-btn, .zoom-label, #floating button, #run-button');
   if(!button||button.disabled||button.closest('.modal,.empty-canvas'))return;
   const label=button.title||button.dataset.tip||button.getAttribute('aria-label');
   if(!label||button.innerText.trim()===label)return;

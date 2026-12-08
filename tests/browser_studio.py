@@ -103,7 +103,24 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
     page.mouse.move(400,340,steps=8)
     page.mouse.up()
     page.keyboard.up("Space")
+    # Reset preserves the world point at the viewport centre. Fit reframes the artwork.
+    def view_state():
+        return page.locator("#viewport").evaluate("""vp=>{
+            const m=new DOMMatrix(getComputedStyle(document.querySelector('#world')).transform);
+            return [(vp.clientWidth/2-m.e)/m.a,(vp.clientHeight/2-m.f)/m.d,m.a];
+        }""")
+    before=view_state()
+    label=page.locator("#zoom-label")
+    label.hover()
+    expect(page.locator(".tool-tip")).to_have_text("恢复到 100%")
+    label.click()
+    expect(label).to_have_text("100%")
+    reset=view_state()
+    assert reset[2]==1 and all(abs(before[i]-reset[i])<0.01 for i in (0,1)), (before,reset)
+    shot("zoom-100")
     click(page,"fit")
+    assert view_state()!=reset
     expect(source).to_be_in_viewport()
+    shot("zoom-fit")
     assert not errors, errors
     browser.close()

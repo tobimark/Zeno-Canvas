@@ -64,7 +64,7 @@ app.innerHTML=`
   <button class="text-btn" data-act="request-preview" title="预览发送内容" aria-label="请求预览">${icon('file',16)}<span>请求预览</span></button>
  </div>
  <textarea id="prompt" aria-label="创作指令" maxlength="3000" placeholder="描述想要生成、修改或整理的内容…" rows="1" spellcheck="false"></textarea><div class="composer-foot"><div class="composer-controls"><div class="select-wrap">${icon('spark',15)}<select id="mode" aria-label="任务类型">${modes.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('')}</select></div><span class="tiny-sep"></span><div class="select-wrap model-choice">${icon('layers',15)}<select id="model" aria-label="模型">${MODELS.map(m=>`<option value="${m.id}">${m.name}${m.ready?'':' · 待接入'}</option>`).join('')}</select><span class="mock-label" id="mock-label"></span></div><div class="select-wrap ratio-wrap"><select id="ratio" aria-label="比例"><option value="auto">原图比例</option><option value="1:1">1:1</option><option value="16:9">16:9</option><option value="9:16">9:16</option></select></div></div><button class="send-btn" data-act="run" id="run-button" aria-label="执行指令" title="执行指令">${icon('send',20)}</button></div><div id="job-progress" role="status" class="job-progress" hidden></div></section>
-<div class="bottom-left"><div class="nav-controls">${btn('undo','undo','撤销 Ctrl+Z')}${btn('redo','redo','重做 Ctrl+Shift+Z')}<span class="tiny-sep"></span>${btn('zoom-out','minus','缩小')}<button id="zoom-label" class="zoom-label" data-act="fit" title="适应画布">100%</button>${btn('zoom-in','plus','放大')}${btn('fit','fit','适应全部对象')}</div></div>
+<div class="bottom-left"><div class="nav-controls">${btn('undo','undo','撤销 Ctrl+Z')}${btn('redo','redo','重做 Ctrl+Shift+Z')}<span class="tiny-sep"></span>${btn('zoom-out','minus','缩小')}<button id="zoom-label" class="zoom-label" data-act="zoom-reset" title="恢复到 100%">100%</button>${btn('zoom-in','plus','放大')}${btn('fit','fit','适应全部对象')}</div></div>
 <div class="mini-map" id="minimap" title="点击定位画布"></div>
 <aside class="inspector" id="inspector" hidden></aside><div id="modal-root"></div><div class="toast" id="toast" role="status" hidden></div>
 <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><input id="project-input" type="file" accept="application/json,.json,.zeno" hidden>
@@ -336,7 +336,19 @@ function updateObjectGeometry(object){
  if(!node)return;
  Object.assign(node.style,{left:object.x+'px',top:object.y+'px',width:object.w+'px',height:object.h+'px'});
 }
-function updateView(chrome=true){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.z})`;world.style.setProperty('--inverse',clamp(1/view.z,.45,2));const s=24*view.z*(view.z<.3?5:view.z<.6?2:1);vp.style.backgroundSize=`${s}px ${s}px`;vp.style.backgroundPosition=`${view.x}px ${view.y}px`;$('#zoom-label').textContent=`${Math.round(view.z*100)}%`;if(chrome){renderFloating();renderMinimap();}}
+function updateView(chrome=true){
+ world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.z})`;
+ world.style.setProperty('--inverse',clamp(1/view.z,.45,2));
+ const s=24*view.z*(view.z<.3?5:view.z<.6?2:1);
+ vp.style.backgroundSize=`${s}px ${s}px`;
+ vp.style.backgroundPosition=`${view.x}px ${view.y}px`;
+ const label=$('#zoom-label'),percent=`${Math.round(view.z*100)}%`;
+ if(label.textContent!==percent||!label.hasAttribute('aria-label')){
+  label.textContent=percent;
+  label.setAttribute('aria-label',`当前缩放 ${percent}，恢复到 100%`);
+ }
+ if(chrome){renderFloating();renderMinimap();}
+}
 function usableCanvas(){
  const r=vp.getBoundingClientRect();
  const composer=$('#composer');
@@ -1504,7 +1516,11 @@ app.addEventListener('click',e=>{
   case 'selection-coverage':void toggleCoverage();break;
   case 'redraw-region':redrawRegion();break;
   case 'merge':mergeDialog();break;
-  case 'undo':undoRedo('undo');break;case 'redo':undoRedo('redo');break;case 'zoom-in':centerZoom(1.2);break;case 'zoom-out':centerZoom(1/1.2);break;case 'fit':fitAll();save();break;
+  case 'undo':undoRedo('undo');break;case 'redo':undoRedo('redo');break;
+  case 'zoom-in':centerZoom(1.2);break;
+  case 'zoom-out':centerZoom(1/1.2);break;
+  case 'zoom-reset':centerZoom(1/view.z);break;
+  case 'fit':fitAll();save();break;
   case 'reference-menu':referenceMenu();break;case 'add-reference':for(const id of selection)explicitRefs.add(id);renderChips();save();toast('已固定引用');break;case 'edit-image':beginAnnotation('edit',a.dataset.regionAction);break;
   case 'replace-inherited':beginAnnotation('edit','replace-inherited');break;
   case 'exit-annot':if(revisionDraft)cancelRevision();else{cancelPointer();setTool('select');}break;
