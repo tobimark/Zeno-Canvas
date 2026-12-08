@@ -8,9 +8,12 @@ import {addChannel, apiKey, channelInput, client, fixture, loadCatalog, password
 test('A03 encrypts and authenticates the vault, retains the old revision on disk failure, clears credentials and survives restart', async t => {
   let fail = false;
   let clock = Date.now();
-  const saved = await fixture(t,{now:()=>clock,writeVault:(path,value) => {
+  const writes=[];
+  const replacement='replacement-fixture-secret';
+  const saved = await fixture(t,{now:()=>clock,writeVault:(path,value,protectWindows) => {
+    writes.push(value);
     if (fail) throw Object.assign(Error('disk write failed'),{code:'ENOSPC'});
-    return atomicPrivate(path,value);
+    return atomicPrivate(path,value,protectWindows);
   }});
   const {send,directory,gateway,create} = saved;
   const input = channelInput();
@@ -20,13 +23,20 @@ test('A03 encrypts and authenticates the vault, retains the old revision on disk
   assert.ok(!old.includes(apiKey) && !old.includes(password));
   assert.deepEqual(Object.keys(JSON.parse(old)),['version','salt','nonce','tag','ciphertext']);
   fail = true;
-  const changed = {...input,writeOnlyKey:'replacement-fixture-secret',bindings:channel.bindings};
+  const changed = {...input,writeOnlyKey:replacement,bindings:channel.bindings};
   assert.equal((await send('PATCH','/api/admin/channels/'+channel.id,changed,catalog.revision)).status,500);
   assert.equal(await readFile(path,'utf8'),old);
   assert.equal((await loadCatalog(send)).revision,catalog.revision);
   fail = false;
   assert.equal((await send('PATCH','/api/admin/channels/'+channel.id,
     {...changed,credentialAction:'keep',writeOnlyKey:''},catalog.revision)).body.configured,true);
+  const rotated=await send('PATCH','/api/admin/channels/'+channel.id,changed,(await loadCatalog(send)).revision);
+  assert.equal(rotated.status,200);
+  assert.ok(writes.length>=5);
+  for (const payload of writes) {
+    for (const sentinel of [password,apiKey,replacement]) assert.ok(!payload.includes(sentinel));
+    assert.ok(JSON.parse(payload).ciphertext);
+  }
   const locked = await send('POST','/api/admin/lock',{});
   assert.equal(locked.status,200);
   assert.equal((await send('GET','/api/admin/catalog')).status,423);

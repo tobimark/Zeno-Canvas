@@ -127,3 +127,21 @@ test('A16 legacy ceilings apply cumulatively across aliases, with an explicit ze
   assert.equal((await loadCatalog(send)).grants[0].usedCalls,0);
   await until(()=>call('GET','/api/jobs/'+legacy.id),result=>result.body.status==='success');
 });
+test('A09 encoding failure leaves the ledger empty and does not send anything upstream', async t => {
+  let encoderReady=false;
+  const extension={descriptor:{id:'qa-encoder',name:'QA encoder',operations:['diagram'],references:0},
+    service:{key:'fixture-encoder-key',currency:'USD',reserve:0.20},
+    encode:()=>{
+      if (!encoderReady) throw Error('fixture encoder failure');
+      return {url:'https://fixture-adapter.invalid/blueprint',body:{}};
+    },decode:()=>({type:'nodes',title:'Fixture',nodes:[{kind:'rect',text:'入口'}]})};
+  const {send,capture}=await fixture(t,{env:{ZENO_MAX_PAID_CALLS:'1'},adapters:[extension]});
+  const input={...jobFor(extension.descriptor),approved:true};
+  assert.equal((await send('POST','/api/jobs',input)).status,500);
+  assert.equal(capture.length,0);
+  assert.equal((await send('GET','/api/admin/usage')).body.total,0);
+  encoderReady=true;
+  assert.equal((await send('POST','/api/jobs',input)).status,202);
+  await until(()=>send('GET','/api/jobs/'+input.id),item=>item.body.status==='success');
+  assert.equal(capture.length,1);
+});

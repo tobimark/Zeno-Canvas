@@ -602,9 +602,10 @@ async function projectMenu(){
 }
 const modelChanges=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('zeno-model-catalog');
 async function updateModels(announce=false){
- await refreshModels(MODELS);
+ const available=await refreshModels(MODELS);
  if(project)renderComposer();
  if(announce)modelChanges?.postMessage('changed');
+ return available;
 }
 modelChanges?.addEventListener('message',()=>void updateModels().catch(()=>{}));
 window.addEventListener('focus',()=>void updateModels().catch(()=>{}));
@@ -772,16 +773,31 @@ async function run(){
  if(documentState.recovery){toast('请先另存可编辑副本');return;}
  if(revisionDraft){toast('请先应用或取消修订草稿');return;}
  if(!prompt.trim()){showComposer();toast('请输入任务指令');return;}
- if(model!=='mock'){
-  checkingModel=true;
-  const documentAtStart=documentState;
-  try{await updateModels();}catch{toast('本机网关暂不可用');return;}
-  finally{checkingModel=false;}
-  if(documentAtStart!==documentState||switching||busy||revisionDraft)return;
- }
  const plan=planNow();
  const req=plan.request;
- const selected=MODELS.find(item=>item.id===req.model);
+ const clickedModel=MODELS.find(item=>item.id===req.model);
+ let selected=clickedModel;
+ if(req.model!=='mock'){
+  const documentAtClick=documentState;
+  const projectAtClick=project;
+  const inputAtClick=JSON.stringify([workspace(),[...selection]]);
+  checkingModel=true;
+  let available;
+  try{available=await updateModels();}catch{toast('本机网关暂不可用');return;}
+  finally{checkingModel=false;}
+  if(documentAtClick!==documentState||projectAtClick!==project||switching||busy||revisionDraft||
+   inputAtClick!==JSON.stringify([workspace(),[...selection]])){
+   toast('指令或画布已变更，请核对后重新执行。');
+   return;
+  }
+  if(!available){toast('模型会话已变更，请核对后重新执行。');return;}
+  selected=available.find(item=>item.id===req.model);
+  if(selected?.managed&&(clickedModel?.routeRevision!==selected.routeRevision||
+    clickedModel?.grantId!==selected.grantId)){
+   toast('渠道或授权已变更，请核对后重新执行。');
+   return;
+  }
+ }
  if(!selected){if(!vaultUnlocked()&&req.model.startsWith('m-'))settingsMenu();toast('原渠道不可用，请解锁或重新选择');return;}
  if(plan.error){toast(plan.error);return;}
  if(!selected.ready||selected.managed&&!selected.createOperations?.includes(req.operation)){

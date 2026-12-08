@@ -4,7 +4,7 @@
 
 [正式技术方案](ZENO-MH-01.md) · [当前版本验证](evidence/mh01/README.md)
 
-**状态**　以下日期为原计划。Alpha.5 的实作、验收结果与未验证项见 [交付验收](evidence/mh01-release/README.md)。既有 Alpha 记录作为回归基准。
+**状态**　以下日期为原计划。Alpha.6 的缺陷整改与复验见 [独立审计整改](evidence/mh01-r1/README.md)，Alpha.5 初版记录保留为 [交付基线](evidence/mh01-release/README.md)。
 
 ## 一、交付演示
 

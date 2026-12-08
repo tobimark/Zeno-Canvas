@@ -1,0 +1,120 @@
+{
+  "mode": "injected mock only",
+  "errors": [],
+  "nonLocalRequests": 0,
+  "chrome": "158.0.8127.38",
+  "manualEntry": {
+    "probeEnabledWhileTyping": true,
+    "valueAfterProbe": "",
+    "message": "\n拉取模型\n只读目录可用"
+  },
+  "preflight": {
+    "preview": "QA-A",
+    "click": "QA-A",
+    "nextSelection": "QA-B",
+    "postBinding": "QA-B",
+    "sentNextDraft": true,
+    "mockAccounts": [
+      1
+    ],
+    "ledger": [
+      {
+        "channel": "QA-B",
+        "status": "success",
+        "micros": 200000,
+        "actual": null,
+        "purpose": "create"
+      }
+    ]
+  },
+  "export": {
+    "jsonBytes": 1665305,
+    "secretHits": 0,
+    "authorityNames": []
+  },
+  "responseScans": [
+    {
+      "seen": 36,
+      "hits": 0,
+      "unreadable": 0
+    },
+    {
+      "seen": 10,
+      "hits": 0,
+      "unreadable": 4
+    },
+    {
+      "seen": 19,
+      "hits": 0,
+      "unreadable": 3
+    },
+    {
+      "seen": 0,
+      "hits": 0,
+      "unreadable": 0
+    }
+  ],
+  "consoleHits": 0,
+  "diskHits": 0,
+  "beforeKill": [
+    {
+      "channel": "QA-B",
+      "status": "success",
+      "micros": 200000,
+      "actual": null,
+      "purpose": "create"
+    },
+    {
+      "channel": "QA-A",
+      "status": "running",
+      "micros": 200000,
+      "actual": null,
+      "purpose": "test"
+    }
+  ],
+  "gatewayLogHits": 0,
+  "coldRestart": {
+    "sameOrigin": true,
+    "reunlock": true,
+    "channels": 3,
+    "defaultA": true,
+    "priorResultVisible": true,
+    "ledger": [
+      {
+        "channel": "QA-B",
+        "status": "success",
+        "micros": 200000,
+        "actual": null,
+        "purpose": "create"
+      },
+      {
+        "channel": "QA-A",
+        "status": "error",
+        "micros": 200000,
+        "actual": null,
+        "purpose": "test"
+      }
+    ],
+    "newExecutions": 0,
+    "report": "批次已停止 · 本地 fixture\n\n2026/12/8 11:48:08 · 网关重启，剩余步骤未执行\n\n本批已预留 CNY 0.2 · 实际费用未知\n\ndoubao-seedream-5-0-flash-260915 / gen-v1 · 失败\n网关重启，远端执行与费用未知\ndoubao-seedream-5-0-flash-260915 / edit-v1 · 未执行\n网关重启，剩余步骤未执行"
+  },
+  "dirtyDefault": {
+    "actionEnabled": true,
+    "draftRetained": false
+  },
+  "lifecycle": {
+    "disabled": true,
+    "revoked": true,
+    "cleared": true,
+    "deleted": true,
+    "oldJobVisible": true,
+    "missingSelection": "原渠道不可用",
+    "newExecutions": 0
+  },
+  "package": {
+    "bytes": 4653658,
+    "secretHits": 0,
+    "hasJob": true,
+    "authorityNames": []
+  }
+}

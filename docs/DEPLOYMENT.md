@@ -14,7 +14,7 @@
 
 未提供环境总上限时，以网页授权为准。若明确设置 `ZENO_MAX_PAID_CALLS`，网页与环境路径共同累计。设置为 0 或非法值会关闭全部模型执行。旧的 `ZENO_ONLY_MODEL` 和 `ZENO_MODEL_CALL_LIMITS` 也按相应模板限制动态绑定。环境密钥保持原来的只读配置，网页不会导入到凭据库。以下旧版示例供维护现有环境路径。
 
-本地验收运行 `python tests/browser_provider_admin.py`。脚本自行启动临时回环 fixture，仅返回预制响应，不读取真实 API Key 或消耗额度。Node 无运行时依赖。验收工具可用 `python -m pip install playwright` 安装，`CHROMIUM_PATH` 指向本机 Chrome。详见 [复验方法](evidence/mh01-release/README.md)。
+本地验收运行 `python tests/browser_provider_admin.py` 与 `python tests/browser_mh01_remediation.py`。脚本自行启动临时回环 fixture，仅返回预制响应。完整的既有浏览器矩阵可用 `python tests/browser_mh01_matrix.py` 执行。体积回归的 PNG 和旧版项目由脚本离线生成，干净检出即可复跑。Node 无运行时依赖。验收工具可用 `python -m pip install playwright` 安装，`CHROMIUM_PATH` 指向本机 Chrome。详见 [整改复验方法](evidence/mh01-r1/README.md)。
 
 ## 旧版 Seedream 4.0 免费额度验收
 

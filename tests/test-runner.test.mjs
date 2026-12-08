@@ -50,6 +50,55 @@ test('A13 A15 a fixed two-sample run is serial, idempotent and only spends its o
   assert.equal(balance.usedCalls,2);
   assert.equal(balance.usedMicros,400000);
   assert.equal(balance.routes[0].remaining,0);
+  const {models:[checked]}=await loadCatalog(send);
+  assert.deepEqual(checked.recentChecks.map(check=>check.operation),['image.edit','image.generate']);
+});
+
+test('MH-QA-03 history retains the latest batch and stable same-millisecond pages on disk', async t => {
+  let slow=false, calls=0;
+  const now=Date.now();
+  const {send,gateway,create}=await fixture(t,{now:()=>now, upstream:async (_url,{signal})=>{
+    calls++;
+    if (slow) await wait(30000,undefined,{signal});
+    return nodeResponse();
+  }});
+  const {models:[route]}=await addChannel(send,channelInput());
+  const grant=(await issue(send,grantInput([route],{purpose:'test',calls:32,total:'6.40'}))).body;
+  const ids=Array.from({length:32},(_,index)=>'timeline-'+String(32-index).padStart(3,'0'));
+  const jobIds=[];
+  for (const [index,runId] of ids.entries()) {
+    slow=index===ids.length-1;
+    const started=await send('POST','/api/admin/runs',{runId,grantId:grant.id,steps:[{bindingId:route.id,caseId:'nodes-v1'}]});
+    assert.equal(started.status,200);
+    jobIds.push(started.body.steps[0].jobId);
+    if (slow) {
+      await until(()=>calls,value=>value===ids.length);
+      assert.equal((await send('POST','/api/admin/runs/'+runId+'/stop',{})).status,200);
+    }
+    await until(()=>send('GET','/api/admin/runs/'+runId),result=>result.body.status===(slow?'stopped':'complete'));
+  }
+  async function check(access) {
+    const catalog=await loadCatalog(access);
+    assert.equal(catalog.runTotal,32);
+    assert.equal(catalog.runs[0].status,'stopped');
+    assert.deepEqual(catalog.runs.map(run=>run.id),[...ids].reverse().slice(0,30));
+    const second=(await access('GET','/api/admin/runs?offset=30')).body;
+    assert.equal(second.total,32);
+    assert.deepEqual(second.runs.map(run=>run.id),[...ids].reverse().slice(30));
+    const [page1,page2]=await Promise.all([access('GET','/api/admin/usage'),access('GET','/api/admin/usage?offset=30')]);
+    assert.equal(page1.body.total,32);
+    assert.deepEqual([...page1.body.jobs,...page2.body.jobs].map(job=>job.id),[...jobIds].reverse());
+    assert.equal(catalog.grants[0].usedCalls,32);
+    assert.equal(catalog.grants[0].usedMicros,6400000);
+    assert.equal((await access('GET','/api/admin/runs/'+ids.at(-1))).body.steps[0].jobId,jobIds.at(-1));
+  }
+  await check(send);
+  await gateway.close();
+  const reopened=client(create());
+  const auth=await reopened('POST','/api/admin/unlock',{password});
+  assert.equal(auth.status,200);
+  await check(session(reopened,auth.body.token));
+  assert.equal(calls,32);
 });
 
 for (const mode of ['stop','lock','revoke','expire','restart','upstream']) {

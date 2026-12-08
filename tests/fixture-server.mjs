@@ -10,6 +10,9 @@ await mkdir(root,{recursive:true});
 const directory = process.env.ZENO_FIXTURE_DIRECTORY || await mkdtemp(join(root,'fixture-browser-'));
 const managed = process.argv.includes('--provider-admin');
 const calls = [];
+const fixtureAccounts = ['mh-fixture-ark-test','mh-fixture-ark-create','mh-fixture-openai','mh-fixture-ark-rotated'];
+const probePlan = (process.env.ZENO_FIXTURE_PROBE_PLAN || '').split(',');
+const responseDelay = managed ? Number(process.env.ZENO_FIXTURE_DELAY_MS ?? 900) : 1800;
 
 function pngChunk(type, data) {
   const bytes = Buffer.concat([Buffer.from(type),data]);
@@ -38,12 +41,16 @@ function solidPNG(width,height,value) {
 async function upstream(url,{body,signal,method,headers}) {
   if (method === 'GET') {
     calls.push({type:'directory',host:new URL(url).hostname});
+    const outcome=probePlan.shift();
+    if (outcome === 'empty') return Response.json({data:[]});
+    if (outcome === 'denied') return new Response(null,{status:403});
+    if (outcome === 'timeout') await wait(8000,undefined,{signal});
     return Response.json({data:['gpt-image-2.6-flare','gpt-5.4-mini-2026-03-17','unverified-custom-model'].map(id=>({id}))});
   }
   const args = body instanceof FormData ? Object.fromEntries(body) : JSON.parse(body);
   calls.push({type:'execution',host:new URL(url).hostname, model:args.model,
-    channel:['mh-fixture-ark-test','mh-fixture-ark-create','mh-fixture-openai'].find(tag=>'Bearer '+tag===headers.authorization)});
-  await wait(managed ? 900 : 1800,undefined,{signal});
+    account:fixtureAccounts.findIndex(tag=>'Bearer '+tag===headers.authorization)});
+  await wait(responseDelay,undefined,{signal});
   if (url.endsWith('responses')) return Response.json({status:'completed',output:[
     {content:[{type:'output_text',text:JSON.stringify({title:'测试结构',nodes:[
       {kind:'rect',text:'入口'}, {kind:'ellipse',text:'检查'}, {kind:'text',text:'交付'},
@@ -68,8 +75,7 @@ if (managed) {
   server.on('request',(request,response)=>{
     if (request.method === 'GET' && request.url === '/fixture-calls') {
       response.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
-      return response.end(JSON.stringify(calls.map(({channel,...call}) => ({...call,
-        account:['mh-fixture-ark-test','mh-fixture-ark-create','mh-fixture-openai'].indexOf(channel)}))));
+      return response.end(JSON.stringify(calls));
     }
     return app(request,response);
   });

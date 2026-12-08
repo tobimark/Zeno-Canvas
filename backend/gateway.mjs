@@ -121,6 +121,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
   const enabled = Number.isInteger(maxCalls) && maxCalls > 0 && maxCalls <= 100;
   const globalLimit = env.ZENO_MAX_PAID_CALLS === undefined ? Infinity : enabled ? maxCalls : 0;
   const jobs = new Map();
+  let lastJobSequence = 0;
   const running = new Map();
   const assets = new Map();
   let initialized;
@@ -167,6 +168,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         if (!file.endsWith('.json') || !jobId(id)) continue;
         const job = JSON.parse(await readFile(join(directory, file), 'utf8'));
         if (job.id !== id) throw Error('执行账本损坏');
+        if (Number.isSafeInteger(job.sequence)) lastJobSequence = Math.max(lastJobSequence,job.sequence);
         if (job.status === 'running') {
           await record({...job,status:'error',finishedAt:now(),error:'网关重启，远端执行与费用未知'});
         } else jobs.set(id, job);
@@ -267,13 +269,15 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
     }
     const encode = provider.encode || mapUpstream;
     const mapped = encode(request, provider, inputs.map(input => input.bytes), mask?.bytes);
-    const job = {id:request.id, status:'running', model:model.id, signature, createdAt:now(), operation:request.operation, evidence,
+    const job = {id:request.id, status:'running', model:model.id, signature, createdAt:now(),
+      sequence:lastJobSequence+1, operation:request.operation, evidence,
       billing:{estimated:rule ? rule.reserveMicros / 1e6 : provider.reserve, actual:null,
         currency:grant?.currency || provider.currency, source:provider.priceSource || 'operator-reservation'},
       ...(managed && {purpose:grant.purpose, grantId:grant.id, reserveMicros:rule.reserveMicros, routeSnapshot}),
       ...(test && {...test, expectedSize:request.transportSize || (request.operation === 'image.generate' ?
         imageSize(model, request.output.ratio) : undefined)})};
     await record(job);
+    lastJobSequence = job.sequence;
     const controller = new AbortController();
     const done = execute(job, provider, mapped, controller);
     running.set(job.id, {controller,done});

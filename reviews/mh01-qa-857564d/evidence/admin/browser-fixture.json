@@ -1,0 +1,110 @@
+[
+  {
+    "viewport": [
+      1440,
+      900
+    ],
+    "chromium": "158.0.8127.38",
+    "evidence": "fixture",
+    "externalServiceInvocations": 0,
+    "fixtureCalls": [
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 0
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 0
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 1
+      },
+      {
+        "type": "execution",
+        "host": "api.openai.com",
+        "model": "gpt-5.4-mini-2026-03-17",
+        "account": 2
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": -1
+      }
+    ],
+    "directoryCalls": 1,
+    "protectedPixelsChanged": 0,
+    "sourceUnchanged": true,
+    "testReservedMicros": [
+      400000,
+      200000
+    ],
+    "createReservedMicros": [
+      200000,
+      10000
+    ],
+    "unexpectedDialogs": [],
+    "browserErrors": []
+  },
+  {
+    "viewport": [
+      1280,
+      720
+    ],
+    "chromium": "158.0.8127.38",
+    "evidence": "fixture",
+    "externalServiceInvocations": 0,
+    "fixtureCalls": [
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 0
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 0
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 1
+      },
+      {
+        "type": "execution",
+        "host": "api.openai.com",
+        "model": "gpt-5.4-mini-2026-03-17",
+        "account": 2
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": -1
+      }
+    ],
+    "directoryCalls": 1,
+    "protectedPixelsChanged": 0,
+    "sourceUnchanged": true,
+    "testReservedMicros": [
+      400000,
+      200000
+    ],
+    "createReservedMicros": [
+      200000,
+      10000
+    ],
+    "unexpectedDialogs": [],
+    "browserErrors": []
+  }
+]

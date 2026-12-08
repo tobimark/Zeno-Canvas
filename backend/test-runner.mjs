@@ -5,6 +5,7 @@ import {buildOperationPlan} from '../src/operation.js';
 import {editSample} from '../src/provider-samples.js';
 import {balance, cases, liveGrant, usageFor} from './grants.mjs';
 import {atomicPrivate, requireAdmin as ensure} from './provider-store.mjs';
+import {historyPageSize, newestFirst, pageOffset} from './ledger-order.mjs';
 
 const runId = value => typeof value === 'string' && /^[a-z0-9-]{8,64}$/.test(value);
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -41,6 +42,7 @@ export async function buildTestRequest(run, step, model, stageAsset) {
 export function createTestRunner({directory, now, jobs, lookup, providerStore, admit, serialize, remaining, cancel, stageAsset, evidence}) {
   const runs = new Map();
   const active = new Map();
+  let lastSequence = 0;
   const file = id => join(directory, 'run_' + id + '.json');
   async function save(run) {
     await atomicPrivate(file(run.id), JSON.stringify(run));
@@ -53,6 +55,7 @@ export function createTestRunner({directory, now, jobs, lookup, providerStore, a
       if (!runId(id)) continue;
       const run = JSON.parse(await readFile(file(id), 'utf8'));
       ensure(run.id === id && Array.isArray(run.steps), 503, '测试记录损坏');
+      if (Number.isSafeInteger(run.sequence)) lastSequence = Math.max(lastSequence,run.sequence);
       if (run.status === 'running') await save({...run,status:'stopped',reason:'网关重启，剩余步骤未执行',finishedAt:now()});
       else runs.set(id, run);
     }
@@ -133,8 +136,10 @@ export function createTestRunner({directory, now, jobs, lookup, providerStore, a
       const jobId = 'req_' + digest(input.runId + '/' + index).slice(0,40);
       return {jobId,bindingId,caseId,model:route.binding.upstreamModel,routeRevision:rule.routeRevision,reserveMicros:rule.reserveMicros};
     });
-    const run = {id:input.runId, grantId:grant.id, currency:grant.currency, createdAt:now(), steps, evidence, status:'running'};
+    const run = {id:input.runId, grantId:grant.id, currency:grant.currency, createdAt:now(),
+      sequence:lastSequence+1, steps, evidence, status:'running'};
     await save(run);
+    lastSequence = run.sequence;
     const control = {};
     active.set(run.id, control);
     control.done = execute(run, token, control);
@@ -151,6 +156,11 @@ export function createTestRunner({directory, now, jobs, lookup, providerStore, a
   function stopAll(reason) {
     for (const id of active.keys()) stop(id, reason);
   }
+  function list(value) {
+    const offset = pageOffset(value,runs.size);
+    return {offset,total:runs.size,
+      runs:[...runs.values()].sort(newestFirst).slice(offset,offset+historyPageSize).map(report)};
+  }
   return {load, start, stop, stopAll, get, settled:() => Promise.all([...active.values()].map(item => item.done)),
-    list:() => [...runs.values()].reverse().slice(0,30).map(report)};
+    list};
 }

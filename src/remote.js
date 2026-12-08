@@ -56,6 +56,7 @@ const post = (path, data, signal, managed = false) => api(path, {method:'POST',
 
 export async function refreshModels(models) {
   const sequence = ++refreshSequence;
+  const session = providerSession;
   let response;
   try { response = await api('models',{headers:sessionHeader()}); }
   catch (error) {
@@ -64,12 +65,15 @@ export async function refreshModels(models) {
     setProviderSession();
     return refreshModels(models);
   }
-  const available = await response.json();
-  if (sequence !== refreshSequence) return;
-  localDefaultModel = response.headers.get('x-zeno-default') || 'mock';
-  gatewayEvidence = response.headers.get('x-zeno-evidence');
-  models.splice(0,models.length,...available.filter(descriptor =>
-    /^[a-z0-9][a-z0-9-]{0,62}$/.test(descriptor.id) && Array.isArray(descriptor.operations)));
+  const available = (await response.json()).filter(descriptor =>
+    /^[a-z0-9][a-z0-9-]{0,62}$/.test(descriptor.id) && Array.isArray(descriptor.operations));
+  if (session !== providerSession) return;
+  if (sequence === refreshSequence) {
+    localDefaultModel = response.headers.get('x-zeno-default') || 'mock';
+    gatewayEvidence = response.headers.get('x-zeno-evidence');
+    models.splice(0,models.length,...available);
+  }
+  return available;
 }
 
 async function upload(canvas, signal, managed) {

@@ -3,6 +3,7 @@ import {MODELS} from '../src/registry.js';
 import {officialTemplates, probeOfficial} from './adapters.mjs';
 import {balance, cases, invalidateGrants, issueGrant, liveGrant, usageFor} from './grants.mjs';
 import {requireAdmin as ensure} from './provider-store.mjs';
+import {historyPageSize, newestFirst, pageOffset} from './ledger-order.mjs';
 
 const templates = officialTemplates.map(template => ({...template,
   presets:Object.entries(template.profiles).map(([id, upstreamModel]) => {
@@ -176,22 +177,36 @@ export function createProviderAdmin({store, jobs, runs, serialize, now, upstream
     });
     if (method === 'GET' && path === 'catalog') {
       const catalog = store.authorize(token,true);
+      const {runs:recentRuns,total:runTotal} = runs.list();
+      const recentChecks = new Map();
+      const tested = [...jobs.values()].filter(job => job.purpose === 'test' && job.routeSnapshot?.revision &&
+        ['success','error','cancelled'].includes(job.status)).sort(newestFirst);
+      for (const job of tested) {
+        const key = job.model + '/' + job.routeSnapshot.revision;
+        const checks = recentChecks.get(key) || new Map();
+        if (!checks.has(job.caseId)) checks.set(job.caseId,{caseId:job.caseId,operation:job.operation,
+          status:job.status,evidence:job.evidence,finishedAt:job.finishedAt,startedAt:job.createdAt});
+        recentChecks.set(key,checks);
+      }
       return {revision:catalog.revision, defaultBindingId:catalog.defaultBindingId, templates, cases,
         evidence, legacy:legacy(), channels:catalog.channels.map(channelPublic), grants:grants(catalog),
-        models:publicModels(catalog), runs:runs.list()};
+        models:publicModels(catalog).map(model => ({...model,
+          recentChecks:[...(recentChecks.get(model.id+'/'+model.routeRevision)?.values() || [])]})),
+        runs:recentRuns,runTotal};
     }
     if (method === 'GET' && path === 'grants') return grants(store.authorize(token));
     if (method === 'GET' && path === 'usage') {
       store.authorize(token,true);
-      const filtered = [...jobs.values()].reverse().filter(job =>
+      const filtered = [...jobs.values()].filter(job =>
         ['purpose','model','status'].every(field => !params.has(field) || (job[field] || 'legacy') === params.get(field)) &&
-        (!params.has('channel') || job.routeSnapshot?.channelId === params.get('channel')));
-      const offset = Math.max(0, Math.min(filtered.length, Number(params.get('offset')) || 0));
-      return {total:filtered.length, jobs:filtered.slice(offset, offset + 30).map(({signature, result, ...job}) =>
+        (!params.has('channel') || job.routeSnapshot?.channelId === params.get('channel'))).sort(newestFirst);
+      const offset = pageOffset(params.get('offset'),filtered.length);
+      return {total:filtered.length, jobs:filtered.slice(offset, offset + historyPageSize).map(({signature, result, ...job}) =>
         ({...job, result:result && {type:result.type, metrics:result.metrics}}))};
     }
     const run = path.match(/^runs\/([a-z0-9-]{8,64})(\/stop)?$/);
     if (run || path === 'runs') {
+      if (method === 'GET' && path === 'runs') { store.authorize(token); return runs.list(params.get('offset')); }
       if (method === 'GET' && run && !run[2]) { store.authorize(token); return runs.get(run[1]); }
       if (method === 'POST' && run?.[2]) return serialize(() => { store.authorize(token, true); return runs.stop(run[1]); });
       if (method === 'POST' && path === 'runs') return serialize(() => {

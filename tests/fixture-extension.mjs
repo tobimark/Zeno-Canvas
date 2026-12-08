@@ -6,7 +6,7 @@ import {validateNodes} from '../backend/adapters.mjs';
 
 const root=fileURLToPath(new URL('../test-results/',import.meta.url));
 await mkdir(root,{recursive:true});
-const directory=await mkdtemp(join(root,'fixture-extension-'));
+const directory=process.env.ZENO_FIXTURE_DIRECTORY || await mkdtemp(join(root,'fixture-extension-'));
 const adapter={
   descriptor:{id:'fixture-blueprint',name:'Blueprint Fixture',provider:'测试扩展',ready:false,
     verification:'fixture',operations:['diagram'],references:0,detail:'测试扩展适配器'},

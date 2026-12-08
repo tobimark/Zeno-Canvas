@@ -3,3 +3,4 @@
 /reviews/G1-alpha/evidence/**/*.json text eol=crlf
 /reviews/G1-alpha/evidence/**/*.txt text eol=crlf
 /reviews/G1-R1-alpha/** -text
+/reviews/mh01-qa-857564d/** -text

@@ -1,0 +1,27 @@
+[
+  {
+    "test": "gateway-fixture",
+    "exit": 0,
+    "seconds": 15.95
+  },
+  {
+    "test": "reliability-fixture",
+    "exit": 0,
+    "seconds": 15.17
+  },
+  {
+    "test": "integrity-fixture",
+    "exit": 0,
+    "seconds": 25.91
+  },
+  {
+    "test": "release-fixture",
+    "exit": 0,
+    "seconds": 27.66
+  },
+  {
+    "test": "evolution-fixture",
+    "exit": 0,
+    "seconds": 18.03
+  }
+]

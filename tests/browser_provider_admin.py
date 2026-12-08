@@ -18,33 +18,40 @@ OUT = Path(os.environ.get("ZENO_MH01_OUTPUT", "test-results/mh01-release"))
 OUT.mkdir(parents=True, exist_ok=True)
 PASSWORD = "mh01-fixture-vault-passphrase"
 FIXTURE_KEYS = ["mh-fixture-ark-test", "mh-fixture-ark-create", "mh-fixture-openai"]
+ROTATED_KEY = "mh-fixture-ark-rotated"
+UNSAVED_KEY = "mh-fixture-unsaved-key"
 
 
 @contextmanager
-def gateway(directory):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+def gateway(directory, probe_plan="", port=None, delay_ms=900):
+    if port is None:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
-    process = subprocess.Popen(
-        ["node", "tests/fixture-server.mjs", "--provider-admin"],
-        env={**os.environ, "PORT": str(port), "ZENO_FIXTURE_DIRECTORY": str(directory)},
-        stdout=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    try:
-        for _ in range(80):
-            try:
-                with urlopen(url + "/api/models", timeout=1) as response:
-                    assert response.headers.get("x-zeno-fixture") == "1"
-                break
-            except OSError:
-                time.sleep(.10)
-        else:
-            raise RuntimeError("The isolated fixture did not start")
-        yield url
-    finally:
-        process.terminate()
-        process.wait(timeout=10)
+    log_path = Path(directory)/"gateway.log"
+    with log_path.open("ab") as log:
+        process = subprocess.Popen(
+            ["node", "tests/fixture-server.mjs", "--provider-admin"],
+            env={**os.environ, "PORT": str(port), "ZENO_FIXTURE_DIRECTORY": str(directory),
+                 "ZENO_FIXTURE_PROBE_PLAN":probe_plan,"ZENO_FIXTURE_DELAY_MS":str(delay_ms)},
+            stdout=log, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        try:
+            for _ in range(80):
+                try:
+                    with urlopen(url + "/api/models", timeout=1) as response:
+                        assert response.headers.get("x-zeno-fixture") == "1"
+                    break
+                except OSError:
+                    time.sleep(.10)
+            else:
+                raise RuntimeError("The isolated fixture did not start")
+            yield url
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
+    no_secret(log_path.read_text(encoding="utf-8",errors="replace"))
 
 
 def click(page, name):
@@ -54,7 +61,7 @@ def click(page, name):
 def mh(page, action, id=None):
     item = page.locator(f'[data-mh="{action}"]' + (f'[data-id="{id}"]' if id is not None else ""))
     item.first.click()
-    expect(page.locator("#provider-settings")).not_to_have_attribute("aria-busy","true")
+    expect(page.locator("#provider-settings")).not_to_have_attribute("aria-busy","true",timeout=10000)
 
 
 def unlock(page, create=False):
@@ -116,7 +123,59 @@ def fix_mask(page):
 
 
 def no_secret(text):
-    assert PASSWORD not in text and all(key not in text for key in FIXTURE_KEYS)
+    assert all(value not in text for value in [PASSWORD,*FIXTURE_KEYS,ROTATED_KEY,UNSAVED_KEY])
+
+
+def scan_responses(pending):
+    count=0
+    while pending:
+        response=pending.pop(0)
+        no_secret(response.text())
+        count+=1
+    return count
+
+
+def scan_storage(page):
+    no_secret(page.evaluate("JSON.stringify([Object.entries(localStorage),Object.entries(sessionStorage)])"))
+    persisted=page.evaluate("""async () => {
+      const request = indexedDB.open('intelligence-canvas');
+      const db = await new Promise((resolve,reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const stores = [...db.objectStoreNames];
+        const tx = db.transaction(stores,'readonly');
+        return JSON.stringify(await Promise.all(stores.map(name => new Promise((resolve,reject) => {
+          const query = tx.objectStore(name).getAll();
+          query.onsuccess = () => resolve(query.result);
+          query.onerror = () => reject(query.error);
+        }))));
+      } finally {db.close();}
+    }""")
+    no_secret(persisted)
+    assert "grantId" not in persisted and "credentialRef" not in persisted
+
+
+def ledger_summary(directory, expected_bindings, calls):
+    jobs = sorted((json.loads(path.read_text(encoding="utf-8")) for path in directory.glob("req_*.json")),
+                  key=lambda job: job["sequence"])
+    assert [job["routeSnapshot"]["bindingId"] for job in jobs] == expected_bindings
+    assert [job["purpose"] for job in jobs] == ["test","test","create","create","test"]
+    assert [job.get("caseId") for job in jobs] == ["gen-v1","edit-v1",None,None,"gen-v1"]
+    assert [job["status"] for job in jobs] == ["success","success","success","success","cancelled"]
+    assert all(job["billing"]["actual"] is None for job in jobs)
+    totals = {"test":{},"create":{}}
+    for job in jobs:
+        group=totals[job["purpose"]]
+        group[job["grantId"]]=group.get(job["grantId"],0)+job["reserveMicros"]
+    assert list(totals["test"].values()) == [400000,200000]
+    assert list(totals["create"].values()) == [200000,10000]
+    assert [call["account"] for call in calls] == [0,0,1,2,3]
+    return {"testReservedMicros":list(totals["test"].values()),
+            "createReservedMicros":list(totals["create"].values()),
+            "ledgerSteps":[{"purpose":job["purpose"],"case":job.get("caseId"),"status":job["status"],
+                "reservedMicros":job["reserveMicros"],"account":call["account"]} for job,call in zip(jobs,calls,strict=True)]}
 
 
 def call_log(page,url):
@@ -153,7 +212,11 @@ def exercise(browser, url, directory, width, height):
     context = browser.new_context(viewport={"width":width,"height":height},accept_downloads=True)
     page = context.new_page()
     page.set_default_timeout(10000)
-    errors, unexpected, offsite = [], [], []
+    errors, unexpected, offsite, pending_responses, console_messages = [], [], [], [], []
+    checked_responses=0
+    def watch_responses(response):
+        if response.url.startswith(url+"/api/") and "application/json" in response.headers.get("content-type",""):
+            pending_responses.append(response)
     def on_dialog(dialog):
         if dialog.message.startswith("放弃此渠道") or dialog.message.startswith("撤销授权"):
             dialog.accept()
@@ -162,6 +225,8 @@ def exercise(browser, url, directory, width, height):
             dialog.dismiss()
     page.on("dialog",on_dialog)
     page.on("pageerror",lambda failure:errors.append(str(failure)))
+    page.on("response",watch_responses)
+    page.on("console",lambda entry:console_messages.append(entry.text))
     page.on("request",lambda req: offsite.append(req.url) if not req.url.startswith((url,"blob:","data:")) else None)
     response=page.goto(url)
     assert response.headers.get("x-zeno-fixture") == "1"
@@ -180,7 +245,7 @@ def exercise(browser, url, directory, width, height):
     expect(page.locator(".mh-probe")).to_contain_text("本机配置有效")
     create_channel=add_channel(page,"ark","方舟·创作",FIXTURE_KEYS[1],["seedream"])
     openai_channel=add_channel(page,"openai","OpenAI·工作",FIXTURE_KEYS[2],["openai","openai-text"])
-    page.get_by_label("API Key").fill("mh-fixture-unsaved-key")
+    page.get_by_label("API Key").fill(UNSAVED_KEY)
     expect(page.get_by_role("button",name="拉取模型")).to_be_disabled()
     page.get_by_label("API Key").fill(FIXTURE_KEYS[2])
     with page.expect_response(lambda response: response.request.method=="PATCH" and "/api/admin/channels/" in response.url) as patch:
@@ -203,6 +268,7 @@ def exercise(browser, url, directory, width, height):
     take(page,"providers-"+key)
 
     second=context.new_page()
+    second.on("response",watch_responses)
     second.goto(url)
     open_models(second)
     unlock(second)
@@ -221,6 +287,7 @@ def exercise(browser, url, directory, width, height):
     expect(page.get_by_label("渠道名称")).to_have_value("方舟·创作")
     page.get_by_role("button",name="保存渠道",exact=True).click()
     expect(page.get_by_role("status").filter(has_text="渠道已保存")).to_be_visible()
+    checked_responses+=scan_responses(pending_responses)
     second.close()
 
     test_binding=prepare_grant(page,test_channel,"test",["gen-v1","edit-v1"],"Seedream 5.0 Flash",2,"0.20","0.40")
@@ -247,6 +314,7 @@ def exercise(browser, url, directory, width, height):
     expect(page.get_by_role("button",name="启动测试")).to_be_disabled()
     take(page,"budget-exhausted-"+key,"#mh-run-report")
     assert [entry["account"] for entry in call_log(page,url)]==[0,0]
+    checked_responses+=scan_responses(pending_responses)
     page.reload()
     expect(page.locator(".result-badge")).to_have_count(1)
     expect(page.locator("#model option:checked")).to_have_text("原渠道不可用")
@@ -308,26 +376,7 @@ def exercise(browser, url, directory, width, height):
     assert "grantId" not in backup.read_text(encoding="utf-8")
 
     open_models(page)
-    storage=page.evaluate("JSON.stringify([Object.entries(localStorage),Object.entries(sessionStorage)])")
-    no_secret(storage)
-    persisted=page.evaluate("""async () => {
-      const request = indexedDB.open('intelligence-canvas');
-      const db = await new Promise((resolve,reject) => {
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      try {
-        const stores = [...db.objectStoreNames];
-        const tx = db.transaction(stores,'readonly');
-        return JSON.stringify(await Promise.all(stores.map(name => new Promise((resolve,reject) => {
-          const query = tx.objectStore(name).getAll();
-          query.onsuccess = () => resolve(query.result);
-          query.onerror = () => reject(query.error);
-        }))));
-      } finally {db.close();}
-    }""")
-    no_secret(persisted)
-    assert "grantId" not in persisted and "credentialRef" not in persisted
+    scan_storage(page)
     mh(page,"tab","usage")
     expect(page.locator(".mh-usage-list")).to_contain_text("方舟·创作")
     expect(page.locator(".mh-usage-list")).not_to_contain_text(re.compile(r"¥|CNY|USD|实际费用"))
@@ -354,7 +403,7 @@ def exercise(browser, url, directory, width, height):
 
     open_models(page)
     mh(page,"channel",test_channel)
-    page.get_by_label("API Key").fill("mh-fixture-ark-rotated")
+    page.get_by_label("API Key").fill(ROTATED_KEY)
     page.get_by_role("button",name="保存渠道",exact=True).click()
     expect(page.get_by_role("status").filter(has_text="渠道已保存")).to_be_visible()
     prepare_grant(page,test_channel,"test",["gen-v1","edit-v1"],"Seedream 5.0 Flash",2,"0.20","0.40")
@@ -369,7 +418,7 @@ def exercise(browser, url, directory, width, height):
     mh(page,"stop")
     expect(page.locator("#mh-run-report")).to_contain_text("批次已停止")
     expect(page.locator("#mh-run-report")).to_contain_text("未执行")
-    assert len(call_log(page,url))==5
+    assert [entry["account"] for entry in call_log(page,url)]==[0,0,1,2,3]
     take(page,"batch-stopped-"+key,"#mh-run-report")
 
     mh(page,"lock")
@@ -381,17 +430,23 @@ def exercise(browser, url, directory, width, height):
     click(page,"run")
     expect(page.get_by_text("Mock · 指令摘要",exact=True).first).to_be_visible(timeout=10000)
     assert len(call_log(page,url))==5
-    for path in directory.glob("*.json"):
-        no_secret(path.read_text(encoding="utf-8"))
-    no_secret((directory/"providers.enc").read_text(encoding="utf-8"))
+    scan_storage(page)
+    for path in directory.iterdir():
+        if path.is_file():
+            no_secret(path.read_bytes().decode("latin-1"))
+    for message in console_messages:
+        no_secret(message)
     if os.name == "nt":
         acl=subprocess.run(["icacls",str(directory/"providers.enc")],check=True,capture_output=True).stdout
         assert b"(F)" in acl and b"(I)" not in acl
     assert not errors and not unexpected and not offsite, (errors,unexpected,offsite)
+    checked_responses+=scan_responses(pending_responses)
+    measured_calls=call_log(page,url)
+    reserves=ledger_summary(directory,[test_binding,test_binding,create_binding,text_binding,test_binding],measured_calls)
     record={"viewport":[width,height],"chromium":browser.version,"evidence":"fixture","externalServiceInvocations":0,
-            "fixtureCalls":call_log(page,url),"directoryCalls":sum(x["type"]=="directory" for x in page.request.get(url+"/fixture-calls").json()),
-            "protectedPixelsChanged":0,"sourceUnchanged":True,"testReservedMicros":[400000,200000],
-            "createReservedMicros":[200000,10000],"unexpectedDialogs":unexpected,"browserErrors":errors}
+            "fixtureCalls":measured_calls,"directoryCalls":sum(x["type"]=="directory" for x in page.request.get(url+"/fixture-calls").json()),
+            "protectedPixelsChanged":0,"sourceUnchanged":True,"scannedResponses":checked_responses,
+            **reserves,"unexpectedDialogs":unexpected,"browserErrors":errors}
     context.close()
     with TemporaryDirectory(dir="test-results") as fresh, gateway(fresh) as imported_url:
         imported=browser.new_page(viewport={"width":width,"height":height})
@@ -407,17 +462,17 @@ def exercise(browser, url, directory, width, height):
     return record
 
 
-launch={"headless":True}
-if os.environ.get("CHROMIUM_PATH"):
-    launch["executable_path"]=os.environ["CHROMIUM_PATH"]
-
-Path("test-results").mkdir(exist_ok=True)
-with sync_playwright() as runtime:
-    browser=runtime.chromium.launch(**launch)
-    records=[]
-    for width,height in [(1440,900),(1280,720)]:
-        with TemporaryDirectory(dir="test-results") as folder, gateway(folder) as url:
-            records.append(exercise(browser,url,Path(folder),width,height))
-            print(f"{width}×{height} MH-01 delivered fixture loop passed",flush=True)
-    browser.close()
-(OUT/"browser-fixture.json").write_text(json.dumps(records,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+if __name__ == "__main__":
+    launch={"headless":True}
+    if os.environ.get("CHROMIUM_PATH"):
+        launch["executable_path"]=os.environ["CHROMIUM_PATH"]
+    Path("test-results").mkdir(exist_ok=True)
+    with sync_playwright() as runtime:
+        browser=runtime.chromium.launch(**launch)
+        records=[]
+        for width,height in [(1440,900),(1280,720)]:
+            with TemporaryDirectory(dir="test-results") as folder, gateway(folder) as url:
+                records.append(exercise(browser,url,Path(folder),width,height))
+                print(f"{width}×{height} MH-01 delivered fixture loop passed",flush=True)
+        browser.close()
+    (OUT/"browser-fixture.json").write_text(json.dumps(records,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")

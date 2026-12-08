@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
+from browser_fixtures import legacy_edit_project, write_backup_image
 
 
 MODE = os.environ.get("ZENO_R1_MODE", "local")
@@ -155,8 +156,7 @@ def local_cases(browser):
 
     a=boot(browser)
     new_empty(a)
-    cup=Path("local-data/live-acceptance/ceramic-cup.png")
-    assert cup.is_file(), "The original G1 2048px asset is needed for the backup case."
+    cup=write_backup_image(OUT/"backup-source-2048.png")
     a.locator("#image-input").set_input_files(cup)
     expect(a.locator(".kind-image")).to_have_count(1)
     for _ in range(5):
@@ -472,10 +472,9 @@ def visual_cases(browser):
     p.context.close()
 
     p=boot(browser)
-    path=Path("local-data/live-alpha-release/ui-seedream4/result.canvas.json")
-    result_project=json.loads(path.read_bytes())
+    result_project=legacy_edit_project()
     ident=result_project["jobs"][-1]["resultId"]
-    p.locator("#project-input").set_input_files(path)
+    project_input(p,"archive-ui-offline",result_project)
     expect(p.locator(f'[data-obj="{ident}"]')).to_be_visible()
     click(p,"image-inspector")
     p.locator('[data-tab="versions"]').click()

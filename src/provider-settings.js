@@ -26,8 +26,9 @@ const nowEnd = () => {
 
 export function mountProviderSettings(root, {bindingId,page='channels',onChange,onChoose}) {
   let catalog, status, selected, draft, busy=false, dirty=false, closed=false, conflict=false, notice='';
+  let manual = {};
   let grantDraft = bindingId ? {purpose:'create'} : {};
-  let preview, testGrant, run, timer, startTicket, usage, filters={}, job;
+  let preview, testGrant, run, timer, startTicket, usage, filters={}, job, runPage;
   const probes = new Map(), checks = new Map();
   const live = () => root.isConnected && !closed;
   const q = selector => root.querySelector(selector);
@@ -47,6 +48,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     status = {initialized:true,evidence:catalog.evidence};
     selected ??= model(bindingId)?.channelId || catalog.channels[0]?.id;
     if (!dirty) draft = copy(channel());
+    if (preview && preview.revision !== catalog.revision) {
+      preview = undefined;
+      report('渠道配置已更新，请重新预览授权。');
+    }
   }
   function vault() {
     if (!status) return '<p class="mh-empty">正在读取网关状态…</p>';
@@ -66,7 +71,8 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       <button type="button" class="text-btn mh-add" data-mh="new-channel" data-id="${template.id}">＋ 添加${e(template.name)}渠道</button></section>`).join('') +
       `<button type="button" class="mh-channel" data-mh="choose" data-id="mock"><strong>Canvas Mock</strong><small>本地模拟</small></button>
       ${catalog.legacy.length ? '<h3>环境渠道</h3>' + catalog.legacy.map(item => button('choose',item.label+' · '+item.remaining+' 次',item.id)).join('') : ''}
-      ${catalog.defaultBindingId === 'mock' ? '<small>Mock · 新项目默认</small>' : button('default','默认改为 Mock','mock')}`;
+      ${catalog.defaultBindingId === 'mock' ? '<small>Mock · 新项目默认</small>' :
+        button('default','默认改为 Mock','mock',dirty||!!manual.upstream)}`;
   }
   function channels() {
     if (!draft) return '<div class="mh-empty"><h3>配置模型渠道</h3><p>从左侧选择供应商。每条渠道保存一把 Key，可配置多个模型。</p></div>';
@@ -84,20 +90,21 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       ${probe ? `<small>${e(probe.message)} · ${time(probe.at)}${probe.lastSuccessAt ? ' · 上次成功 '+time(probe.lastSuccessAt) : ''}</small>` : ''}</div>
       <h4>模型</h4><div class="mh-inline">${template.presets.map(preset => button('preset','＋ '+preset.name,preset.id,
         draft.bindings.some(row => row.profileId === preset.id && row.upstreamModel === preset.upstreamModel))).join('')}</div>
-      <details class="mh-card mh-manual"><summary>手动添加型号${probe?.ids.length ? ' · 目录 '+probe.ids.length+' 项' : ''}</summary>
-        <div class="mh-fields"><label>上游型号<input name="upstream" maxlength="128" list="mh-directory"></label>
-          <label>能力模板<select name="profile">${template.presets.map(item => option(item.id,item.name)).join('')}</select></label></div>
+      <details class="mh-card mh-manual" ${manual.open || manual.upstream ? 'open' : ''}><summary>手动添加型号${probe?.ids.length ? ' · 目录 '+probe.ids.length+' 项' : ''}</summary>
+        <div class="mh-fields"><label>上游型号<input name="upstream" maxlength="128" list="mh-directory" value="${e(manual.upstream)}"></label>
+          <label>能力模板<select name="profile">${template.presets.map(item => option(item.id,item.name,manual.profile)).join('')}</select></label></div>
         <datalist id="mh-directory">${(probe?.ids || []).map(id => option(id,id)).join('')}</datalist>${button('manual','添加绑定')}</details>
       <div class="mh-bindings">${draft.bindings.map((row,index) => {
         const preset = template.presets.find(item => item.id === row.profileId);
         const candidate = preset.upstreamModel !== row.upstreamModel;
         const desc = model(row.id);
-        const last = catalog.runs.flatMap(batch => batch.steps.filter(step => step.bindingId === row.id &&
-          step.routeRevision === desc?.routeRevision && ['success','error'].includes(step.status)).map(step => ({...step,evidence:batch.evidence})))[0];
+        const checks = desc?.recentChecks || [];
         return `<article class="mh-binding"><div class="mh-binding-head"><div><strong>${e(row.upstreamModel)}</strong>
           <small>${preset.operations.map(op => operationLabels[op]).join(' / ')} · ${preset.references} 张参考图 ·
           ${preset.mask === 'native' ? '原生蒙版' : preset.mask ? '本地蒙版' : '结构化输出'}${preset.mask ? ' · 1:1 / 16:9 / 9:16' : ''}</small>
-          <small>${candidate ? '候选型号 · 等待适配核实' : (last ? e(evidence[last.evidence])+' '+e(last.caseId)+' '+e(state[last.status])+' '+time(last.finishedAt) : '真实能力待验证')}</small></div>
+          ${candidate || !checks.length ? `<small>${candidate ? '候选型号 · 等待适配核实' : '真实能力待验证'}</small>` :
+            checks.map(check => `<small>${e(evidence[check.evidence])} · ${e(operationLabels[check.operation]||check.caseId)}
+              · ${e(state[check.status])} · ${time(check.finishedAt || check.startedAt)}</small>`).join('')}</div>
           ${button('remove','移除',index)}</div>
           <div class="mh-fields"><label>显示名称<input name="label-${index}" value="${e(row.label)}" maxlength="48" required></label>
             <label class="mh-check"><input type="checkbox" name="enabled-${index}" ${checked(row.enabled)} ${disabled(candidate)}> 启用</label></div>
@@ -193,6 +200,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       <button class="primary-btn" ${disabled(running || !steps.some(step => step.rule.remaining))}>启动测试</button></form></section>`;
   }
   function grants() {
+    const history=runPage || {offset:0,runs:catalog.runs,total:catalog.runTotal};
     return `<h3>授权与测试</h3>${grantEditor()}<div class="mh-grants">${[...catalog.grants].reverse().map(grant =>
       `<article class="mh-card"><strong>${e(catalog.channels.find(item => item.id === grant.channelId)?.label || '已移除渠道')} · ${grant.purpose === 'test' ? '测试' : '创作'}</strong>
       <small>${grant.active ? '有效' : grant.revokedAt ? '已撤销' : '已到期'} · ${time(grant.expiresAt)} 到期</small>
@@ -203,8 +211,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       <div class="mh-inline">${grant.active ? button('revoke','撤销授权',grant.id) : ''}
       ${grant.active && grant.purpose === 'test' ? button('test','配置测试批次',grant.id) : ''}
       ${!grant.active || grant.routes.every(rule => !rule.remaining) ? button('renew','准备续额',grant.id) : ''}</div></article>`).join('')}</div>
-      ${testEditor()}<div id="mh-run-report">${runReport()}</div>${catalog.runs.length ? `<h4>历史批次</h4><div class="mh-inline">
-        ${catalog.runs.map(batch => button('open-run',time(batch.createdAt)+' · '+state[batch.status],batch.id)).join('')}</div>` : ''}`;
+      ${testEditor()}<div id="mh-run-report">${runReport()}</div>${history.runs.length ? `<h4>历史批次</h4><div class="mh-inline">
+        ${history.runs.map(batch => button('open-run',time(batch.createdAt)+' · '+state[batch.status],batch.id)).join('')}</div>
+        ${history.total > 30 ? `<div class="mh-inline">${button('prev-batches','上一页','',!history.offset)}
+          ${button('next-batches','下一页','',history.offset+30>=history.total)}<span>共 ${history.total} 批</span></div>` : ''}` : ''}`;
   }
   function records() {
     if (job) return `<section class="mh-card"><h3>请求详情</h3><p class="mh-break">${e(job.id)}</p><p>
@@ -255,12 +265,19 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
   function markDirty() {
     dirty = true;
     if (q('#mh-dirty')) q('#mh-dirty').textContent = '有未保存的更改';
-    root.querySelectorAll('[data-mh="probe"],[data-mh="models"],[data-mh="delete"],[data-mh="clear"],[data-mh="budget"],[data-mh="default"]:not([data-id="mock"])').forEach(item => item.disabled = true);
+    root.querySelectorAll('[data-mh="probe"],[data-mh="models"],[data-mh="delete"],[data-mh="clear"],[data-mh="budget"],[data-mh="default"]').forEach(item => item.disabled = true);
   }
   function discard() {
-    if (dirty && !window.confirm('放弃此渠道未保存的更改？')) return false;
+    if ((dirty || manual.upstream) && !window.confirm('放弃此渠道未保存的更改？')) return false;
     dirty = false;
+    manual = {};
     return true;
+  }
+  function grantContext(channelId, draftValues = {}, preferredBinding) {
+    selected = channelId;
+    bindingId = preferredBinding;
+    grantDraft = {...draftValues,channelId};
+    preview = undefined;
   }
   function syncDraft(form) {
     const values = formValues(form);
@@ -272,9 +289,9 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     }
     return values;
   }
-  async function mutate(path,value,method='POST',revision=catalog.revision) {
+  async function mutate(path,value,method='POST',revision=catalog.revision,{savedChannel=false}={}) {
     const result = await adminApi(path,{method,value,revision});
-    dirty = false;
+    if (savedChannel) dirty = false;
     conflict = false;
     await load();
     await onChange(true);
@@ -283,7 +300,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
   async function save(credentialAction,writeOnlyKey) {
     const old = draft.id;
     const value = {providerId:draft.providerId,label:draft.label,enabled:draft.enabled,bindings:draft.bindings,credentialAction,writeOnlyKey};
-    const result = await mutate(old ? 'channels/'+old : 'channels',value,old ? 'PATCH' : 'POST');
+    const result = await mutate(old ? 'channels/'+old : 'channels',value,old ? 'PATCH' : 'POST',catalog.revision,{savedChannel:true});
     selected = result.id;
     draft = copy(channel());
     probes.delete(old);
@@ -337,7 +354,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
   async function action(key,id) {
     if (['channel','new-channel','tab','choose','lock'].includes(key) && !discard()) return;
     if (key === 'channel' || key === 'new-channel') {
-      selected = key === 'channel' ? id : undefined;
+      grantContext(key === 'channel' ? id : undefined);
       draft = selected ? copy(channel()) : {providerId:id,label:'',enabled:true,bindings:[]};
       dirty = key === 'new-channel';
       conflict = false;
@@ -348,6 +365,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     }
     if (key === 'choose') {onChoose(id);return;}
     if (key === 'tab') {
+      if (page !== id) preview = undefined;
       page = id;
       draft = copy(channel());
       resetContentScroll();
@@ -357,6 +375,8 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       await adminApi('lock',{method:'POST',value:{}});
       setProviderSession();
       catalog = draft = run = undefined;
+      runPage = undefined;
+      grantContext(undefined);
       await onChange(true);
     }
     if (['preset','manual','remove'].includes(key)) {
@@ -369,6 +389,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
         if (draft.bindings.some(item => item.profileId === preset.id && item.upstreamModel === upstreamModel)) throw Error('此模型已在渠道中');
         draft.bindings.push({profileId:preset.id,upstreamModel,label:upstreamModel === preset.upstreamModel ? preset.name : upstreamModel.slice(0,48),
           enabled:upstreamModel === preset.upstreamModel});
+        if (key === 'manual') manual = {profile:preset.id,open:true};
       }
       markDirty();
       render(key === 'remove' ? '[data-mh="preset"]:not(:disabled)' : `[name="label-${draft.bindings.length-1}"]`);
@@ -386,9 +407,14 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
         report('渠道已删除');
       }
     }
-    if (key === 'default') {await mutate('default',{bindingId:id},'PUT');report('新项目默认模型已保存');}
+    if (key === 'default') {
+      if (dirty || manual.upstream) return;
+      await mutate('default',{bindingId:id},'PUT');
+      report('新项目默认模型已保存');
+    }
     if (key === 'probe' || key === 'models') {
       if (dirty || q('[name="key"]').value) throw Error('请先保存渠道更改');
+      manual.open = q('.mh-manual').open;
       const current = draft.id;
       const value = await adminApi('channels/'+current+'/'+key,{method:'POST',revision:catalog.revision,value:{channelRevision:draft.revision}});
       if (!live() || dirty || draft?.id !== current) return;
@@ -396,9 +422,9 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       report(value.message,value.state === 'error');
     }
     if (key === 'budget') {
+      if (dirty || !discard()) return;
       page = 'grants';
-      bindingId = id;
-      grantDraft = {channelId:selected,purpose:'create'};
+      grantContext(model(id)?.channelId,{purpose:'create'},id);
       resetContentScroll();
     }
     if (key === 'edit-grant') preview = undefined;
@@ -422,7 +448,13 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       preview = undefined;
     }
     if (key === 'confirm-grant') {
-      const record = await mutate('grants',{...preview.value,confirm:true},'POST',preview.revision);
+      if (!preview || preview.revision !== catalog.revision || preview.value.channelId !== selected) {
+        preview = undefined;
+        throw Error('授权目标已变更，请重新预览。');
+      }
+      const {value,revision} = preview;
+      preview = undefined;
+      const record = await mutate('grants',{...value,confirm:true},'POST',revision);
       preview = undefined;
       grantDraft = {};
       testGrant = record.purpose === 'test' ? record.id : undefined;
@@ -438,9 +470,8 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
         if (!window.confirm('撤销现有授权，并按原范围准备新授权？')) return;
         await mutate('grants/'+id+'/revoke',{});
       }
-      preview = undefined;
-      grantDraft = {channelId:record.channelId,purpose:record.purpose,maxCalls:record.maxCalls,maxAmount:String(record.maxMicros/1e6),
-        routes:record.routes.map(rule => ({...rule,reserve:String(rule.reserveMicros/1e6)}))};
+      grantContext(record.channelId,{purpose:record.purpose,maxCalls:record.maxCalls,maxAmount:String(record.maxMicros/1e6),
+        routes:record.routes.map(rule => ({...rule,reserve:String(rule.reserveMicros/1e6)}))});
     }
     if (key === 'test') {testGrant=id;startTicket=undefined;}
     if (key === 'open-run' || key === 'stop') {
@@ -448,6 +479,15 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       run = await adminApi('runs/'+id+(stopping ? '/stop' : ''),stopping ? {method:'POST',value:{}} : {});
       await watch(run);
       if (stopping) report('已请求停止。正在执行的任务可能已产生费用。');
+    }
+    if (key === 'prev-batches' || key === 'next-batches') {
+      const offset = Math.max(0,(runPage?.offset || 0)+(key === 'next-batches' ? 30 : -30));
+      runPage = await adminApi('runs?offset='+offset);
+      if (!offset) {
+        catalog.runs = runPage.runs;
+        catalog.runTotal = runPage.total;
+        runPage = undefined;
+      }
     }
     if (key === 'job') {
       const response = await fetch('/api/jobs/'+id);
@@ -474,6 +514,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
         conflict = true;
         render();
       }
+      if (page === 'grants' && !preview && q('[data-mh="confirm-grant"]')) render();
       report(error.code === 'revision_conflict' ? '另一标签已保存新版本。请读取新版本再核对已保留的草稿。' : error.message,true);
     }
     finally {busy=false;root.removeAttribute('aria-busy');}
@@ -483,7 +524,15 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     if (control) {event.preventDefault();void guard(() => action(control.dataset.mh,control.dataset.id));}
   });
   root.addEventListener('input', event => {
-    if (event.target.closest('[data-mh-form="channel"]') && !['upstream','profile'].includes(event.target.name)) markDirty();
+    if (event.target.closest('[data-mh-form="channel"]')) {
+      const {name,value} = event.target;
+      if (name === 'upstream' || name === 'profile') {
+        manual[name] = value;
+        manual.open = true;
+        const defaults = q('[data-mh="default"][data-id="mock"]');
+        if (defaults) defaults.disabled = dirty || !!manual.upstream;
+      } else markDirty();
+    }
     const form = event.target.closest('[data-mh-form="run"]');
     if (form) {
       const record = catalog.grants.find(item => item.id === testGrant);
@@ -494,7 +543,9 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
   root.addEventListener('change', event => {
     const form = event.target.closest('[data-mh-form="grant"]');
     if (form && ['purpose','channel'].includes(event.target.name)) {
-      grantDraft={...compilation(form),routes:[]};
+      const value = compilation(form);
+      if (event.target.name === 'channel') value.maxAmount = '';
+      grantContext(value.channelId,{...value,routes:[]},event.target.name === 'purpose' ? bindingId : undefined);
       render(`[name="${event.target.name}"]`);
     }
   });
@@ -522,7 +573,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       if (type === 'grant') {
         const value=compilation(form);
         if (!value.routes.length || value.routes.some(rule => !rule.reserve)) throw Error('请选择操作并为每个模型填写单次预留');
-        grantDraft=value;
+        grantContext(value.channelId,value,bindingId);
         preview={value,revision:catalog.revision};
       }
       if (type === 'run') {
