@@ -30,6 +30,7 @@ const annotationTools=[['ellipse','circle','圈选'],['rect','square','矩形框
 const modes=[['auto','自动识别'],...Object.entries(operationLabels)];
 let project;let history;let selection=new Set();let explicitRefs=new Set();let activeSource=null;let targetPinned=false;let annoRole='edit';let replacingRegion=null;let expanded=true;let tool='select';let annoTool='ellipse';let view={x:0,y:0,z:1};let pointer=null;let draft=null;let prompt='将圈选的沙发改为浅米色布艺，其他保持不变。';let mode='auto';let model='mock';let ratio='auto';let busy=null;let panel='';let tab='objects';let showAnnotMenu=false;let space=false;let copyBuffer=[];let saveChain=Promise.resolve();let saveTimer;let saveGeneration=0;let switching=false;let toastTimer;
 const app=$('#app');
+const docsLink='<a class="quiet-btn docs-link" href="/docs/" target="_blank" rel="noopener" title="在新标签页打开文档" aria-label="文档">'+icon('file',17)+'<span>文档</span></a>';
 const topAction=(id,glyph,label,attributes='')=>
  `<button class="quiet-btn" data-act="${id}" title="${label}" aria-label="${label}" ${attributes}>${icon(glyph,17)}<span>${label}</span></button>`;
 app.innerHTML=`
@@ -41,7 +42,7 @@ app.innerHTML=`
  <div class="top-spacer"></div>
  <nav aria-label="创作资源">${topAction('examples','explore','创作示例')}${topAction('gallery','gallery','素材库')}${topAction('media','video','动画与视频')}</nav>
  <div class="top-divider short"></div>
- <nav aria-label="画布与项目">${topAction('settings','settings','模型')}${topAction('composer','spark','指令','aria-controls="composer" aria-expanded="true"')}${topAction('panel','panel','工作台','aria-controls="inspector" aria-expanded="false"')}${topAction('export','download','导出')}</nav>
+ <nav aria-label="画布与项目">${topAction('settings','settings','模型')}${topAction('composer','spark','指令','aria-controls="composer" aria-expanded="true"')}${topAction('panel','panel','工作台','aria-controls="inspector" aria-expanded="false"')}${docsLink}${topAction('export','download','导出')}</nav>
  ${btn('help','info','帮助')}
 </header>
 <main id="viewport" tabindex="0" aria-label="无限画布"><div id="world"></div>
@@ -967,7 +968,7 @@ function requestPreview(request,billing){
  ${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出蒙版 PNG</button>':''}
  ${req.annotations?.length?'<button class="secondary-btn" data-act="download-markup">导出标注图 PNG</button>':''}</div>`,true);
 }
-function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑，双击图片预览。右键可打开快捷操作。点击「绘制选区」圈出修改范围，点击「保留」保护细节。滚轮缩放，空格拖拽平移。</p>`);}
+function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑，双击图片预览。右键可打开快捷操作。点击「绘制选区」圈出修改范围，点击「保留」保护细节。滚轮缩放，空格拖拽平移。</p>${docsLink}`);}
 function download(data,name,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function downloadSrc(src,name){const a=document.createElement('a');a.href=src;a.download=name;a.click();}
 async function exportAnnotation(kind){const req=previewReq||requestNow();const o=canvasVersion(project,req.sourceId);if(!o?.src||!req.annotations?.length){toast('当前请求没有可导出的图片标注');return;}if(kind==='mask'&&!editableAreas(req.annotations).length){toast('当前请求没有可导出的编辑区');return;}try{const im=await loadImage(o.src);const c=kind==='mask'?selectionMask(req.annotations,im.naturalWidth,im.naturalHeight):rasterizeAnnotations(req.annotations,im.naturalWidth,im.naturalHeight,kind);c.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);downloadSrc(url,`${kind}-${o.id}.png`);setTimeout(()=>URL.revokeObjectURL(url),2000);}});}catch(e){toast(e.message);}}

@@ -11,6 +11,9 @@ button { transition:background-color .14s,color .14s,box-shadow .14s,opacity .14
 .brand strong span { font-weight:500; color:#d5d6db; }
 .project-name { font-weight:500; font-size:13px; gap:8px; }
 .topbar .quiet-btn { font-size:13px; font-weight:480; color:#c6c8cf; border-radius:8px; }
+.docs-link { text-decoration:none; user-select:none; }
+.docs-link:focus-visible { outline:2px solid var(--accent); }
+.modal-body .docs-link { width:fit-content; color:var(--accent); padding-inline:0; }
 .topbar [data-act=composer] span,.topbar [data-act=panel] span { display:none; }
 .topbar .quiet-btn[aria-expanded=true] { color:var(--accent); background:transparent; }
 .topbar .quiet-btn[data-act=export] { background:var(--raised); border-color:var(--edge); padding-inline:15px; }

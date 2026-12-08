@@ -31,6 +31,14 @@ test('a running gateway serves one HTML, script and asset snapshot until restart
   await writeFile(join(directory,'src','next-only.js'),'new entrypoint');
 
   assert.equal((await request(old,'/')).body,'/index.html first');
+  const docs = await request(old,'/docs/');
+  assert.equal(docs.status,200);
+  assert.match(docs.headers['Content-Type'],/^text\/html/);
+  assert.equal((await request(old,'/docs')).body,docs.body);
+  assert.equal((await request(old,'/docs/DEPLOYMENT.md')).status,404);
+  for (const [,path] of docs.body.matchAll(/(?:src|href)="(\/[^"]*)"/g)) {
+    assert.equal((await request(old,path)).status,200,path);
+  }
   for (const pathname of entrypoints) {
     const reply = await request(old,pathname+'?reload=1');
     assert.equal(reply.status,200);

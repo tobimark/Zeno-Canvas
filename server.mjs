@@ -29,7 +29,8 @@ export function createZenoServer(options={}) {
     const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
     if (pathname.startsWith('/api/')) return gateway(req,res,pathname);
     if (!['GET','HEAD'].includes(req.method)) {res.writeHead(405);res.end();return;}
-    const served = pathname === '/' ? '/index.html' : pathname;
+    const served = pathname === '/' ? '/index.html'
+      : pathname === '/docs' || pathname === '/docs/' ? '/src/guide.html' : pathname;
     const body = publicFiles.get(served);
     if (!body) {res.writeHead(404);res.end('Not found');return;}
     res.writeHead(200,{'Content-Type':types[extname(served)]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });res.end(req.method === 'HEAD' ? undefined : body);
