@@ -482,10 +482,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     paintBatchControls();
     await onChange(false);
   }
-  async function hideLockedCatalog() {
+  async function hideLockedCatalog(announce=false) {
     resetBatchView();
     catalog = draft = runPage = undefined;
-    await onChange(false);
+    await onChange(announce);
     render();
   }
   async function submitBatch(ticket, grantId, steps) {
@@ -504,6 +504,23 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       }
       paintBatchControls();
       scheduleBatchCheck();
+    }
+  }
+  async function stopBatch(id) {
+    if (!activeRuns.has(id) || stopping.has(id)) return;
+    stopping.add(id);
+    paintBatchControls();
+    try {
+      const batch = await adminApi('runs/'+id+'/stop',{method:'POST',value:{},signal:AbortSignal.timeout(3000)});
+      if (!live() || !catalog || !vaultUnlocked()) return;
+      if (activeRuns.has(id)) acceptBatch(batch);
+      report('已请求停止。正在执行的任务可能已产生费用。');
+    } catch (error) {
+      if (!live()) return;
+      stopping.delete(id);
+      if (!vaultUnlocked() && catalog) await hideLockedCatalog();
+      paintBatchControls();
+      report(error.message,true);
     }
   }
   async function action(key,id) {
@@ -534,7 +551,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       setProviderSession();
       testGrant = undefined;
       grantContext(undefined);
-      await hideLockedCatalog();
+      await hideLockedCatalog(true);
       return;
     }
     if (['preset','manual','remove'].includes(key)) {
@@ -644,20 +661,6 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       page = 'grants';
       showBatch(batch);
     }
-    if (key === 'stop') {
-      if (!activeRuns.has(id) || stopping.has(id)) return;
-      stopping.add(id);
-      paintBatchControls();
-      try {
-        const batch = await adminApi('runs/'+id+'/stop',{method:'POST',value:{},signal:AbortSignal.timeout(3000)});
-        if (activeRuns.has(id)) acceptBatch(batch);
-        report('已请求停止。正在执行的任务可能已产生费用。');
-      } catch (error) {
-        stopping.delete(id);
-        paintBatchControls();
-        throw error;
-      }
-    }
     if (key === 'prev-batches' || key === 'next-batches') {
       const offset = Math.max(0,(runPage?.offset || 0)+(key === 'next-batches' ? 30 : -30));
       runPage = await adminApi('runs?offset='+offset);
@@ -699,7 +702,11 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
   }
   root.addEventListener('click', event => {
     const control=event.target.closest('[data-mh]');
-    if (control) {event.preventDefault();void guard(() => action(control.dataset.mh,control.dataset.id));}
+    if (!control) return;
+    event.preventDefault();
+    const {mh,id} = control.dataset;
+    if (mh === 'stop') void stopBatch(id);
+    else void guard(() => action(mh,id));
   });
   root.addEventListener('input', event => {
     if (event.target.closest('[data-mh-form="channel"]')) {

@@ -118,12 +118,26 @@ def verify(browser, url, directory, width, height):
     expect(stop).to_have_attribute("data-id", active)
     expect(report).to_contain_text("gen-v1")
     expect(report.locator("li").first).to_contain_text("在途")
-    mh(page, "open-run", old)
-    expect(report).to_contain_text("Beta-B")
-    expect(stop).to_have_attribute("data-id", active)
-    expect(start).to_be_disabled()
-    snapshot("history-and-stop", report)
-    mh(page, "stop", active)
+    if width == 1280:
+        mh(page, "open-run", old)
+        expect(report).to_contain_text("Beta-B")
+        expect(stop).to_have_attribute("data-id", active)
+        expect(start).to_be_disabled()
+        snapshot("history-and-stop", report)
+        mh(page, "stop", active)
+    else:
+        held = []
+        page.route(f"**/api/admin/runs/{old}", held.append, times=1)
+        with page.expect_request(lambda request: request.url.endswith("/runs/" + old)):
+            history.locator(f'[data-id="{old}"]').click()
+        expect(page.locator("#provider-settings")).to_have_attribute("aria-busy", "true")
+        expect(stop).to_have_attribute("data-id", active)
+        expect(start).to_be_disabled()
+        with page.expect_request(lambda request: request.url.endswith(f"/runs/{active}/stop")):
+            stop.click()
+        held.pop().continue_()
+        expect(report).to_contain_text("Beta-B")
+        snapshot("history-and-stop", report)
     expect(stop).to_have_count(0)
     expect(history).to_have_count(2)
     expect_balance("Alpha-A", 1, 6)
@@ -207,7 +221,8 @@ def verify(browser, url, directory, width, height):
     page.close()
     return {"viewport": [width, height], "chrome": browser.version, "externalRequests": len(outside),
             "channelChange": {"oldChannelCalls": 0, "explicitBCalls": 1, "explicitBReserveMicros": 200000},
-            "historyStop": {"stoppedOriginalId": True, "firstStepReserveMicros": 200000, "laterCalls": 0},
+            "historyStop": {"stoppedOriginalId": True, "whileHistoryReplyHeld": width == 1440,
+                            "firstStepReserveMicros": 200000, "laterCalls": 0},
             "lostReply": {"acceptedHttp": dropped[0], "originalIdReads": reads.count(lost),
                           "startPosts": posts.count(lost), "laterCallsWithoutStop": 1,
                           "totalReserveMicros": 400000, "finalHistoryCount": 3},

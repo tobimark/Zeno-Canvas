@@ -149,8 +149,11 @@ for (const mode of ['stop','lock','revoke','expire','restart','upstream','upstre
     const final=await until(()=>access('GET',path),item=>item.body.status==='stopped');
     assert.equal(final.body.steps[1].status,'skipped');
     assert.equal(final.body.steps[0].jobId,id);
+    if (mode === 'upstream-loss') assert.equal(final.body.steps[0].status,'error');
     assert.equal((await access('POST','/api/admin/runs',input)).body.status,'stopped');
     assert.equal(calls,1);
-    assert.equal((await loadCatalog(access)).grants[0].usedCalls,1);
+    const [balance] = (await loadCatalog(access)).grants;
+    assert.equal(balance.usedCalls,1);
+    assert.equal(balance.usedMicros,200000);
   });
 }
