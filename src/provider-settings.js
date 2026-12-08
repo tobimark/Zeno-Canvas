@@ -64,7 +64,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
         `<button type="button" class="mh-channel" data-mh="channel" data-id="${item.id}" aria-current="${selected === item.id}">
           <strong>${e(item.label)}</strong><small>${item.enabled ? (item.configured ? '已保存 Key' : '缺少 Key') : '已停用'} · ${item.bindings.length} 个模型</small></button>`).join('')}
       <button type="button" class="text-btn mh-add" data-mh="new-channel" data-id="${template.id}">＋ 添加${e(template.name)}渠道</button></section>`).join('') +
-      `<button type="button" class="mh-channel" data-mh="choose" data-id="mock"><strong>Canvas Mock</strong><small>本地模拟 · 零费用</small></button>
+      `<button type="button" class="mh-channel" data-mh="choose" data-id="mock"><strong>Canvas Mock</strong><small>本地模拟</small></button>
       ${catalog.legacy.length ? '<h3>环境渠道</h3>' + catalog.legacy.map(item => button('choose',item.label+' · '+item.remaining+' 次',item.id)).join('') : ''}
       ${catalog.defaultBindingId === 'mock' ? '<small>Mock · 新项目默认</small>' : button('default','默认改为 Mock','mock')}`;
   }
@@ -97,7 +97,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
         return `<article class="mh-binding"><div class="mh-binding-head"><div><strong>${e(row.upstreamModel)}</strong>
           <small>${preset.operations.map(op => operationLabels[op]).join(' / ')} · ${preset.references} 张参考图 ·
           ${preset.mask === 'native' ? '原生蒙版' : preset.mask ? '本地蒙版' : '结构化输出'}${preset.mask ? ' · 1:1 / 16:9 / 9:16' : ''}</small>
-          <small>${candidate ? '候选型号 · 等待适配核实' : e(preset.price)+' · '+(last ? e(evidence[last.evidence])+' '+e(last.caseId)+' '+e(state[last.status])+' '+time(last.finishedAt) : '真实能力待验证')}</small></div>
+          <small>${candidate ? '候选型号 · 等待适配核实' : (last ? e(evidence[last.evidence])+' '+e(last.caseId)+' '+e(state[last.status])+' '+time(last.finishedAt) : '真实能力待验证')}</small></div>
           ${button('remove','移除',index)}</div>
           <div class="mh-fields"><label>显示名称<input name="label-${index}" value="${e(row.label)}" maxlength="48" required></label>
             <label class="mh-check"><input type="checkbox" name="enabled-${index}" ${checked(row.enabled)} ${disabled(candidate)}> 启用</label></div>
@@ -127,15 +127,21 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     if (preview) {
       const {value} = preview;
       return `<section class="mh-card"><h3>确认${value.purpose === 'test' ? '固定样例测试' : '画布创作'}授权</h3>
-        <p>${e(catalog.channels.find(item => item.id === value.channelId)?.label)} · ${value.maxCalls} 次 · 本机最多预留
-        ${e(value.currency+' '+value.maxAmount)} · ${time(value.expiresAt)} 到期</p>
+        <p class="muted">${e(catalog.channels.find(item => item.id === value.channelId)?.label)}</p>
+        <dl class="mh-budget-totals">
+          <div><dt>调用上限</dt><dd>${value.maxCalls} 次</dd></div>
+          <div><dt>本机最多预留</dt><dd>${e(value.currency+' '+value.maxAmount)}</dd></div>
+          <div><dt>到期时间</dt><dd>${time(value.expiresAt)}</dd></div>
+        </dl>
         ${value.routes.map(rule => `<div class="mh-confirm-row"><strong>${e(model(rule.bindingId)?.upstreamModel)}</strong>
-          <p>${e(model(rule.bindingId)?.host)} · ${rule.operations.map(op => operationLabels[op]).join(' / ')} · 每次 ${e(value.currency+' '+rule.reserve)}${rule.maxCalls ? ' · 最多 '+rule.maxCalls+' 次' : ''}</p>
+          <p>${e(model(rule.bindingId)?.host)} · ${rule.operations.map(op => operationLabels[op]).join(' / ')}${rule.maxCalls ? ' · 最多 '+rule.maxCalls+' 次' : ''}</p>
           ${rule.caseIds ? rule.caseIds.map(id => {
             const sample = catalog.cases.find(item => item.id === id);
             return `<p>${e(sample.prompt)} · ${sample.imageCount} 张${sample.imageCount ? '内置图片（含编辑区和保护区）' : '图片'}</p>`;
           }).join('') : '<p>后续主动执行将发送当次指令与显式选取的素材。</p>'}</div>`).join('')}
-        <p class="muted">实际费用未知。供应商按其账户和用量计费，本机预留仅用于准入控制。</p>
+        <details class="mh-budget-details"><summary>预留明细</summary>
+          <ul>${value.routes.map(rule => `<li>${e(model(rule.bindingId)?.name)} · ${e(value.currency+' '+rule.reserve)} / 次</li>`).join('')}</ul>
+        </details><p class="muted">实际费用未知。供应商按其账户和用量计费，本机预留仅用于准入控制。</p>
         <div class="modal-actions">${button('edit-grant','返回修改')}<button type="button" class="primary-btn" data-mh="confirm-grant">确认授权</button></div></section>`;
     }
     const target = catalog.channels.find(item => item.id === (grantDraft.channelId ?? selected));
@@ -167,9 +173,9 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     if (!run) return '';
     return `<section class="mh-card"><h4>${state[run.status]} · ${e(evidence[run.evidence])}</h4>
       <p>${time(run.createdAt)}${run.reason ? ' · '+e(run.reason) : ''}</p>
+      <p class="muted">本批已预留 ${money(run.steps.reduce((sum,step) => sum+(step.startedAt ? step.reserveMicros : 0),0),run.currency)} · 实际费用未知</p>
       <ol class="mh-run-steps">${run.steps.map(step => `<li><strong>${e(step.model)} / ${e(step.caseId)}</strong> · ${state[step.status]}
-        <small>${step.startedAt ? '已预留 '+money(step.reserveMicros,run.currency)+' · 实际费用未知' : '待预留 '+money(step.reserveMicros,run.currency)}
-        ${step.message ? ' · '+e(step.message) : ''}</small>
+        ${step.message ? `<small>${e(step.message)}</small>` : ''}
         ${step.result?.nodeCount ? `<small>${step.result.nodeCount} 个节点 · ${e(step.result.nodeKinds.join(' / '))}</small>` : ''}
         ${step.result?.metrics ? `<small>${step.result.metrics.width} × ${step.result.metrics.height} · SHA-256 ${e(step.result.metrics.sha256.slice(0,12))}…</small>
           <small>${e(checks.get(step.jobId) || '等待本机图像验证')}</small><a class="text-btn" href="/api/jobs/${step.jobId}/result" target="_blank" rel="noopener">查看样例图像</a>` : ''}</li>`).join('')}</ol></section>`;
@@ -182,7 +188,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     return `<section class="mh-card"><h4>固定样例批次</h4><form data-mh-form="run">
       ${steps.map(({rule,caseId},i) => `<label class="mh-check"><input type="checkbox" name="step" value="${rule.bindingId}/${caseId}" data-cost="${rule.reserveMicros}"
         ${checked(i === 0 && !running && rule.remaining)} ${disabled(running || !rule.remaining)}> ${e(model(rule.bindingId)?.name)} ·
-        ${e(catalog.cases.find(item => item.id === caseId)?.prompt)} · ${money(rule.reserveMicros,grant.currency)}</label>`).join('')}
+        ${e(catalog.cases.find(item => item.id === caseId)?.prompt)}</label>`).join('')}
       <p id="mh-run-cost">本批预留 ${money(!running && steps[0]?.rule.remaining ? steps[0].rule.reserveMicros : 0,grant.currency)} · 实际费用未知</p>
       <button class="primary-btn" ${disabled(running || !steps.some(step => step.rule.remaining))}>启动测试</button></form></section>`;
   }
@@ -190,8 +196,10 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     return `<h3>授权与测试</h3>${grantEditor()}<div class="mh-grants">${[...catalog.grants].reverse().map(grant =>
       `<article class="mh-card"><strong>${e(catalog.channels.find(item => item.id === grant.channelId)?.label || '已移除渠道')} · ${grant.purpose === 'test' ? '测试' : '创作'}</strong>
       <small>${grant.active ? '有效' : grant.revokedAt ? '已撤销' : '已到期'} · ${time(grant.expiresAt)} 到期</small>
-      <p>占用 ${grant.usedCalls}/${grant.maxCalls} 次 · 已预留 ${money(grant.usedMicros,grant.currency)} / ${money(grant.maxMicros,grant.currency)}</p>
+      <p>占用 ${grant.usedCalls}/${grant.maxCalls} 次</p>
       <small>${grant.routes.map(rule => e(model(rule.bindingId)?.name || '已移除模型')+' 余 '+rule.remaining+' 次').join(' · ')}</small>
+      <details class="mh-budget-details"><summary>用量明细</summary>
+        <p>本机预留 ${money(grant.usedMicros,grant.currency)} / ${money(grant.maxMicros,grant.currency)}</p></details>
       <div class="mh-inline">${grant.active ? button('revoke','撤销授权',grant.id) : ''}
       ${grant.active && grant.purpose === 'test' ? button('test','配置测试批次',grant.id) : ''}
       ${!grant.active || grant.routes.every(rule => !rule.remaining) ? button('renew','准备续额',grant.id) : ''}</div></article>`).join('')}</div>
@@ -202,7 +210,8 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     if (job) return `<section class="mh-card"><h3>请求详情</h3><p class="mh-break">${e(job.id)}</p><p>
       ${e(job.routeSnapshot?.channelLabel || '环境渠道')} · ${e(job.routeSnapshot?.upstreamModel || job.model)} · ${e(state[job.status] || job.status)}</p>
       <p>${time(job.createdAt)} · ${job.finishedAt ? Math.max(0,job.finishedAt-job.createdAt)+' 毫秒' : '等待完成'}</p>
-      <p>本机预留 ${e(job.billing?.currency)} ${e(job.billing?.estimated)} · 实际费用未知</p>
+      ${job.billing ? `<dl class="mh-budget-totals"><div><dt>本机预留</dt><dd>${e(job.billing.currency)} ${e(job.billing.estimated)}</dd></div>
+        <div><dt>实际费用</dt><dd>未知</dd></div></dl>` : ''}
       ${job.caseId ? `<p>样例 ${e(job.caseId)}</p>` : ''}${job.error ? `<p>${e(job.error)}</p>` : ''}
       ${job.result?.type === 'image' ? `<a class="text-btn" href="/api/jobs/${e(job.id)}/result" target="_blank" rel="noopener">打开图像结果</a>` : ''}
       ${job.result?.nodes ? `<ul>${job.result.nodes.map(node => `<li>${e(node.kind)} · ${e(node.text)}</li>`).join('')}</ul>` : ''}
@@ -216,8 +225,7 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       <button class="secondary-btn">查询</button></form>
       <div class="mh-usage-list">${(usage?.jobs || []).map(record => `<button type="button" data-mh="job" data-id="${e(record.id)}" class="mh-channel">
         <strong>${e(record.routeSnapshot?.channelLabel || '环境渠道')} / ${e(record.routeSnapshot?.upstreamModel || record.model)}</strong>
-        <small>${time(record.createdAt)} · ${e(state[record.status] || record.status)} · ${e(evidence[record.evidence] || '历史记录')}
-        · ${e(record.billing?.currency)} ${e(record.billing?.estimated)} 预留 · 实际费用未知</small></button>`).join('') ||
+        <small>${time(record.createdAt)} · ${e(state[record.status] || record.status)} · ${e(evidence[record.evidence] || '历史记录')}</small></button>`).join('') ||
         '<p class="muted">当前筛选没有调用记录。</p>'}</div>
       ${usage?.total > 30 ? `<div class="mh-inline">${button('prev','上一页','',!filters.offset)}
         ${button('next','下一页','',(filters.offset || 0)+30>=usage.total)}<span>共 ${usage.total} 条</span></div>` : ''}`;

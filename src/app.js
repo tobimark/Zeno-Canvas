@@ -332,14 +332,12 @@ function renderComposer(){
  $('#effective-operation').textContent=operation==='image.edit'?`${operationLabel} · ${count} 区`:operationLabel;
  $('.ratio-wrap').hidden=selected.id==='mock'||!operation.startsWith('image.');
  $('#ratio').value=ratio;
- const priceLabel=selected.priceSource==='published-price'?'按量价':'费用预留';
- const outboundImages=contexts().filter(item=>item.kind==='image').length;
  const incompatible=defined&&!selected.operations.includes(operation);
  const modelStatus=$('#mock-label');
- modelStatus.textContent=selected.id==='mock'?'Mock · ¥0':!defined?(vaultUnlocked()?'原渠道不可用，请重选':'请解锁原渠道'):
-  selected.managed?`${selected.channelLabel} · ${outboundImages} 张 · ${incompatible?'任务类型不兼容':selected.ready
-   ? money(selected.reserve,selected.currency)+' / 次 · 余 '+selected.remaining+' 次' : selected.blockedReason}`:
-  selected.ready?`${priceLabel} ${money(selected.reserve,selected.currency)}`:'未启用';
+ modelStatus.textContent=selected.id==='mock'?'本地模拟':!defined?(vaultUnlocked()?'原渠道不可用，请重选':'请解锁原渠道'):
+  selected.managed?`${selected.channelLabel} · ${incompatible?'任务类型不兼容':selected.ready
+   ? '余 '+selected.remaining+' 次' : selected.blockedReason}`:
+  selected.ready?`${selected.provider} · 余 ${selected.remaining} 次`:'未启用';
  if(selected.id!=='mock'&&gatewayEvidence==='fixture')modelStatus.textContent='Fixture · '+modelStatus.textContent;
  modelStatus.title=modelStatus.textContent;
  const run=$('#run-button');
@@ -375,11 +373,12 @@ function inspectorContent(image){
  if(tab==='jobs')return project.jobs.slice().reverse().map(j=>`<div class="job-row"><div>
  <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','image.merge':'合并版本','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
  <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败',unknown:'状态未知',ready:'待放置','awaiting-result':'待取回'})[j.status]||'未知')}</span></div>
- <p>${esc(j.request.prompt)}</p><small>${esc(j.request.model)}${j.evidence==='fixture'?' · 本地 fixture':''}${j.billing?' · 预留 '+esc(money(j.billing.estimated,j.billing.currency))+' · 实际费用未知':''}</small>
+ <p>${esc(j.request.prompt)}</p><small>${esc(j.request.target?.upstreamModel||j.request.model)}${j.evidence==='fixture'?' · 本地 fixture':''}</small>
  ${j.error?`<p>${esc(j.error)}</p>`:''}
  <div class="row-actions"><button class="text-btn" data-job="${attr(j.id)}">详情</button>
  ${['error','cancelled'].includes(j.status)?`<button class="text-btn" data-retry="${attr(j.id)}">恢复指令</button>`:''}
- ${['unknown','error','cancelled','awaiting-result'].includes(j.status)&&j.billing?`<button class="secondary-btn compact" data-recover="${attr(j.id)}">查询原任务</button>`:''}
+ ${(['unknown','awaiting-result'].includes(j.status)||j.status==='error'&&j.billing||
+   j.status==='cancelled'&&(j.billing||j.submissionPrepared))?`<button class="secondary-btn compact" data-recover="${attr(j.id)}">查询原任务</button>`:''}
  ${j.status==='ready'?`<button class="secondary-btn compact" data-place="${attr(j.id)}">放置结果</button>
  <button class="text-btn" data-copy-output="${attr(j.id)}">另存结果项目</button>`:''}</div>
  ${['unknown','ready','awaiting-result'].includes(j.status)?`<code class="task-id">${esc(j.request.id)}</code>`:''}</div>`).join('')||'<p class="muted">暂无任务</p>';
@@ -632,7 +631,7 @@ function planNow(){
  return buildOperationPlan(request,selected,getDisplayObject(request.sourceId));
 }
 let previewReq=null;
-function requestPreview(request){
+function requestPreview(request,billing){
  const plan=request?null:planNow();
  const req=request||plan.request;
  previewReq=req;
@@ -646,6 +645,7 @@ function requestPreview(request){
  ${plan?.error?`<p class="request-error" role="status">${esc(plan.error)}</p>`:''}
  <pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre>
  ${compiled?`<details><summary>发送给模型的完整文字</summary><pre class="json-view small">${esc(compiled)}</pre></details>`:''}
+ ${billing?`<details><summary>调用用量</summary><p>本机预留 ${esc(money(billing.estimated,billing.currency))} · 实际费用未知</p></details>`:''}
  <div class="modal-actions wrap"><button class="secondary-btn" data-act="copy-request">复制 JSON</button>
  <button class="secondary-btn" data-act="download-request">下载 JSON</button>
  ${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出 Mask PNG</button>':''}
@@ -802,12 +802,12 @@ async function run(){
    mask.width=0;
    if(!rgba.some((value,index)=>index%4===3&&value)){toast('编辑区已被完全保护');return;}
   }
-  const cost=money(selected.reserve,selected.currency);
-  const billing=selected.priceSource==='published-price'?`按量价 ${cost}，适用的免费额度由供应商抵扣`:`本地预留 ${cost}，供应商按实际用量计费`;
-  const scope=req.operation==='image.edit'
-   ?`「${getObject(req.sourceId).title||'图像'}」 · ${plan.areaCount} 个编辑区，保护其余像素。\n`
-   :'';
-  if(!selected.managed&&!confirm(`${operationLabels[req.operation]}\n${scope}将向 ${selected.provider} 发送指令和 ${req.referenceIds.length+(req.sourceId?1:0)} 张图片。\n${billing}，实际费用以供应商账单为准。继续？`))return;
+  if(!selected.managed){
+   const scope=req.operation==='image.edit'
+    ?`「${getObject(req.sourceId).title||'图像'}」 · ${plan.areaCount} 个编辑区，保护其余像素。\n`:'';
+   const reserve=money(selected.reserve,selected.currency);
+   if(!confirm(`${operationLabels[req.operation]}\n${scope}将向 ${selected.provider} 发送指令和 ${req.referenceIds.length+(req.sourceId?1:0)} 张图片。\n本机预留 ${reserve}，实际费用以供应商账单为准。继续？`))return;
+  }
  }
  const snapshot=clone(taskAssets(req));
  await performJob({id:uid('job'),createdAt:Date.now(),request:req,status:'running'},snapshot,false,selected);
@@ -883,6 +883,7 @@ async function performJob(initial,objects,recovering=false,selected){
   if(busy?.id===job.id){busy.event=event;renderComposer();}
  },onSubmitted:async({fit})=>{
   job.fit=fit;
+  job.submissionPrepared=true;
   if(!commit(candidate=>{
    for(const image of objects)rememberVersion(candidate,image);
    upsertJob(candidate,job);
@@ -1039,7 +1040,7 @@ app.addEventListener('click',e=>{
  const ref=e.target.closest('[data-remove-ref]');if(ref){selection.delete(ref.dataset.removeRef);explicitRefs.delete(ref.dataset.removeRef);if(activeSource===ref.dataset.removeRef)setActiveSource(null);render();save();return;}
  const focus=e.target.closest('[data-focus]');if(focus){selectObject(focus.dataset.focus);focusObject(getObject(focus.dataset.focus));return;}
  const tb=e.target.closest('[data-tab]');if(tb){tab=tb.dataset.tab;renderInspector();return;}
- const j=e.target.closest('[data-job]');if(j){const job=project.jobs.find(x=>x.id===j.dataset.job);if(job)requestPreview(job.request);return;}
+ const j=e.target.closest('[data-job]');if(j){const job=project.jobs.find(x=>x.id===j.dataset.job);if(job)requestPreview(job.request,job.billing);return;}
  const sc=e.target.closest('[data-project]');if(sc){void newProject(sc.dataset.project,true);return;}
  const region=e.target.closest('[data-region]');if(region){editRegion(getSelected().find(o=>o.kind==='image'),Number(region.dataset.region));return;}
  const removed=e.target.closest('[data-remove-region]');if(removed){

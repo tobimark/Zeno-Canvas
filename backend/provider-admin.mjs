@@ -7,8 +7,7 @@ import {requireAdmin as ensure} from './provider-store.mjs';
 const templates = officialTemplates.map(template => ({...template,
   presets:Object.entries(template.profiles).map(([id, upstreamModel]) => {
     const {name, operations, mask, references, detail} = MODELS.find(model => model.id === id);
-    const price = id === 'seedream' ? '公开价 ¥0.12 / 张' : id === 'seedream-4' ? '公开价 ¥0.20 / 张' : '按用量计费';
-    return {id, upstreamModel, name, operations, mask, references, detail, price};
+    return {id, upstreamModel, name, operations, mask, references, detail};
   })}));
 const templateMap = new Map(templates.map(template => [template.id, template]));
 const validModel = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(value);

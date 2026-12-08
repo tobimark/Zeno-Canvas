@@ -54,6 +54,7 @@ def click(page, name):
 def mh(page, action, id=None):
     item = page.locator(f'[data-mh="{action}"]' + (f'[data-id="{id}"]' if id is not None else ""))
     item.first.click()
+    expect(page.locator("#provider-settings")).not_to_have_attribute("aria-busy","true")
 
 
 def unlock(page, create=False):
@@ -122,7 +123,10 @@ def call_log(page,url):
     return [entry for entry in page.request.get(url+"/fixture-calls").json() if entry["type"]=="execution"]
 
 
-def take(page, name):
+def take(page, name, section=None):
+    expect(page.locator("#toast")).to_be_hidden(timeout=8000)
+    if section:
+        page.locator(section).scroll_into_view_if_needed()
     page.screenshot(path=str(OUT / (name+".png")), animations="disabled")
 
 
@@ -194,6 +198,8 @@ def exercise(browser, url, directory, width, height):
     text_binding=page.locator(".mh-binding").filter(has_text="gpt-5.4-mini-2026-03-17").locator('[data-mh=default]').get_attribute("data-id")
     mh(page,"default",text_binding)
     mh(page,"channel",test_channel)
+    expect(page.locator(".mh-title h3")).to_have_text("方舟·测试")
+    expect(page.locator(".mh-bindings")).not_to_contain_text(re.compile(r"¥|CNY|USD|公开价|按用量计费"))
     take(page,"providers-"+key)
 
     second=context.new_page()
@@ -201,9 +207,12 @@ def exercise(browser, url, directory, width, height):
     open_models(second)
     unlock(second)
     mh(second,"channel",create_channel)
-    second.get_by_label("渠道名称").fill("方舟·第二标签保存的名称用于检查超长中文渠道名与行内自动换行")
+    long_label="方舟·第二标签的长渠道名称 <script>仅作文本</script>"
+    second.get_by_label("渠道名称").fill(long_label)
     second.get_by_role("button",name="保存渠道",exact=True).click()
     expect(second.get_by_role("status").filter(has_text="渠道已保存")).to_be_visible()
+    expect(second.locator(".mh-sidebar").get_by_text(long_label,exact=True)).to_be_visible()
+    assert not second.locator("#provider-settings script").count()
     mh(page,"channel",create_channel)
     page.get_by_label("渠道名称").fill("方舟·创作")
     page.get_by_role("button",name="保存渠道",exact=True).click()
@@ -215,6 +224,11 @@ def exercise(browser, url, directory, width, height):
     second.close()
 
     test_binding=prepare_grant(page,test_channel,"test",["gen-v1","edit-v1"],"Seedream 5.0 Flash",2,"0.20","0.40")
+    reserve_details=page.locator(".mh-budget-details")
+    expect(reserve_details.locator("ul")).not_to_be_visible()
+    reserve_details.locator("summary").click()
+    expect(reserve_details.get_by_text("CNY 0.20 / 次",exact=False)).to_be_visible()
+    reserve_details.locator("summary").click()
     take(page,"authorization-"+key)
     confirm(page)
     page.keyboard.press("Escape")
@@ -231,7 +245,7 @@ def exercise(browser, url, directory, width, height):
     expect(page.locator("#mh-run-report")).to_contain_text("保护区变化 0")
     expect(page.get_by_text("占用 2/2 次",exact=False)).to_be_visible()
     expect(page.get_by_role("button",name="启动测试")).to_be_disabled()
-    take(page,"budget-exhausted-"+key)
+    take(page,"budget-exhausted-"+key,"#mh-run-report")
     assert [entry["account"] for entry in call_log(page,url)]==[0,0]
     page.reload()
     expect(page.locator(".result-badge")).to_have_count(1)
@@ -248,6 +262,8 @@ def exercise(browser, url, directory, width, height):
     confirm(page)
     page.keyboard.press("Escape")
     page.locator("#model").select_option(create_binding)
+    expect(page.locator("#mock-label")).to_contain_text("余 1 次")
+    expect(page.locator("#mock-label")).not_to_contain_text(re.compile(r"¥|CNY|USD|/ 次"))
     click(page,"request-preview")
     preview=page.get_by_role("dialog",name="请求预览")
     expect(preview).to_contain_text("方舟·创作 · ark.cn-beijing.volces.com")
@@ -314,8 +330,11 @@ def exercise(browser, url, directory, width, height):
     assert "grantId" not in persisted and "credentialRef" not in persisted
     mh(page,"tab","usage")
     expect(page.locator(".mh-usage-list")).to_contain_text("方舟·创作")
+    expect(page.locator(".mh-usage-list")).not_to_contain_text(re.compile(r"¥|CNY|USD|实际费用"))
     mh(page,"job")
     expect(page.get_by_text("请求详情",exact=True)).to_be_visible()
+    expect(page.locator(".mh-budget-totals")).to_contain_text("实际费用")
+    expect(page.locator(".mh-budget-totals")).to_contain_text("未知")
     take(page,"usage-"+key)
 
     text=prepare_grant(page,openai_channel,"create",["diagram"],"GPT-5.4 mini",1,"0.01","0.01")
@@ -351,7 +370,7 @@ def exercise(browser, url, directory, width, height):
     expect(page.locator("#mh-run-report")).to_contain_text("批次已停止")
     expect(page.locator("#mh-run-report")).to_contain_text("未执行")
     assert len(call_log(page,url))==5
-    take(page,"batch-stopped-"+key)
+    take(page,"batch-stopped-"+key,"#mh-run-report")
 
     mh(page,"lock")
     expect(page.get_by_role("button",name="解锁",exact=True)).to_be_visible()

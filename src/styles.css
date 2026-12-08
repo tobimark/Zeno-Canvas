@@ -367,6 +367,12 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .mh-bindings,.mh-grants,.mh-usage-list{display:grid;gap:7px;margin:8px 0}
 .mh-binding small,.mh-grants small,.mh-run-steps small{display:block;margin-top:3px}
 .mh-confirm-row{border-top:1px solid var(--line);padding:8px 0}
+.mh-budget-totals{display:flex;flex-wrap:wrap;gap:12px 26px;margin:12px 0;padding:10px 12px;background:var(--canvas);border-radius:6px}
+.mh-budget-totals dt{color:var(--muted);font-size:11px;margin-bottom:3px}
+.mh-budget-totals dd{margin:0;font-variant-numeric:tabular-nums}
+.mh-budget-details{margin:6px 0;color:var(--muted)}
+.mh-budget-details summary{font-size:12px;font-weight:500}
+.mh-budget-details ul{margin:5px 0 0;padding-left:18px}
 .mh-run-steps{padding-left:22px}
 .mh-run-steps li+li{margin-top:10px}
 .mh-break{overflow-wrap:anywhere}
