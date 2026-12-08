@@ -1,0 +1,186 @@
+[
+  {
+    "viewport": [
+      1440,
+      900
+    ],
+    "chromium": "158.0.8127.38",
+    "evidence": "fixture",
+    "externalServiceInvocations": 0,
+    "fixtureCalls": [
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 0
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 0
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 1
+      },
+      {
+        "type": "execution",
+        "host": "api.openai.com",
+        "model": "gpt-5.4-mini-2026-03-17",
+        "account": 2
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 3
+      }
+    ],
+    "directoryCalls": 1,
+    "protectedPixelsChanged": 0,
+    "sourceUnchanged": true,
+    "scannedResponses": 97,
+    "testReservedMicros": [
+      400000,
+      200000
+    ],
+    "createReservedMicros": [
+      200000,
+      10000
+    ],
+    "ledgerSteps": [
+      {
+        "purpose": "test",
+        "case": "gen-v1",
+        "status": "success",
+        "reservedMicros": 200000,
+        "account": 0
+      },
+      {
+        "purpose": "test",
+        "case": "edit-v1",
+        "status": "success",
+        "reservedMicros": 200000,
+        "account": 0
+      },
+      {
+        "purpose": "create",
+        "case": null,
+        "status": "success",
+        "reservedMicros": 200000,
+        "account": 1
+      },
+      {
+        "purpose": "create",
+        "case": null,
+        "status": "success",
+        "reservedMicros": 10000,
+        "account": 2
+      },
+      {
+        "purpose": "test",
+        "case": "gen-v1",
+        "status": "cancelled",
+        "reservedMicros": 200000,
+        "account": 3
+      }
+    ],
+    "unexpectedDialogs": [],
+    "browserErrors": []
+  },
+  {
+    "viewport": [
+      1280,
+      720
+    ],
+    "chromium": "158.0.8127.38",
+    "evidence": "fixture",
+    "externalServiceInvocations": 0,
+    "fixtureCalls": [
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 0
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 0
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 1
+      },
+      {
+        "type": "execution",
+        "host": "api.openai.com",
+        "model": "gpt-5.4-mini-2026-03-17",
+        "account": 2
+      },
+      {
+        "type": "execution",
+        "host": "ark.cn-beijing.volces.com",
+        "model": "doubao-seedream-5-0-flash-260915",
+        "account": 3
+      }
+    ],
+    "directoryCalls": 1,
+    "protectedPixelsChanged": 0,
+    "sourceUnchanged": true,
+    "scannedResponses": 97,
+    "testReservedMicros": [
+      400000,
+      200000
+    ],
+    "createReservedMicros": [
+      200000,
+      10000
+    ],
+    "ledgerSteps": [
+      {
+        "purpose": "test",
+        "case": "gen-v1",
+        "status": "success",
+        "reservedMicros": 200000,
+        "account": 0
+      },
+      {
+        "purpose": "test",
+        "case": "edit-v1",
+        "status": "success",
+        "reservedMicros": 200000,
+        "account": 0
+      },
+      {
+        "purpose": "create",
+        "case": null,
+        "status": "success",
+        "reservedMicros": 200000,
+        "account": 1
+      },
+      {
+        "purpose": "create",
+        "case": null,
+        "status": "success",
+        "reservedMicros": 10000,
+        "account": 2
+      },
+      {
+        "purpose": "test",
+        "case": "gen-v1",
+        "status": "cancelled",
+        "reservedMicros": 200000,
+        "account": 3
+      }
+    ],
+    "unexpectedDialogs": [],
+    "browserErrors": []
+  }
+]

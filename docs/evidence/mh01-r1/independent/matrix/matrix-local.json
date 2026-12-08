@@ -1,0 +1,27 @@
+[
+  {
+    "test": "smoke-local",
+    "exit": 0,
+    "seconds": 6.8
+  },
+  {
+    "test": "alpha-local",
+    "exit": 0,
+    "seconds": 14.73
+  },
+  {
+    "test": "reliability-local",
+    "exit": 0,
+    "seconds": 24.62
+  },
+  {
+    "test": "integrity-local",
+    "exit": 0,
+    "seconds": 16.38
+  },
+  {
+    "test": "performance-local",
+    "exit": 0,
+    "seconds": 6.61
+  }
+]

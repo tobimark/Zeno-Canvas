@@ -1,0 +1,56 @@
+{
+  "viewports": [
+    {
+      "viewport": [
+        1280,
+        720
+      ],
+      "probeOutcomes": [
+        "只读目录可用",
+        "目录为空",
+        "没有模型权限",
+        "试连超时"
+      ],
+      "staleIntent": [
+        {
+          "scenario": "mouse-route-and-next-draft",
+          "newPosts": 0,
+          "newReserves": 0
+        },
+        {
+          "scenario": "keyboard-target",
+          "newPosts": 0,
+          "newReserves": 0
+        },
+        {
+          "scenario": "keyboard-region-and-reference",
+          "newPosts": 0,
+          "newReserves": 0
+        },
+        {
+          "scenario": "gateway-key-rotation",
+          "newPosts": 0,
+          "newReserves": 0
+        }
+      ],
+      "defaultOnly": {
+        "account": 0,
+        "references": 2,
+        "reservedMicros": 200000,
+        "protectedPixelsChanged": 0
+      },
+      "archive": {
+        "bytes": 3843031,
+        "secretHits": 0
+      },
+      "realExecutions": 0
+    }
+  ],
+  "history": {
+    "persistedBatches": 32,
+    "initialPage": 30,
+    "responseLostAfterAccepted": true,
+    "newExecutionsAfterRestart": 0,
+    "reservedMicros": 6400000
+  }
+}

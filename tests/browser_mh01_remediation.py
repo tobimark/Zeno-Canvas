@@ -348,6 +348,7 @@ def restart_history(browser, folder):
 
 
 if __name__ == "__main__":
+    Path("test-results").mkdir(exist_ok=True)
     launch={"headless":True}
     if os.environ.get("CHROMIUM_PATH"):
         launch["executable_path"]=os.environ["CHROMIUM_PATH"]

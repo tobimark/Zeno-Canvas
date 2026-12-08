@@ -1,0 +1,11 @@
+1440×900 MH-01 independent defect scenarios passed
+Traceback (most recent call last):
+  File "D:\workspace\zeno-canvas\test-results\mh01-independent-51885e\candidate\tests\browser_mh01_remediation.py", line 350, in <module>
+    evidence.append(exercise(browser,url,Path(directory),width,height))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\workspace\zeno-canvas\test-results\mh01-independent-51885e\candidate\tests\browser_mh01_remediation.py", line 203, in exercise
+    pending=hold_refresh(page,keyboard=True)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\workspace\zeno-canvas\test-results\mh01-independent-51885e\candidate\tests\browser_mh01_remediation.py", line 67, in hold_refresh
+    raise AssertionError("Expected the model refresh triggered by execute")
+AssertionError: Expected the model refresh triggered by execute
