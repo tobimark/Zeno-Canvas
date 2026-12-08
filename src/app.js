@@ -23,13 +23,32 @@ const annotationTools=[['ellipse','circle','圈选'],['rect','square','矩形框
 const modes=[['auto','自动识别'],...Object.entries(operationLabels)];
 let project;let history;let selection=new Set();let explicitRefs=new Set();let activeSource=null;let targetPinned=false;let annoRole='edit';let replacingRegion=null;let expanded=true;let tool='select';let annoTool='ellipse';let view={x:0,y:0,z:1};let pointer=null;let draft=null;let prompt='将圈选的沙发改为浅米色布艺，其他保持不变。';let mode='auto';let model='mock';let ratio='auto';let busy=null;let panel='';let tab='objects';let showAnnotMenu=false;let space=false;let copyBuffer=[];let saveChain=Promise.resolve();let saveTimer;let saveGeneration=0;let switching=false;let toastTimer;
 const app=$('#app');
+const topAction=(id,glyph,label,attributes='')=>
+ `<button class="quiet-btn" data-act="${id}" title="${label}" aria-label="${label}" ${attributes}>${icon(glyph,17)}<span>${label}</span></button>`;
 app.innerHTML=`
-<header class="topbar"><div class="brand"><img src="assets/zeno-symbol.svg" alt=""/><strong>Zeno Canvas</strong></div><div class="top-divider"></div><button class="project-name" data-act="project-menu">${icon('folder',17)}<span id="project-name"></span>${icon('chevron',13)}</button><div class="save-state" id="save-state"><span class="status-dot"></span>本地保存</div><div class="top-spacer"></div><button class="quiet-btn" data-act="export">${icon('download',16)}<span>导出</span></button><button class="quiet-btn" data-act="settings">${icon('settings',17)}<span>模型</span></button><button class="quiet-btn" data-act="composer" aria-controls="composer" aria-expanded="true">${icon('spark',16)}<span>指令</span></button><button class="quiet-btn" data-act="panel">${icon('panel',17)}<span>工作台</span></button><div class="top-divider short"></div>${btn('help','info','帮助')}</header>
-<main id="viewport" tabindex="0" aria-label="无限画布"><div id="world"></div><div class="empty-canvas" id="empty-canvas" hidden><button class="quiet-btn" data-act="empty-import">导入图片</button><span>拖入或粘贴图片</span><button class="icon-btn" data-act="dismiss-empty" aria-label="关闭提示">×</button></div><div id="marquee" hidden></div></main>
+<header class="topbar">
+ <div class="brand"><img src="assets/zeno-symbol.svg" alt="" draggable="false"/><strong>Zeno Canvas</strong></div>
+ <div class="top-divider"></div>
+ <button class="project-name" data-act="project-menu" aria-haspopup="dialog">${icon('folder',17)}<span id="project-name"></span>${icon('chevron',13)}</button>
+ <div class="save-state" id="save-state" role="status"><span class="status-dot"></span>本地保存</div>
+ <div class="top-spacer"></div>
+ <nav aria-label="创作资源">${topAction('examples','explore','创作示例')}${topAction('gallery','gallery','素材库')}${topAction('media','video','动画与视频')}</nav>
+ <div class="top-divider short"></div>
+ <nav aria-label="画布与项目">${topAction('settings','settings','模型')}${topAction('composer','spark','指令','aria-controls="composer" aria-expanded="true"')}${topAction('panel','panel','工作台','aria-controls="inspector" aria-expanded="false"')}${topAction('export','download','导出')}</nav>
+ ${btn('help','info','帮助')}
+</header>
+<main id="viewport" tabindex="0" aria-label="无限画布"><div id="world"></div>
+ <div class="empty-canvas" id="empty-canvas" hidden>
+  <div class="empty-heading"><strong>从哪里开始？</strong>${btn('dismiss-empty','x','关闭提示')}</div>
+  <div><button class="quiet-btn" data-act="empty-prompt">${icon('spark',18)} 描述画面</button>
+  <button class="quiet-btn" data-act="empty-import">${icon('image',18)} 导入图片</button></div>
+  <span>也可以直接拖入图片，或按 Ctrl + V 粘贴</span>
+ </div><div id="marquee" hidden></div></main>
 <aside id="tools" class="toolbar" aria-label="画布工具"></aside><div id="annot-menu" class="popover" hidden></div>
-<div id="floating" class="object-toolbar" hidden></div>
+<div id="floating" class="object-toolbar" role="group" aria-label="所选对象" hidden></div>
+<div id="context-menu" class="popover" role="menu" aria-label="画布快捷操作" hidden></div>
 <div class="hint-bar" id="hint-bar" hidden></div>
-<section class="composer" id="composer" aria-label="AI 指令面板"><div class="composer-head"><div class="composer-title">${icon('spark',17)}<strong>创作指令</strong><span class="tiny-sep"></span><span class="mock-label" id="mock-label">本地模拟</span></div><button class="text-btn" data-act="request-preview">${icon('file',14)} 请求预览</button></div><div id="context-chips" class="chips"></div><textarea id="prompt" aria-label="创作指令" maxlength="3000" placeholder="描述想要生成、修改或整理的内容…" rows="2" spellcheck="false"></textarea><div class="composer-foot"><div class="composer-controls"><div class="select-wrap">${icon('spark',15)}<select id="mode" aria-label="任务类型">${modes.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('')}</select></div><span class="tiny-sep"></span><div class="select-wrap"><select id="model" aria-label="模型">${MODELS.map(m=>`<option value="${m.id}">${m.name}${m.ready?'':' · 待接入'}</option>`).join('')}</select></div><div class="select-wrap ratio-wrap"><select id="ratio" aria-label="比例"><option value="auto">原图比例</option><option value="1:1">1:1</option><option value="16:9">16:9</option><option value="9:16">9:16</option></select></div></div><button class="send-btn" data-act="run" id="run-button" aria-label="执行指令" title="执行指令">${icon('send',20)}</button></div><div id="job-progress" class="job-progress" hidden></div></section>
+<section class="composer" id="composer" aria-label="AI 指令面板"><div class="composer-head"><div class="composer-title">${icon('spark',17)}<strong>创作指令</strong><span class="tiny-sep"></span><span class="mock-label" id="mock-label">本地模拟</span></div><button class="text-btn" data-act="request-preview">${icon('file',14)} 请求预览</button></div><div id="context-chips" class="chips"></div><textarea id="prompt" aria-label="创作指令" maxlength="3000" placeholder="描述想要生成、修改或整理的内容…" rows="2" spellcheck="false"></textarea><div class="composer-foot"><div class="composer-controls"><div class="select-wrap">${icon('spark',15)}<select id="mode" aria-label="任务类型">${modes.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('')}</select></div><span class="tiny-sep"></span><div class="select-wrap"><select id="model" aria-label="模型">${MODELS.map(m=>`<option value="${m.id}">${m.name}${m.ready?'':' · 待接入'}</option>`).join('')}</select></div><div class="select-wrap ratio-wrap"><select id="ratio" aria-label="比例"><option value="auto">原图比例</option><option value="1:1">1:1</option><option value="16:9">16:9</option><option value="9:16">9:16</option></select></div></div><button class="send-btn" data-act="run" id="run-button" aria-label="执行指令" title="执行指令">${icon('send',20)}</button></div><div id="job-progress" role="status" class="job-progress" hidden></div></section>
 <div class="bottom-left"><div class="nav-controls">${btn('undo','undo','撤销 Ctrl+Z')}${btn('redo','redo','重做 Ctrl+Shift+Z')}<span class="tiny-sep"></span>${btn('zoom-out','minus','缩小')}<button id="zoom-label" class="zoom-label" data-act="fit" title="适应画布">100%</button>${btn('zoom-in','plus','放大')}${btn('fit','fit','适应全部对象')}</div></div>
 <div class="mini-map" id="minimap" title="点击定位画布"></div>
 <aside class="inspector" id="inspector" hidden></aside><div id="modal-root"></div><div class="toast" id="toast" role="status" hidden></div>
@@ -80,7 +99,7 @@ function effectiveContext(){
  return getDisplayObject(activeSource)?.revisionContext??project.settings.creativeContext;
 }
 function setActiveSource(id,pinned=false){activeSource=id;targetPinned=pinned;}
-function showComposer(value=true){expanded=value;renderComposer();if(value)$('#prompt').focus();}
+function showComposer(value=true){expanded=value;renderComposer();renderFloating();if(value)$('#prompt').focus();}
 function saveStatus(label,kind=''){
  $('#save-state').innerHTML=`<span class="status-dot ${kind}"></span>${esc(label)}`;
 }
@@ -179,12 +198,27 @@ function undoRedo(action){
 function toast(msg){const t=$('#toast');t.innerHTML=`${icon('info',17)}<span>${esc(msg)}</span>`;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,2800);}
 function setTool(t){if(t!=='annotate')replacingRegion=null;tool=t;showAnnotMenu=t==='annotate';renderTools();renderFloating();renderHint();vp.dataset.tool=t;}
 function renderTools(){
- $('#tools').innerHTML=toolbar.map(([t,i,l,k],n)=>`${[2,5,10].includes(n)?'<div class="tool-divider"></div>':''}<button class="tool-btn ${tool===t?'active':''} ${t==='annotate'?'ai-tool':''}" data-tool="${t}" title="${l} (${k})" aria-label="${l}">${icon(i,20)}</button>`).join('');
- const menu=$('#annot-menu');menu.hidden=!showAnnotMenu;menu.innerHTML=`<div class="popover-title">${annoRole==='protect'?'绘制保护区':'绘制编辑区'}</div>${annotationTools.filter(([t])=>annoRole!=='protect'||!['point','arrow'].includes(t)).map(([t,i,l])=>`<button class="menu-row ${annoTool===t?'active':''}" data-anno="${t}">${icon(i,17)}<span>${l}</span>${annoTool===t?icon('check',15):''}</button>`).join('')}<div class="menu-divider"></div><button class="menu-row" data-act="clear-annotations">${icon('trash',16)} 清除选中图片标注</button>`;
+ $('#tools').innerHTML=toolbar.map(([t,i,l,k],n)=>`${[2,5,10].includes(n)?'<div class="tool-divider"></div>':''}<button class="tool-btn ${tool===t?'active':''} ${t==='annotate'?'ai-tool':''}" data-tool="${t}" aria-pressed="${tool===t}" title="${l} (${k})" aria-label="${l}">${icon(i,20)}</button>`).join('');
+ const menu=$('#annot-menu');menu.hidden=!showAnnotMenu;menu.innerHTML=`<div class="popover-title">${annoRole==='protect'?'绘制保护区':'绘制编辑区'}</div>
+ <div class="region-purpose"><button data-act="choose-edit" aria-pressed="${annoRole==='edit'}">修改</button>
+ <button data-act="choose-protect" aria-pressed="${annoRole==='protect'}">${icon('protect',14)} 保留</button></div>${annotationTools.filter(([t])=>annoRole!=='protect'||!['point','arrow'].includes(t)).map(([t,i,l])=>`<button class="menu-row ${annoTool===t?'active':''}" data-anno="${t}">${icon(i,17)}<span>${l}</span>${annoTool===t?icon('check',15):''}</button>`).join('')}<div class="region-help">${annoRole==='protect'?'与编辑区重叠时，保护区内保留原始像素。':'点和箭头只标明位置。要限制修改范围，请画出选区。'}</div><div class="menu-divider"></div><button class="menu-row" data-act="clear-annotations">${icon('trash',16)} 清除选中图片标注</button>`;
+ placeAnnotationMenu();
 }
+// The menu can reach the composer on shorter displays or with the inspector open.
+function placeAnnotationMenu(){
+ const menu=$('#annot-menu'),composer=$('#composer');
+ if(menu.hidden)return;
+ const rect=composer.getBoundingClientRect();
+ const clearance=!composer.hidden&&rect.left<menu.getBoundingClientRect().right+8
+  ?Math.max(86,innerHeight-rect.top+10):86;
+ menu.style.bottom=clearance+'px';
+ menu.style.maxHeight='calc(100dvh - var(--top) - '+(clearance+12)+'px)';
+}
+new ResizeObserver(()=>{placeAnnotationMenu();if(project)renderFloating();}).observe($('#composer'));
 function renderHint(){
  const h=$('#hint-bar');
  h.hidden=tool!=='annotate'&&!revisionDraft&&!documentState?.recovery;
+ delete h.dataset.role;
  if(revisionDraft){
   h.innerHTML=`<span>历史修订草稿</span>
   ${revisionDraft.source&&revisionDraft.request.creativeContext!==undefined?'<label><input id="draft-context" type="checkbox"> 沿用历史约束到分支</label>':''}
@@ -196,8 +230,9 @@ function renderHint(){
   h.innerHTML=`<span>${esc(documentState.recovery)}</span><button data-act="project-menu">项目管理</button>`;
   return;
  }
+ h.dataset.role=annoRole;
  const description=annoRole==='protect'?'添加保护区':replacingRegion?'重画指定选区':annotationOperation==='replace-inherited'?'替换上轮编辑区':'添加编辑区';
- h.innerHTML=`${icon('scan',16)} <span>${description} · ${esc(annotationTools.find(t=>t[0]===annoTool)?.[2])}</span><button data-act="exit-annot" title="退出标注">Esc ${icon('x',13)}</button>`;
+ h.innerHTML=`<button class="change-tool" data-act="choose-tool" aria-haspopup="true">${icon(annoRole==='protect'?'protect':'scan',16)} <span>${description} · ${esc(annotationTools.find(t=>t[0]===annoTool)?.[2])}</span>${icon('chevron',14)}</button><button data-act="exit-annot" title="退出标注">Esc ${icon('x',13)}</button>`;
 }
 function selectionSvg(a,image){const color=a.role==='protect'?'#9caefe':a.type==='point'||a.type==='arrow'?'#f0aa68':'#b7fa52';const st=`stroke="${color}" stroke-width="2.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"`;if(a.type==='rect')return `<rect x="${a.x*1000}" y="${a.y*1000}" width="${a.w*1000}" height="${a.h*1000}" fill="${color}" fill-opacity=".08" ${st} stroke-dasharray="6 4"/>`;if(a.type==='ellipse')return `<ellipse cx="${(a.x+a.w/2)*1000}" cy="${(a.y+a.h/2)*1000}" rx="${a.w*500}" ry="${a.h*500}" fill="${color}" fill-opacity=".04" ${st}/>`;if(a.type==='point')return `<circle cx="${a.x*1000}" cy="${a.y*1000}" r="19" fill="${color}" fill-opacity=".18" ${st}/><circle cx="${a.x*1000}" cy="${a.y*1000}" r="4" fill="${color}"/>`;const pts=(a.points||[]).map(p=>`${p[0]*1000},${p[1]*1000}`).join(' ');if(a.type==='lasso')return `<polygon points="${pts}" fill="${color}" fill-opacity=".08" ${st}/>`;if(a.type==='brush'){const {pixelWidth:w,pixelHeight:h}=image;const path=sourcePoints(a.points,w,h).map(point=>point.join(',')).join(' ');return `<svg width="1000" height="1000" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${path}" stroke="${color}" stroke-opacity=".42" stroke-width="${brushDiameter(a,w)}" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>`;}if(a.type==='arrow'){const end=a.points?.at(-1)||[0,0],start=a.points?.[0]||[0,0];const ang=Math.atan2(end[1]-start[1],end[0]-start[0]);const a1=[end[0]-.035*Math.cos(ang-.5),end[1]-.035*Math.sin(ang-.5)],a2=[end[0]-.035*Math.cos(ang+.5),end[1]-.035*Math.sin(ang+.5)];return `<polyline points="${pts}" ${st} fill="none"/><polyline points="${a1[0]*1000},${a1[1]*1000} ${end[0]*1000},${end[1]*1000} ${a2[0]*1000},${a2[1]*1000}" ${st} fill="none"/>`;}return '';}
 function refreshCoverage(image){
@@ -264,12 +299,12 @@ function updateObjectGeometry(object){
  if(!node)return;
  Object.assign(node.style,{left:object.x+'px',top:object.y+'px',width:object.w+'px',height:object.h+'px'});
 }
-function updateView(chrome=true){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.z})`;const s=20*view.z;vp.style.backgroundSize=`${s}px ${s}px`;vp.style.backgroundPosition=`${view.x}px ${view.y}px`;$('#zoom-label').textContent=`${Math.round(view.z*100)}%`;if(chrome){renderFloating();renderMinimap();}}
+function updateView(chrome=true){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.z})`;const s=20*view.z*(view.z<.3?5:view.z<.6?2:1);vp.style.backgroundSize=`${s}px ${s}px`;vp.style.backgroundPosition=`${view.x}px ${view.y}px`;$('#zoom-label').textContent=`${Math.round(view.z*100)}%`;if(chrome){renderFloating();renderMinimap();}}
 function usableCanvas(){
  const r=vp.getBoundingClientRect();
  const composer=$('#composer');
  const inspector=$('#inspector');
- const left=95,top=90;
+ const left=95,top=innerHeight<=760?86:98;
  const right=inspector.hidden?r.width-95:Math.max(left+180,inspector.getBoundingClientRect().left-r.left-16);
  const bottom=composer.hidden?r.height-76:composer.getBoundingClientRect().top-r.top-22;
  return {left,top,width:right-left,height:Math.max(110,bottom-top)};
@@ -292,8 +327,39 @@ function focusObject(o){
  view.y=top+height/2-(o.y+o.h/2)*view.z;
  updateView();
 }
-function renderMinimap(){const r=vp.getBoundingClientRect(),b=bounds(project.objects),s=Math.min(122/(b.w+60),62/(b.h+60)),ox=8+(122-b.w*s)/2-b.x*s,oy=7+(62-b.h*s)/2-b.y*s;$('#minimap').innerHTML=`<svg viewBox="0 0 138 77" width="138" height="77">${project.objects.map(o=>`<rect x="${o.x*s+ox}" y="${o.y*s+oy}" width="${Math.max(1,o.w*s)}" height="${Math.max(1,o.h*s)}" rx="1" fill="${o.kind==='frame'?'#2a2e28':selection.has(o.id)?'#b7fa52':o.kind==='image'?'#7e847a':'#555b52'}" stroke="${o.kind==='frame'?'#3b4239':'none'}"/>`).join('')}<rect x="${-view.x/view.z*s+ox}" y="${-view.y/view.z*s+oy}" width="${r.width/view.z*s}" height="${r.height/view.z*s}" stroke="#a3aaa1" stroke-width="1" fill="none" rx="1"/></svg>`;$('#minimap').onclick=e=>{const svg=e.target.closest('svg');if(!svg)return;const rr=svg.getBoundingClientRect();const wx=((e.clientX-rr.left)*138/rr.width-ox)/s,wy=((e.clientY-rr.top)*77/rr.height-oy)/s;view.x=r.width/2-wx*view.z;view.y=r.height/2-wy*view.z;updateView();save();};}
-function renderFloating(){const el=$('#floating'),sels=getSelected();el.hidden=!sels.length||!!pointer||!!revisionDraft||tool==='annotate';if(el.hidden)return;const b=bounds(sels);const r=vp.getBoundingClientRect();let x=view.x+(b.x+b.w/2)*view.z,y=view.y+b.y*view.z-13;const parent=sels.length===1&&getObject(sels[0].parent);if(parent&&b.y-parent.y<48)y=view.y+parent.y*view.z-30;el.style.left=`${clamp(x,180,r.width-180)}px`;el.style.top=`${r.top+Math.max(30,y)}px`;let actions=sels.length>1?`<button data-act="group">${icon('group',16)} 分组</button><button data-act="layout">${icon('align',16)} 整理</button>`:sels[0].kind==='image'?`<button class="ai-action" data-act="edit-image" data-region-action="${hasInheritedEdit(sels[0])?'replace-inherited':'append'}">${icon('spark',16)} ${hasInheritedEdit(sels[0])?'重画上轮范围':'局部编辑'}</button><button data-act="image-inspector" title="检查图像">${icon('panel',16)} 检查</button><button data-act="add-reference">${icon('plus',16)} 引用</button>${sels[0].sourceId&&canvasVersion(project,sels[0].sourceId)?`<button data-act="go-source" title="查看原图">${icon('link',16)} 原图</button>`:''}<button data-act="download-image" title="下载图片" aria-label="下载图片">${icon('download',16)}</button>`:sels[0].kind==='frame'?`<button data-act="edit-object">${icon('edit',16)} 重命名</button><button data-act="ungroup">${icon('layers',16)} 解组</button>`:`<button data-act="edit-object">${icon('edit',16)} 编辑</button><button data-act="add-reference">${icon('plus',16)} 引用</button>`;el.innerHTML=actions+`<i></i><button data-act="duplicate" title="复制">${icon('copy',16)}</button><button data-act="delete" title="删除">${icon('trash',16)}</button>`;}
+function renderMinimap(){$('#minimap').hidden=!project.objects.length;const r=vp.getBoundingClientRect(),b=bounds(project.objects),s=Math.min(122/(b.w+60),62/(b.h+60)),ox=8+(122-b.w*s)/2-b.x*s,oy=7+(62-b.h*s)/2-b.y*s;$('#minimap').innerHTML=`<svg viewBox="0 0 138 77" width="138" height="77">${project.objects.map(o=>`<rect x="${o.x*s+ox}" y="${o.y*s+oy}" width="${Math.max(1,o.w*s)}" height="${Math.max(1,o.h*s)}" rx="1" fill="${o.kind==='frame'?'#2a2e28':selection.has(o.id)?'#b7fa52':o.kind==='image'?'#7e847a':'#555b52'}" stroke="${o.kind==='frame'?'#3b4239':'none'}"/>`).join('')}<rect x="${-view.x/view.z*s+ox}" y="${-view.y/view.z*s+oy}" width="${r.width/view.z*s}" height="${r.height/view.z*s}" stroke="#a3aaa1" stroke-width="1" fill="none" rx="1"/></svg>`;$('#minimap').onclick=e=>{const svg=e.target.closest('svg');if(!svg)return;const rr=svg.getBoundingClientRect();const wx=((e.clientX-rr.left)*138/rr.width-ox)/s,wy=((e.clientY-rr.top)*77/rr.height-oy)/s;view.x=r.width/2-wx*view.z;view.y=r.height/2-wy*view.z;updateView();save();};}
+function renderFloating(){
+ const el=$('#floating'),sels=getSelected();
+ el.hidden=!sels.length||!!pointer||!!revisionDraft||tool!=='select';
+ if(el.hidden)return;
+ const item=sels[0], inherited=hasInheritedEdit(item);
+ const source=item.sourceId&&canvasVersion(project,item.sourceId);
+ const common=`<i></i>${btn('duplicate','copy','复制对象')}${btn('delete','trash','删除对象')}`;
+ const actions=sels.length>1?`
+   <button data-act="group">${icon('group',16)} 分组</button><button data-act="layout">${icon('align',16)} 整理</button>`
+  :item.kind==='image'?`
+   <button class="ai-action" data-act="edit-image" data-region-action="${inherited?'replace-inherited':'append'}">${icon('spark',16)} ${inherited?'重画上轮范围':'局部编辑'}</button>
+   <button data-act="choose-protect" title="绘制保护区，保留原始像素">${icon('protect',16)} 保留</button>
+   <button data-act="image-inspector" title="检查图像和版本">${icon('panel',16)} 检查</button>
+   <button data-act="add-reference">${icon('plus',16)} 引用</button>
+   <button data-act="animate" title="图生视频">${icon('video',16)} 图生视频</button>
+   ${source?btn('go-source','link','查看原图'):''}${btn('download-image','download','下载图片')}`
+  :item.kind==='frame'?`<button data-act="edit-object">${icon('edit',16)} 重命名</button><button data-act="ungroup">${icon('layers',16)} 解组</button>`
+  :`<button data-act="edit-object">${icon('edit',16)} 编辑</button><button data-act="add-reference">${icon('plus',16)} 引用</button>`;
+ const markup=actions+common;
+ if(el._markup!==markup){el.innerHTML=markup;el._markup=markup;}
+ const b=bounds(sels),r=vp.getBoundingClientRect(),inspector=$('#inspector');
+ const parent=sels.length===1&&getObject(item.parent);
+ const top=parent&&b.y-parent.y<48 ? view.y+parent.y*view.z-36 : view.y+b.y*view.z-12;
+ const x=view.x+(b.x+b.w/2)*view.z;
+ const left=$('#tools').getBoundingClientRect().right+10;
+ const right=(inspector.hidden?r.right:inspector.getBoundingClientRect().left)-10;
+ el.style.maxWidth=Math.max(150,right-left)+'px';
+ const half=el.offsetWidth/2;
+ el.style.left=clamp(x,left+half,right-half)+'px';
+ const bottom=expanded?$('#composer').getBoundingClientRect().top-10:r.bottom-64;
+ el.style.top=clamp(r.top+top,r.top+el.offsetHeight+8,bottom)+'px';
+}
 function renderChips(){
  const cs=contexts(),visible=cs.filter(o=>o.id===activeSource||explicitRefs.has(o.id)||(!targetPinned&&selection.has(o.id)));
  const el=$('#context-chips');
@@ -333,6 +399,7 @@ function renderComposer(){
  $('.ratio-wrap').hidden=selected.id==='mock'||!operation.startsWith('image.');
  $('#ratio').value=ratio;
  const incompatible=defined&&!selected.operations.includes(operation);
+ $('#prompt').placeholder=operation==='image.edit'?'描述选区里需要修改的内容…':operation==='image.generate'?'描述主体、场景和画面风格…':'描述想要生成或整理的内容…';
  const modelStatus=$('#mock-label');
  modelStatus.textContent=selected.id==='mock'?'本地模拟':!defined?(vaultUnlocked()?'原渠道不可用，请重选':'请解锁原渠道'):
   selected.managed?`${selected.channelLabel} · ${incompatible?'任务类型不兼容':selected.ready
@@ -350,13 +417,16 @@ function renderComposer(){
  if(busy)$('#job-progress').innerHTML=`<div class="progress-line"></div><span>${esc(busy.event||'准备执行')}</span>`;
 }
 function renderInspector(){
- const el=$('#inspector');el.hidden=!panel;if(!panel)return;
+ const el=$('#inspector');el.hidden=!panel;placeAnnotationMenu();
+ $('.topbar [data-act="panel"]').setAttribute('aria-expanded',String(!!panel));
+ if(!panel){renderFloating();return;}
  const image=getSelected().find(o=>o.kind==='image');
  const tabs=[['objects','对象','layers'],['jobs','任务','clock'],['versions','版本','copy'],...(image?[['image','图像','image']]:[])];
  if(tab==='image'&&!image)tab='objects';
  el.innerHTML=`<div class="inspector-head"><strong>工作台</strong>${btn('panel','x','关闭')}</div>
  <div class="inspector-tabs">${tabs.map(([id,label,ico])=>`<button data-tab="${id}" class="${tab===id?'active':''}">${icon(ico,14)} ${label}</button>`).join('')}</div>
  <div class="inspector-body">${inspectorContent(image)}</div>`;
+ renderFloating();
 }
 function versionProvenance(version){
  const job=findEdit(project,version);
@@ -394,7 +464,8 @@ function inspectorContent(image){
  return `<div class="image-inspector"><strong>${esc(image.title)}</strong><small>${image.pixelWidth} × ${image.pixelHeight}</small>${btn('rename-image','edit','重命名图像')}</div>
  ${revisionDraft?'':`<div class="row-actions"><button class="secondary-btn compact" data-act="target-image">设为目标</button>
  ${image.sourceId?`<button class="secondary-btn compact" data-compare="${attr(image.id)}">编辑对照</button>`:''}</div>`}
- <div class="section-label">图像选区</div>
+ <div class="section-label">图像选区<span>${annotations.length} 处</span></div>
+ <p class="selection-guide">${hasRegions?'仅修改编辑区。保护区优先，区外像素由本机保留。':'在图片上圈出要修改的范围。点和箭头只标明位置。'}</p>
  <div class="row-actions"><button class="secondary-btn compact" data-act="edit-image" data-region-action="append">添加编辑区</button>
  ${hasInheritedEdit(image)?'<button class="text-btn" data-act="replace-inherited">替换上轮范围</button>':''}
  <button class="secondary-btn compact" data-act="protect-region">添加保护区</button>
@@ -405,11 +476,67 @@ function inspectorContent(image){
  <button class="text-btn" aria-label="删除选区 ${i+1}" data-remove-region="${i}">${icon('trash',15)}</button></div>`).join('')}
  ${!revisionDraft&&editableAreas(annotations).length&&mergeOptions(project,image).length?'<button class="secondary-btn merge-trigger" data-act="merge">从历史版本合并选区</button>':''}`;
 }
-function render(){if(!project)return;$('#empty-canvas').hidden=!!project.objects.length||dismissedEmpty;$('#project-name').textContent=project.name;renderWorld();renderTools();renderFloating();renderComposer();renderInspector();renderMinimap();renderHint();const current=revisionDraft?.history||history;$('#app').querySelector('[data-act="undo"]').disabled=!current.canUndo;$('#app').querySelector('[data-act="redo"]').disabled=!current.canRedo;}
+function render(){if(!project)return;$('#empty-canvas').hidden=!!project.objects.length||dismissedEmpty;$('#project-name').textContent=project.name;renderWorld();renderTools();renderComposer();renderInspector();renderMinimap();renderHint();const current=revisionDraft?.history||history;$('#app').querySelector('[data-act="undo"]').disabled=!current.canUndo;$('#app').querySelector('[data-act="redo"]').disabled=!current.canRedo;}
 function worldPoint(e){const r=vp.getBoundingClientRect();return [(e.clientX-r.left-view.x)/view.z,(e.clientY-r.top-view.y)/view.z];}
 function screenPoint(e){const r=vp.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
 function zoomAt(factor,x,y){const nz=clamp(view.z*factor,.1,4);const wx=(x-view.x)/view.z,wy=(y-view.y)/view.z;view.x=x-wx*nz;view.y=y-wy*nz;view.z=nz;updateView();}
-vp.addEventListener('wheel',e=>{e.preventDefault();const [x,y]=screenPoint(e);if(e.shiftKey){view.x-=e.deltaY;view.y-=e.deltaX;updateView();}else zoomAt(Math.exp(-e.deltaY*.0015),x,y);save();},{passive:false});
+const contextMenu=$('#context-menu');
+function hideContextMenu(focusCanvas=false){
+ if(contextMenu.hidden)return;
+ contextMenu.hidden=true;
+ contextMenu.replaceChildren();
+ if(focusCanvas)vp.focus({preventScroll:true});
+}
+function showContextMenu(e){
+ if(e.target.closest('#empty-canvas'))return;
+ e.preventDefault();
+ if(pointer||revisionDraft||documentState.recovery||tool==='annotate')return;
+ const object=e.target.closest('[data-obj]');
+ if(object&&!selection.has(object.dataset.obj))selectObject(object.dataset.obj);
+ const selected=getSelected(),item=selected[0];
+ if(object&&!item)return;
+ const actions=object?[
+  ...(selected.length>1?[['group','group','分组'],['layout','align','整理']]:
+   item.kind==='image'?[
+    ['preview-image','search','预览图片'],['edit-image','spark','局部编辑'],['choose-protect','protect','绘制保护区'],
+    ['image-inspector','panel','检查图像'],['download-image','download','下载图片']
+   ]:[['edit-object','edit',item.kind==='frame'?'重命名':'编辑对象']]),
+  ['duplicate','copy','复制对象','Ctrl D'],['delete','trash','删除对象','Del']
+ ]:[['empty-import','image','导入图片','I'],['fit','fit','适应全部对象'],['project-menu','folder','项目管理']];
+ contextMenu.innerHTML=actions.map(([action,glyph,label,key])=>
+  `<button role="menuitem" class="menu-row" data-act="${action}" ${action==='edit-image'&&hasInheritedEdit(item)?'data-region-action="replace-inherited"':''}>
+   ${icon(glyph,16)}<span>${label}</span>${key?`<kbd>${key}</kbd>`:''}</button>`).join('');
+ contextMenu.hidden=false;
+ contextMenu.style.left=clamp(e.clientX,8,innerWidth-contextMenu.offsetWidth-8)+'px';
+ contextMenu.style.top=clamp(e.clientY,8,innerHeight-contextMenu.offsetHeight-8)+'px';
+ contextMenu.querySelector('button').focus({preventScroll:true});
+}
+vp.addEventListener('contextmenu',showContextMenu);
+document.addEventListener('pointerdown',e=>{if(!contextMenu.contains(e.target))hideContextMenu();},true);
+// Let delegated app actions read the clicked button before clearing the menu.
+contextMenu.addEventListener('click',()=>{contextMenu.hidden=true;vp.focus({preventScroll:true});});
+app.addEventListener('click',e=>{if(contextMenu.contains(e.target))queueMicrotask(()=>contextMenu.replaceChildren());});
+contextMenu.addEventListener('keydown',e=>{
+ const buttons=[...contextMenu.querySelectorAll('button')],i=buttons.indexOf(document.activeElement);
+ if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();hideContextMenu(true);}
+ if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
+  e.preventDefault();
+  const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;
+  buttons[next].focus();
+ }
+ e.stopPropagation();
+});
+app.addEventListener('dragstart',e=>{if(e.target.closest('img,svg,button'))e.preventDefault();});
+vp.addEventListener('wheel',e=>{
+ e.preventDefault();hideContextMenu();
+ if(pointer)return;
+ const [x,y]=screenPoint(e),unit=e.deltaMode===1?16:e.deltaMode===2?vp.clientHeight:1;
+ const dx=e.deltaX*unit,dy=e.deltaY*unit;
+ if(e.shiftKey||(!e.ctrlKey&&!e.metaKey&&dx)){
+  view.x-=e.shiftKey&&!dx?dy:dx;view.y-=e.shiftKey&&!dx?0:dy;updateView();
+ }else zoomAt(Math.exp(-dy*(e.ctrlKey ? .006 : .0015)),x,y);
+ save();
+},{passive:false});
 function makeShape(kind,x,y,w,h){return {id:uid(),kind,x,y,w:Math.max(w,1),h:Math.max(h,1),title:kind==='frame'?'新分组':kind==='text'?'文本卡片':kind==='note'?'便签':kind==='arrow'?'箭头':kind==='stroke'?'自由绘图':kind==='rect'?'矩形':'椭圆',...(['text','note'].includes(kind)?{text:kind==='note'?'记录一个想法…':'双击编辑文本…'}:{})};}
 function selectObject(id,shift=false){if(!shift)selection.clear();if(shift&&selection.has(id))selection.delete(id);else selection.add(id);const o=getObject(id);if(!targetPinned)activeSource=o?.kind==='image'?id:null;render();save();}
 function selectCreated(object,pinned=false){
@@ -437,7 +564,7 @@ function changeAreas(id,operation){
 
 vp.addEventListener('pointerdown',e=>{
  if(e.target.closest('#empty-canvas')||pointer||(e.button!==0&&e.button!==1))return;
- e.preventDefault();vp.focus();showAnnotMenu=false;renderTools();
+ e.preventDefault();vp.focus();window.getSelection()?.removeAllRanges();showAnnotMenu=false;renderTools();
  const w=worldPoint(e),s=screenPoint(e),el=e.target.closest('[data-obj]'),o=el&&getDisplayObject(el.dataset.obj);
  const resize=e.target.closest('[data-resize]');
  if(space||tool==='hand'||e.button===1)pointer={type:'pan',start:s,view:{...view}};
@@ -462,10 +589,10 @@ vp.addEventListener('pointerdown',e=>{
   }else if(o){
    if(e.shiftKey){if(selection.has(o.id))selection.delete(o.id);else selection.add(o.id);}
    else if(!selection.has(o.id))selection=new Set([o.id]);
-   if(!targetPinned)activeSource=o.kind==='image'?o.id:null;
+   if(!targetPinned)activeSource=o.kind==='image'&&selection.has(o.id)?o.id:null;
    if(!documentState.recovery){
     const ids=new Set(descendants(project.objects,[...selection]));
-    pointer={type:'drag',start:w,originals:project.objects.filter(obj=>ids.has(obj.id)),moved:false,geometry:new Map()};
+    pointer={type:'drag',clickId:o.id,start:w,originals:project.objects.filter(obj=>ids.has(obj.id)),moved:false,geometry:new Map()};
    }
    render();save();
   }else{
@@ -492,7 +619,7 @@ vp.addEventListener('pointermove',e=>{
  if(p.type==='pan'){view.x=p.view.x+s[0]-p.start[0];view.y=p.view.y+s[1]-p.start[1];updateView();}
  if(p.type==='drag'){
   const dx=w[0]-p.start[0],dy=w[1]-p.start[1];
-  if(Math.abs(dx)+Math.abs(dy)>2)p.moved=true;
+  if((Math.abs(dx)+Math.abs(dy))*view.z>2)p.moved=true;
   if(p.moved){
    for(const original of p.originals){const o={...original,x:original.x+dx,y:original.y+dy};p.geometry.set(o.id,o);updateObjectGeometry(o);}
    renderLinks();
@@ -510,7 +637,8 @@ vp.addEventListener('pointermove',e=>{
   const b=rectFrom(p.start,s),el=$('#marquee');el.hidden=false;
   Object.assign(el.style,{left:b.x+'px',top:b.y+'px',width:b.w+'px',height:b.h+'px'});
   const wb=rectFrom(p.worldStart,w);
-  selection=new Set([...p.prior,...project.objects.filter(o=>o.kind!=='frame'&&o.x>=wb.x&&o.y>=wb.y&&o.x+o.w<=wb.x+wb.w&&o.y+o.h<=wb.y+wb.h).map(o=>o.id)]);renderWorld();
+  selection=new Set([...p.prior,...project.objects.filter(o=>o.kind!=='frame'&&o.x>=wb.x&&o.y>=wb.y&&o.x+o.w<=wb.x+wb.w&&o.y+o.h<=wb.y+wb.h).map(o=>o.id)]);
+  for(const [id,node] of objectNodes)node.classList.toggle('selected',selection.has(id));
  }
  if(p.type==='annot'){
   const o=getDisplayObject(p.id),a=draft.annotation,q=normalizePoint(...w,o);
@@ -528,7 +656,12 @@ vp.addEventListener('pointermove',e=>{
    o.x=x;o.y=y;o.w=Math.max(1,Math.max(...pts.map(q=>q[0]))-x);o.h=Math.max(1,Math.max(...pts.map(q=>q[1]))-y);
    o.points=pts.map(q=>[(q[0]-x)/o.w,(q[1]-y)/o.h]);
   }else Object.assign(o,rectFrom(p.start,w),{w:Math.max(1,Math.abs(w[0]-p.start[0])),h:Math.max(1,Math.abs(w[1]-p.start[1]))});
-  renderWorld();
+  // Only the provisional shape changes during this gesture.
+  const node=objectNodes.get(o.id);
+  if(node){
+   node.outerHTML=objectHTML(o,true);
+   objectNodes.set(o.id,world.lastElementChild);
+  }
  }
 });
 function cancelPointer(redraw=true){
@@ -563,6 +696,7 @@ function finishPointer(event){
   return;
  }
  if(p.geometry?.size){
+  lastObjectClick=null;
   commit(candidate=>{
    for(const object of candidate.objects){
     const geometry=p.geometry.get(object.id);
@@ -571,16 +705,90 @@ function finishPointer(event){
   });
   return;
  }
- render();save();
+ render();save();activateObject(event,p);
 }
 vp.addEventListener('pointerup',finishPointer);
 vp.addEventListener('pointercancel',event=>{if(pointer?.pointerId===event.pointerId)cancelPointer();});
 vp.addEventListener('lostpointercapture',event=>{if(pointer?.pointerId===event.pointerId)cancelPointer();});
-vp.addEventListener('dblclick',e=>{const el=e.target.closest('[data-obj]'),o=el&&getObject(el.dataset.obj);if(o&&['text','note','frame','rect','ellipse'].includes(o.kind))editObject(o);});
+// A render replaces object nodes after selection. Pair clicks by object ID
+// so a second click stays reliable across those DOM changes.
+let lastObjectClick;
+function activateObject(event,gesture){
+ const id=gesture.clickId;
+ if(!id||gesture.moved||event.shiftKey||selection.size!==1||!selection.has(id)){
+  lastObjectClick=null;
+  return;
+ }
+ const current={id,x:event.clientX,y:event.clientY,time:event.timeStamp};
+ const previous=lastObjectClick;
+ lastObjectClick=current;
+ if(previous?.id!==id||current.time-previous.time>430||
+    Math.hypot(current.x-previous.x,current.y-previous.y)>5)return;
+ lastObjectClick=null;
+ const object=getObject(id);
+ if(object?.kind==='image')previewImage(object);
+ else if(object&&['text','note','frame','rect','ellipse'].includes(object.kind))editObject(object);
+}
+function saveImage(image){
+ if(!image||!safeImage(image.src))return;
+ const ext=image.src.endsWith('.svg')?'svg':assetForURL(image.src)?.blob.type.split('/')[1]||
+  image.src.match(/^data:image\/([a-z]+);/)?.[1]||image.src.match(/\.(png|jpe?g|webp)$/i)?.[1]||'png';
+ downloadSrc(image.src,(image.title||'image')+'.'+ext);
+}
+function previewImage(image){
+ if(!image||!safeImage(image.src))return;
+ if(!openModal(image.title||'图像预览',`
+  <div class="image-view" tabindex="0" aria-label="图像预览，可滚轮缩放或拖动">
+   <img alt="${attr(image.title||'图片')}" draggable="false" src="${attr(image.src)}"/>
+  </div>
+  <div class="preview-foot">
+   <span>${image.mock?'MOCK · ':''}${image.pixelWidth} × ${image.pixelHeight}</span>
+   <button class="text-btn" data-zoom="fit">适应窗口</button>
+   <button class="text-btn" data-zoom="1">原始尺寸</button>
+   <button class="icon-btn" data-zoom="out" aria-label="缩小">${icon('minus',16)}</button>
+   <output></output>
+   <button class="icon-btn" data-zoom="in" aria-label="放大">${icon('plus',16)}</button>
+   <button class="secondary-btn compact" id="preview-download">${icon('download',16)} 下载原图</button>
+  </div>`,true))return;
+ const pane=$('.image-view'),img=pane.querySelector('img'),bar=$('.preview-foot');
+ const fit=()=>Math.min(pane.clientWidth/image.pixelWidth,pane.clientHeight/image.pixelHeight);
+ let zoom=fit(),drag;
+ function scale(next,x=pane.clientWidth/2,y=pane.clientHeight/2){
+  const before=img.getBoundingClientRect(),r=pane.getBoundingClientRect();
+  const u=(x+r.left-before.left)/before.width,v=(y+r.top-before.top)/before.height;
+  zoom=clamp(next,Math.min(fit(),.05),Math.max(fit(),8));
+  img.style.width=image.pixelWidth*zoom+'px';img.style.height=image.pixelHeight*zoom+'px';
+  pane.scrollLeft=u*image.pixelWidth*zoom-x;pane.scrollTop=v*image.pixelHeight*zoom-y;
+  bar.querySelector('output').value=Math.round(zoom*100)+'%';
+ }
+ img.style.width=image.pixelWidth*zoom+'px';img.style.height=image.pixelHeight*zoom+'px';
+ scale(zoom);
+ img.addEventListener('error',()=>toast('无法打开这张图片'));
+ bar.addEventListener('click',e=>{
+  const action=e.target.closest('[data-zoom]')?.dataset.zoom;
+  if(action)scale(action==='fit'?fit():action==='1'?1:zoom*(action==='in'?1.25:.8));
+ });
+ $('#preview-download').onclick=()=>saveImage(image);
+ pane.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const r=pane.getBoundingClientRect();
+  scale(zoom*Math.exp(-e.deltaY*.002),e.clientX-r.left,e.clientY-r.top);
+ },{passive:false});
+ pane.addEventListener('pointerdown',e=>{
+  if(e.button!==0||drag)return;
+  drag={x:e.clientX+pane.scrollLeft,y:e.clientY+pane.scrollTop,id:e.pointerId};
+  pane.setPointerCapture(e.pointerId);
+ });
+ pane.addEventListener('pointermove',e=>{
+  if(drag?.id!==e.pointerId)return;
+  pane.scrollLeft=drag.x-e.clientX;pane.scrollTop=drag.y-e.clientY;
+ });
+ pane.addEventListener('lostpointercapture',()=>{drag=null;});
+}
 let modalOrigin,closeProviderSettings;
 function canCloseModal(){if(closeProviderSettings&&!closeProviderSettings())return false;closeProviderSettings=null;return true;}
-function openModal(title,body,wide=false){if(!canCloseModal())return false;if(pointer)cancelPointer();if(!$('#modal-root').children.length)modalOrigin=document.activeElement;$('#modal-root').innerHTML=`<div class="modal-backdrop" data-act="close-modal"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${btn('close-modal','x','关闭')}</div><div class="modal-body">${body}</div></section></div>`;$('.modal-head button').focus();return true;}
-function closeModal(){if(!$('#modal-root').children.length||!canCloseModal())return;pendingText=null;importRescue=null;$('#modal-root').innerHTML='';if(modalOrigin?.isConnected)modalOrigin.focus();}
+function openModal(title,body,wide=false){if(!canCloseModal())return false;hideContextMenu();if(pointer)cancelPointer();if(!$('#modal-root').children.length)modalOrigin=document.activeElement;$('#modal-root').innerHTML=`<div class="modal-backdrop" data-act="close-modal"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${btn('close-modal','x','关闭')}</div><div class="modal-body">${body}</div></section></div>`;$('.modal-head button').focus();return true;}
+function closeModal(){if(!$('#modal-root').children.length||!canCloseModal())return;pendingText=null;importRescue=null;$('#modal-root').innerHTML='';if(modalOrigin?.isConnected)modalOrigin.focus();else vp.focus({preventScroll:true});}
 let pendingText=null;
 function editObject(o,{creating=false}={}){pendingText=creating?o:null;openModal(o.kind==='frame'?'编辑分组':'编辑对象',`<form id="edit-form" data-id="${attr(o.id)}"><label>标题</label><input id="edit-title" value="${attr(o.title||'')}" maxlength="120"/>${o.kind!=='frame'&&o.kind!=='image'?`<label>内容</label><textarea id="edit-text" rows="6">${esc(o.text||'')}</textarea>`:''}<div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button><button class="primary-btn" type="submit">保存修改</button></div></form>`);$('#edit-title').focus();}
 async function projectMenu(){
@@ -652,7 +860,7 @@ function requestPreview(request,billing){
  ${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出 Mask PNG</button>':''}
  ${req.annotations?.length?'<button class="secondary-btn" data-act="download-markup">导出 Markup PNG</button>':''}</div>`,true);
 }
-function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑。选中图片后点击「局部编辑」，选择标注工具。滚轮缩放，空格拖拽平移。</p>`);}
+function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑，双击图片预览。右键可打开快捷操作。点击「局部编辑」圈出修改范围，点击「保留」保护细节。滚轮缩放，空格拖拽平移。</p>`);}
 function download(data,name,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function downloadSrc(src,name){const a=document.createElement('a');a.href=src;a.download=name;a.click();}
 async function exportAnnotation(kind){const req=previewReq||requestNow();const o=canvasVersion(project,req.sourceId);if(!o?.src||!req.annotations?.length){toast('当前请求没有可导出的图片标注');return;}if(kind==='mask'&&!editableAreas(req.annotations).length){toast('当前请求没有可导出的编辑区');return;}try{const im=await loadImage(o.src);const c=kind==='mask'?selectionMask(req.annotations,im.naturalWidth,im.naturalHeight):rasterizeAnnotations(req.annotations,im.naturalWidth,im.naturalHeight,kind);c.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);downloadSrc(url,`${kind}-${o.id}.png`);setTimeout(()=>URL.revokeObjectURL(url),2000);}});}catch(e){toast(e.message);}}
@@ -666,6 +874,7 @@ async function exportProject(){
  }catch(error){toast(error.message||'无法导出项目');}
 }
 function openProject(p,{revision=0,recovery=null,legacy=false,activate=false,failedId=null,session=null}={}){
+ lastObjectClick=null;
  cancelPointer(false);
  revisionDraft=null;
  project=p;
@@ -945,7 +1154,7 @@ function beginAnnotation(role,operation='append'){
  setActiveSource(image.id,true);
  if(role==='protect'&&['point','arrow'].includes(annoTool))annoTool='rect';
  annoRole=role;mode='image.edit';expanded=true;
- setTool('annotate');renderComposer();save();
+ setTool('annotate');renderComposer();placeAnnotationMenu();save();
 }
 function editRegion(object,index){
  const area=currentAreas(object)[index];
@@ -1094,7 +1303,15 @@ app.addEventListener('click',e=>{
   case 'rename-image':{const image=getSelected().find(o=>o.kind==='image');if(image)editObject(image);break;}
   case 'creative-context':contextDialog();break;
   case 'target-image':{const image=getSelected().find(o=>o.kind==='image');if(image){setActiveSource(image.id,true);render();save();}break;}
-  case 'protect-region':beginAnnotation('protect');break;
+  case 'choose-tool':showAnnotMenu=!showAnnotMenu;renderTools();break;
+  case 'choose-edit':beginAnnotation('edit',annotationOperation);break;
+  case 'choose-protect':case 'protect-region':beginAnnotation('protect');break;
+  case 'empty-prompt':{
+   if(!MODELS.find(m=>m.id===model)?.operations.includes('image.generate')){
+    showComposer();toast('请先选择支持整图生成的模型');break;
+   }
+   mode='image.generate';dismissedEmpty=true;render();showComposer();save();break;
+  }
   case 'selection-coverage':void toggleCoverage();break;
   case 'redraw-region':redrawRegion();break;
   case 'merge':mergeDialog();break;
@@ -1118,7 +1335,9 @@ app.addEventListener('click',e=>{
    else commit(candidate=>{for(const image of candidate.objects.filter(o=>ids.includes(o.id)))applyAreas(image,{operation:'clear'});});
    setTool('select');break;
   }
-  case 'go-source':{const id=getSelected()[0]?.sourceId;if(id){setActiveSource(null);pickVersion(id);}break;}case 'edit-object':if(getSelected()[0])editObject(getSelected()[0]);break;case 'download-image':{const o=getSelected()[0];if(o?.kind==='image'){const ext=o.src.endsWith('.svg')?'svg':assetForURL(o.src)?.blob.type.split('/')[1]||o.src.match(/^data:image\/([a-z]+);/)?.[1]||'png';downloadSrc(o.src,(o.title||'image')+'.'+ext);}break;}case 'duplicate':duplicateObjects();break;case 'delete':deleteSelected();break;case 'group':commit(candidate=>groupObjects(candidate,[...selection])||false,{after:id=>{selection=new Set([id]);}});break;
+  case 'go-source':{const id=getSelected()[0]?.sourceId;if(id){setActiveSource(null);pickVersion(id);}break;}case 'edit-object':if(getSelected()[0])editObject(getSelected()[0]);break;case 'preview-image':previewImage(getSelected()[0]);break;
+  case 'download-image':saveImage(getSelected()[0]);break;
+  case 'duplicate':duplicateObjects();break;case 'delete':deleteSelected();break;case 'group':commit(candidate=>groupObjects(candidate,[...selection])||false,{after:id=>{selection=new Set([id]);}});break;
   case 'ungroup':commit(candidate=>deleteObjects(candidate,[[...selection][0]]),{after:()=>selection.clear()});break;
   case 'layout':commit(candidate=>arrangeObjects(candidate,[...selection]));break;
   case 'request-preview':requestPreview();break;case 'copy-request':navigator.clipboard?.writeText(JSON.stringify(previewReq,null,2)).then(()=>toast('已复制请求')).catch(()=>toast('无法复制，请下载 JSON'));break;case 'download-request':download(JSON.stringify(previewReq,null,2),'canvas-request.json','application/json');break;case 'download-mask':exportAnnotation('mask');break;case 'download-markup':exportAnnotation('markup');break;case 'run':run();break;
@@ -1274,6 +1493,7 @@ $('#prompt').addEventListener('input',e=>{prompt=e.target.value;save();});
 vp.addEventListener('dragover',e=>{e.preventDefault();vp.classList.add('drop-hover');});vp.addEventListener('dragleave',()=>vp.classList.remove('drop-hover'));vp.addEventListener('drop',e=>{e.preventDefault();vp.classList.remove('drop-hover');importImages(e.dataTransfer.files,worldPoint(e));});
 function isTyping(e){return ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)||e.target?.isContentEditable;}
 window.addEventListener('keydown',e=>{
+ if(e.defaultPrevented||e.isComposing||document.querySelector('dialog[open]'))return;
  const dialog=$('.modal');
  if(dialog&&e.key==='Tab'){
   const elements=[...dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea,select,summary,a[href]')].filter(item=>item.getClientRects().length);
@@ -1290,12 +1510,13 @@ window.addEventListener('keydown',e=>{
  }
  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!dialog){e.preventDefault();run();return;}
  if(isTyping(e)||$('#modal-root').children.length)return;
+ if(e.code==='Space'&&e.target.closest?.('button,summary,a[href]')&&e.target.matches(':focus-visible'))return;
  if(e.code==='Space'){e.preventDefault();space=true;vp.classList.add('space');return;}
- if(e.ctrlKey||e.metaKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undoRedo(e.shiftKey?'redo':'undo');}else if(k==='y'){e.preventDefault();undoRedo('redo');}else if(k==='a'){e.preventDefault();selection=new Set(project.objects.filter(o=>o.kind!=='frame').map(o=>o.id));render();}else if(k==='d'){e.preventDefault();duplicateObjects();}else if(k==='c'&&selection.size){copyBuffer=clone(getSelected());}return;}
+ if(e.ctrlKey||e.metaKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undoRedo(e.shiftKey?'redo':'undo');}else if(k==='y'){e.preventDefault();undoRedo('redo');}else if(k==='a'){e.preventDefault();selection=new Set(project.objects.filter(o=>o.kind!=='frame').map(o=>o.id));render();}else if(k==='d'){e.preventDefault();duplicateObjects();}else if(k==='c'&&selection.size&&window.getSelection()?.isCollapsed){copyBuffer=clone(getSelected());}return;}
  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteSelected();return;}const found=toolbar.find(x=>x[3].toLowerCase()===e.key.toLowerCase());if(found){if(found[0]==='image')$('#image-input').click();else if(found[0]==='annotate')beginAnnotation('edit');else setTool(found[0]);}
-});window.addEventListener('keyup',e=>{if(e.code==='Space'){space=false;vp.classList.remove('space');}});window.addEventListener('blur',()=>{space=false;vp.classList.remove('space');if(pointer)cancelPointer();});
-window.addEventListener('paste',e=>{if(isTyping(e))return;const files=[...e.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile());if(files.length){e.preventDefault();importImages(files);return;}if(copyBuffer.length){e.preventDefault();const copies=copyBuffer.map(o=>({...clone(o),id:uid(),parent:undefined,x:o.x+32,y:o.y+32,title:(o.title||o.kind)+' 副本'}));commit(candidate=>{candidate.objects.push(...copies);},{after:()=>{selection=new Set(copies.map(o=>o.id));}});}});
-window.addEventListener('resize',()=>{if(project)updateView();});
+});window.addEventListener('keyup',e=>{if(e.code==='Space'){space=false;vp.classList.remove('space');}});window.addEventListener('blur',()=>{hideContextMenu();space=false;vp.classList.remove('space');if(pointer)cancelPointer();});
+window.addEventListener('paste',e=>{if(isTyping(e)||$('.modal,dialog[open]'))return;const files=[...e.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile());if(files.length){e.preventDefault();importImages(files);return;}if(copyBuffer.length){e.preventDefault();const copies=copyBuffer.map(o=>({...clone(o),id:uid(),parent:undefined,x:o.x+32,y:o.y+32,title:(o.title||o.kind)+' 副本'}));commit(candidate=>{candidate.objects.push(...copies);},{after:()=>{selection=new Set(copies.map(o=>o.id));}});}});
+window.addEventListener('resize',()=>{hideContextMenu();placeAnnotationMenu();if(project)updateView();});
 async function resumePending(){
  if(documentState.recovery)return;
  const state=documentState;
