@@ -54,6 +54,14 @@ def import_edit_project(page):
 
 def hold_refresh(page, keyboard=False):
     expect(page.locator("#toast")).to_be_hidden(timeout=8000)
+    if keyboard:
+        page.bring_to_front()
+        page.wait_for_function("document.hasFocus() && document.visibilityState === 'visible'")
+        page.locator("#prompt").focus()
+        expect(page.locator("#prompt")).to_be_focused()
+        # Drain the normal focus refresh before intercepting the execute refresh.
+        with page.expect_response(lambda response: response.url.endswith("/api/models")):
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
     requests=[]
     page.route("**/api/models",lambda route: requests.append(route),times=1)
     if keyboard:
