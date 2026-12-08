@@ -34,6 +34,8 @@ python tests/browser_mh01_remediation.py
 
 通过记录见 [61 模块语法检查](check.txt)、[58 项 Node 测试](node.txt)、[RC 浏览器回归](rc.txt)、[README 示例](start.txt)、[上一轮审计回归](previous-audit.txt)、[窄屏批次账本](batch-recovery-1280.json) 和 [宽屏批次账本](batch-recovery-1440.json)。
 
+额外执行了基于 Mock、注入 fixture 和扩展适配器的 12 项 Chrome 矩阵。首次在共享工作目录运行时，两个本机用例遇到网关数据目录被占用。复验使用仅含源码、测试和资源的独立副本。该副本的 104 个受跟踪文件与提交 `e200b33` 对应文件一致。 [独立副本测试结果](matrix-local-fixture-extension.json)
+
 [渠道面板 · 窄屏](channels-1280.png) · [渠道面板 · 宽屏](channels-1440.png) · [兼容渠道](compatible-1440.png) · [固定样例停止](batch-stopped-1440.png)
 
 真实上游响应、账户权限和账单仍需在获得预算授权后单独验证。方舟模板的「测试连接」为本机配置校验。
