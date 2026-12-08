@@ -379,6 +379,8 @@ function money(value,currency){
  return Number.isFinite(value)&&['CNY','USD'].includes(currency)
   ? new Intl.NumberFormat('zh-CN',{style:'currency',currency}).format(value) : '未知';
 }
+const modelAvailability=model=>model.ready ?
+ (model.remaining == null ? '画布已启用' : '余 '+model.remaining+' 次') : model.blockedReason;
 function renderComposer(){
  renderChips();
  $('#composer').hidden=!expanded&&!busy;
@@ -417,7 +419,7 @@ function renderComposer(){
  const modelStatus=$('#mock-label');
  modelStatus.textContent=selected.id==='mock'?'本地模拟':!defined?(vaultUnlocked()?'原渠道不可用，请重选':'请解锁原渠道'):
   selected.managed?`${selected.channelLabel} · ${incompatible?'任务类型不兼容':selected.ready
-   ? '余 '+selected.remaining+' 次' : selected.blockedReason}`:
+   ? modelAvailability(selected) : selected.blockedReason}`:
   selected.ready?`${selected.provider} · 余 ${selected.remaining} 次`:'未启用';
  if(operation==='video.generate')modelStatus.textContent+=' · 5 秒无声 · 720p';
  if(selected.id!=='mock'&&gatewayEvidence==='fixture')modelStatus.textContent='Fixture · '+modelStatus.textContent;
@@ -871,7 +873,8 @@ function requestPreview(request,billing){
  ${plan?.error?`<p class="request-error" role="status">${esc(plan.error)}</p>`:''}
  <pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre>
  ${compiled?`<details><summary>发送给模型的完整文字</summary><pre class="json-view small">${esc(compiled)}</pre></details>`:''}
- ${billing?`<details><summary>调用用量</summary><p>本机预留 ${esc(money(billing.estimated,billing.currency))} · 实际费用未知</p></details>`:''}
+ ${billing?`<details><summary>调用用量</summary><p>${billing.estimated != null ?
+  '本机预留 '+esc(money(billing.estimated,billing.currency))+' · ' : ''}实际费用未知</p></details>`:''}
  <div class="modal-actions wrap"><button class="secondary-btn" data-act="copy-request">复制 JSON</button>
  <button class="secondary-btn" data-act="download-request">下载 JSON</button>
  ${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出 Mask PNG</button>':''}
@@ -1023,7 +1026,7 @@ async function run(){
   if(!available){toast('模型会话已变更，请核对后重新执行。');return;}
   selected=available.find(item=>item.id===req.model);
   if(selected?.managed&&(clickedModel?.routeRevision!==selected.routeRevision||
-    clickedModel?.grantId!==selected.grantId)){
+    clickedModel?.grantId!==selected.grantId||clickedModel?.canvasAccess!==selected.canvasAccess)){
    toast('渠道或授权已变更，请核对后重新执行。');
    return;
   }
@@ -1031,7 +1034,7 @@ async function run(){
  if(!selected){if(!vaultUnlocked()&&req.model.startsWith('m-'))settingsMenu();toast('原渠道不可用，请解锁或重新选择');return;}
  if(plan.error){toast(plan.error);return;}
  if(!selected.ready||selected.managed&&!selected.createOperations?.includes(req.operation)){
-  if(selected.managed)settingsMenu({bindingId:selected.id,page:'grants'});
+  if(selected.managed)settingsMenu({bindingId:selected.id,page:selected.grantId?'grants':'channels'});
   else settingsMenu();
   toast(selected.blockedReason||'请选择已启用且已授权此操作的模型');return;
  }
@@ -1490,7 +1493,7 @@ function videoMenu(){
  const targets=MODELS.filter(m=>m.managed&&m.enabled&&m.operations.includes('video.generate'));
  openModal('图生视频',`<p>以「${esc(image.title)}」为首帧，使用当前指令与项目约束。只发送这一张图，选区和像素保护不适用于视频。</p>
  <p class="muted">Seedance · 5 秒 · 720p · 无声 · 自动比例 · 真实服务未验证</p>
- ${targets.map(m=>`<button class="menu-row" data-act="use-video" data-image="${attr(image.id)}" data-model="${attr(m.id)}">${esc(m.channelLabel)} · ${esc(m.upstreamModel)} · ${m.ready?'余 '+m.remaining+' 次':esc(m.blockedReason)}</button>`).join('')}
+ ${targets.map(m=>`<button class="menu-row" data-act="use-video" data-image="${attr(image.id)}" data-model="${attr(m.id)}">${esc(m.channelLabel)} · ${esc(m.upstreamModel)} · ${esc(modelAvailability(m))}</button>`).join('')}
  ${targets.length?'':'<p>请在模型管理中解锁并启用方舟视频模型，或用本地序列制作动画。</p>'}
  <div class="modal-actions"><button class="secondary-btn" data-act="open-local-media">本地动画</button>
  <button class="primary-btn" data-act="settings">管理模型</button></div>`);

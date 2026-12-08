@@ -20,7 +20,7 @@ const label = value => {
 };
 const channelPublic = ({id, providerId, endpoint, concurrency = 2, label, enabled, updatedAt, credentialUpdatedAt, revision, key, bindings}) =>
   ({id, providerId, endpoint, concurrency, label, enabled, updatedAt, credentialUpdatedAt, revision,
-    credentialSource:'vault', configured:!!key, bindings:bindings.map(binding => ({...binding}))});
+    credentialSource:'vault', configured:!!key, bindings:bindings.map(({canvasAccess, ...binding}) => binding)});
 
 export function resolveBinding(id, catalog) {
   for (const channel of catalog?.channels || []) {
@@ -90,11 +90,14 @@ function saveChannel(catalog, id, input, now) {
     const routeChanged = old && (old.enabled !== enabled || text && (old.maxTokens ?? tokenDefault)!==maxTokens ||
       image && (old.defaultRatio || 'auto')!==defaultRatio);
     if (routeChanged) changed.add(old.id);
+    const canvasAccess = !routeChanged && old?.canvasAccess;
     return {id:old?.id || 'm-' + randomUUID(), profileId:row.profileId, upstreamModel:row.upstreamModel,
+      ...(canvasAccess && {canvasAccess}),
       label:name, enabled, defaultRatio, maxTokens, routeVersion:old ? old.routeVersion + Number(routeChanged) : 1};
   });
   const credentialChanged = key !== prior?.key;
   const changedChannel = !!prior && (credentialChanged || endpointChanged || input.enabled !== prior.enabled);
+  if (changedChannel) for (const binding of bindings) delete binding.canvasAccess;
   const channel = {id:prior?.id || 'ch-' + randomUUID(), providerId:template.id, label:channelLabel, enabled:input.enabled,
     key, endpoint, concurrency, credentialUpdatedAt:credentialChanged ? now : prior?.credentialUpdatedAt, updatedAt:now,
     revision:(prior?.revision || 0) + 1, routeVersion:(prior?.routeVersion || 0) + Number(!prior || changedChannel), bindings};
@@ -131,13 +134,16 @@ export function createProviderAdmin({store, jobs, runs, serialize, now, upstream
       const create = approval('create'), test = approval('test');
       const rule = create?.routes.find(item => item.bindingId === binding.id);
       const testRule = test?.routes.find(item => item.bindingId === binding.id);
+      const limit = remaining(binding.profileId);
+      const direct = !rule && binding.canvasAccess;
       const blockedReason = !descriptor.configured ? '缺少 Key' : !channel.enabled || !binding.enabled ? '已停用' :
-        descriptor.candidate ? '候选型号，等待适配核实' : remaining(binding.profileId) === 0 ? '网关限制已达上限' :
-        !rule ? '需要创作授权' : !rule.remaining ? '创作额度已用完' : undefined;
+        descriptor.candidate ? '候选型号，等待适配核实' : limit === 0 ? '网关限制已达上限' :
+        rule ? (!rule.remaining ? '创作额度已用完' : undefined) : direct ? undefined : '请先启用画布调用';
       // Authorization IDs are routing references. They are only sent to a valid in-memory session.
-      return {...descriptor, ready:!blockedReason, blockedReason, remaining:rule?.remaining || 0, createRemaining:rule?.remaining || 0,
+      return {...descriptor, ready:!blockedReason, blockedReason, canvasAccess:direct || undefined,
+        remaining:direct ? (Number.isFinite(limit) ? limit : undefined) : rule?.remaining || 0, createRemaining:rule?.remaining || 0,
         testRemaining:testRule?.remaining || 0, reserve:rule && rule.reserveMicros / 1e6,
-        createOperations:rule?.operations, grantId:create?.id};
+        createOperations:direct ? descriptor.operations : rule?.operations, grantId:create?.id};
     }));
   }
   async function probe(token, channelId, revision, input) {
@@ -264,8 +270,26 @@ export function createProviderAdmin({store, jobs, runs, serialize, now, upstream
       catalog.defaultBindingId = input.bindingId;
       return {bindingId:input.bindingId};
     }));
-    if (method === 'POST' && path === 'grants') return serialize(() => store.update(token, revision, catalog =>
-      issueGrant(catalog, input, now(), resolveBinding)));
+    if (method === 'PUT' && path === 'canvas-access') return serialize(() => store.update(token, revision, catalog => {
+      const route = resolveBinding(input.bindingId, catalog);
+      ensure(typeof input.enabled === 'boolean' && route && route.descriptor.routeRevision === input.routeRevision,
+        409, '模型配置已变更，请重新选择');
+      if (input.enabled) {
+        ensure(route.channel.enabled && route.channel.key && route.binding.enabled && !route.descriptor.candidate,
+          400, '请先保存 Key 并启用受支持的模型');
+        ensure(!catalog.grants.some(grant => grant.purpose === 'create' && liveGrant(grant,now()) &&
+          grant.routes.some(rule => rule.bindingId === route.binding.id)), 409, '该模型正在使用创作额度，请先撤销该授权');
+        route.binding.canvasAccess ??= randomUUID();
+      } else delete route.binding.canvasAccess;
+      return {enabled:!!route.binding.canvasAccess};
+    }));
+    if (method === 'POST' && path === 'grants') return serialize(() => store.update(token, revision, catalog => {
+      const grant = issueGrant(catalog, input, now(), resolveBinding);
+      if (grant.purpose === 'create') {
+        for (const rule of grant.routes) delete resolveBinding(rule.bindingId,catalog).binding.canvasAccess;
+      }
+      return grant;
+    }));
     const revoke = path.match(/^grants\/([a-z0-9-]+)\/revoke$/);
     if (method === 'POST' && revoke) return serialize(() => store.update(token, revision, catalog => {
       const grant = catalog.grants.find(item => item.id === revoke[1]);

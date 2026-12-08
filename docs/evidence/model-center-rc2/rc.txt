@@ -1,0 +1,15 @@
+
+> zeno-canvas@1.0.0-rc.2 test:rc
+> python tests/browser_rc.py && python tests/browser_media.py && python tests/browser_video.py && python tests/browser_candidates.py && python tests/browser_model_center.py
+
+draft, removal on reload and explicit sketch passed
+poster revisions, export, compare, favorites and reload passed
+exit media, playback, export and reopen passed
+display media, playback, export and reopen passed
+Chrome media PASS 158.0.8127.38 {'zeno.zenomedia': 524052, 'zeno-sequence.gif': 100423, 'zeno-sequence.zip': 422516, 'zeno-sequence.webm': 176075}
+Seedance fixture grant, single submission, reload, MP4 playback and byte-identical download passed
+Two channels, three independent requests, original source, mixed currencies and job provenance passed
+1440x900 compatible channel fixture passed
+1440x900 manual canvas access fixture passed
+1280x720 compatible channel fixture passed
+1280x720 manual canvas access fixture passed

@@ -122,7 +122,7 @@ export async function executeRemote(request, {objects, signal, onEvent, onSubmit
   const input = objects.find(o => o.id === request.sourceId && o.kind === 'image');
   const {target, ...canonical} = request;
   const body = {...canonical, imageAssets:[], ...(model.managed
-    ? {routeRevision:model.routeRevision,grantId:model.grantId}
+    ? {routeRevision:model.routeRevision,grantId:model.grantId,canvasAccess:model.canvasAccess}
     : {approved:true})};
   let fit;
   onEvent?.('准备上传已确认的素材');

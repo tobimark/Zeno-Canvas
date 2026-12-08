@@ -1,23 +1,13 @@
 import {adminApi, setProviderSession, vaultUnlocked, fitTransport} from './remote.js';
-import {allowedRatios} from './registry.js';
 import {operationLabels} from './operation.js';
 import {editSample} from './provider-samples.js';
 import {composeSelection} from './precision.js';
 import {loadImage} from './visual.js';
+import {channelEditor, channelSidebar} from './provider-channel-view.js';
+import {button, checked, disabled, e, evidence, option, state, time} from './provider-settings-ui.js';
 
-const e = value => String(value ?? '').replace(/[&<>"']/g, char =>
-  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
-const checked = state => state ? 'checked' : '';
-const disabled = state => state ? 'disabled' : '';
-const time = value => value ? new Date(value).toLocaleString('zh-CN',{hour12:false}) : '—';
 const money = (micros,currency) => `${currency} ${(micros || 0)/1e6}`;
-const evidence = {fixture:'本地 fixture',live:'真实渠道',local:'本机校验'};
-const state = {running:'在途',success:'已返回',error:'失败',cancelled:'已停止本地等待',skipped:'未执行',
-  queued:'等待执行',complete:'批次完成',stopped:'批次已停止'};
 const copy = value => structuredClone(value);
-const button = (action, text, id='', off=false) => `<button class="secondary-btn" type="button" data-mh="${action}"
-  data-id="${e(id)}" ${disabled(off)}>${e(text)}</button>`;
-const option = (id,name,selected) => `<option value="${e(id)}" ${id === selected ? 'selected' : ''}>${e(name)}</option>`;
 const nowEnd = () => {
   const end = new Date();
   end.setHours(23,59,59);
@@ -75,64 +65,6 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       <div class="modal-actions"><button class="primary-btn">${status.initialized ? '解锁' : '创建凭据库'}</button></div></form></section>
       <section class="mh-card"><h3>可用模板</h3><div class="mh-template-list">Canvas Mock · 本地模拟<br>Seedream 5.0 Flash<br>Seedream 4.0 · Seedance 2.5<br>OpenAI Compatible<br>GPT Image 2.6 Flare<br>GPT-5.4 mini</div>
       <button type="button" class="text-btn" data-act="model-setup">旧版环境配置说明</button></section></div>`;
-  }
-  function sidebar() {
-    return catalog.templates.map(template => `<section class="mh-group"><h3>${e(template.name)}</h3>
-      ${catalog.channels.filter(item => item.providerId === template.id).map(item =>
-        `<button type="button" class="mh-channel" data-mh="channel" data-id="${item.id}" aria-current="${selected === item.id}">
-          <strong>${e(item.label)}</strong><small>${item.enabled ? (item.configured ? '已保存 Key' : '缺少 Key') : '已停用'} · ${item.bindings.length} 个模型</small></button>`).join('')}
-      <button type="button" class="text-btn mh-add" data-mh="new-channel" data-id="${template.id}">＋ 添加${e(template.name)}渠道</button></section>`).join('') +
-      `<button type="button" class="mh-channel" data-mh="choose" data-id="mock"><strong>Canvas Mock</strong><small>本地模拟</small></button>
-      ${catalog.legacy.length ? '<h3>环境渠道</h3>' + catalog.legacy.map(item => button('choose',item.label+' · '+item.remaining+' 次',item.id)).join('') : ''}
-      ${catalog.defaultBindingId === 'mock' ? '<small>Mock · 新项目默认</small>' :
-        button('default','默认改为 Mock','mock',dirty||!!manual.upstream)}`;
-  }
-  function channels() {
-    if (!draft) return '<div class="mh-empty"><h3>配置模型渠道</h3><p>从左侧选择供应商。每条渠道保存一把 Key，可配置多个模型。</p></div>';
-    const template = catalog.templates.find(item => item.id === draft.providerId);
-    const probe = probes.get(draft.id);
-    const compatible = template.id==='compatible';
-    return `<form data-mh-form="channel" id="mh-channel-form">
-      <div class="mh-title"><div><h3>${e(draft.label || '新建渠道')}</h3><small>${e(template.name)} / ${e(template.host || '自定义 HTTPS')}</small></div>
-        <label class="mh-check"><input name="enabled" type="checkbox" ${checked(draft.enabled)}> 启用渠道</label></div>
-      <div class="mh-fields"><label>渠道名称<input name="label" maxlength="48" value="${e(draft.label)}" placeholder="例如 方舟·创作" required></label>
-        <label>API Key<input name="key" type="password" maxlength="512" autocomplete="off" placeholder="${draft.configured ? '留空保留已保存的 Key' : '输入此渠道的 Key'}"></label></div>
-      <div class="mh-fields">
-        ${compatible ? `<label>基础地址 · Endpoint<input type="url" name="endpoint" required maxlength="256" placeholder="https://api.example.com/v1" value="${e(draft.endpoint)}"></label>` : ''}
-        <label>渠道并发上限<select name="concurrency">${Array.from({length:8},(_,i)=>option(i+1,i+1+' 个任务',draft.concurrency??2)).join('')}</select></label>
-      </div>
-      ${compatible ? '<small>仅使用受信任的公网 HTTPS 服务。试连将发送 Key。更换地址需重新填写 Key 并重新授权。目录仅提供型号，能力请按服务商文档选择。</small>' : ''}
-      <div class="mh-inline"><small>${draft.configured ? '已加密保存 · '+time(draft.credentialUpdatedAt) : '尚未保存 Key'}</small>
-        ${draft.configured ? button('clear','清除 Key') : ''}</div>
-      <div class="mh-inline mh-probe">${button('probe','试连','',!draft.id || !draft.enabled || template.probe && !draft.configured)}
-      ${template.probe ? button('models','拉取模型','',!draft.id || !draft.enabled || !draft.configured) : '<small>方舟模板支持本机校验</small>'}
-      ${probe ? `<small>${e(probe.message)} · ${time(probe.at)}${probe.lastSuccessAt ? ' · 上次成功 '+time(probe.lastSuccessAt) : ''}</small>` : ''}</div>
-      <h4>模型</h4><div class="mh-inline">${template.presets.filter(preset=>preset.upstreamModel).map(preset => button('preset','＋ '+preset.name,preset.id,
-        draft.bindings.some(row => row.profileId === preset.id && row.upstreamModel === preset.upstreamModel))).join('')}</div>
-      <details class="mh-card mh-manual" ${compatible || manual.open || manual.upstream ? 'open' : ''}><summary>手动添加型号${probe?.ids.length ? ' · 目录 '+probe.ids.length+' 项' : ''}</summary>
-        <div class="mh-fields"><label>上游型号<input name="upstream" maxlength="128" list="mh-directory" value="${e(manual.upstream)}"></label>
-          <label>能力模板<select name="profile">${template.presets.map(item => option(item.id,item.name,manual.profile)).join('')}</select></label></div>
-        <datalist id="mh-directory">${(probe?.ids || []).map(id => option(id,id)).join('')}</datalist>${button('manual','添加绑定')}</details>
-      <div class="mh-bindings">${draft.bindings.map((row,index) => {
-        const preset = template.presets.find(item => item.id === row.profileId);
-        const candidate = !compatible && preset.upstreamModel !== row.upstreamModel;
-        const desc = model(row.id);
-        const checks = desc?.recentChecks || [];
-        return `<article class="mh-binding"><div class="mh-binding-head"><div><strong>${e(row.upstreamModel)}</strong>
-          <small>${compatible ? e(preset.name) : preset.operations.map(op => operationLabels[op]).join(' / ')} · ${preset.references} 张参考图 ·
-          ${e(preset.detail)}</small>
-          ${candidate || !checks.length ? `<small>${candidate ? '候选型号 · 等待适配核实' : '真实能力待验证'}</small>` :
-            checks.map(check => `<small>${e(evidence[check.evidence])} · ${e(operationLabels[check.operation]||check.caseId)}
-              · ${e(state[check.status])} · ${time(check.finishedAt || check.startedAt)}</small>`).join('')}</div>
-          ${button('remove','移除',index)}</div>
-          <div class="mh-fields"><label>显示名称<input name="label-${index}" value="${e(row.label)}" maxlength="48" required></label>
-            <label class="mh-check"><input type="checkbox" name="enabled-${index}" ${checked(row.enabled)} ${disabled(candidate)}> 启用</label></div>
-          ${preset.operations.some(op=>op.startsWith('image.')) ? `<label>默认比例<select name="ratio-${index}">${allowedRatios.map(value=>option(value,value==='auto'?'自动':value,row.defaultRatio || 'auto')).join('')}</select></label>` : ''}
-          ${preset.operations.includes('text.generate') ? `<label>输出上限 · tokens<input type="number" min="128" max="4096" name="tokens-${index}" required value="${e(row.maxTokens ?? (row.profileId==='openai-text'?1600:800))}"></label>` : ''}
-          ${row.id && draft.configured && draft.enabled && row.enabled && !candidate ? `<div class="mh-inline">
-          ${button('choose','在画布使用',row.id)}${catalog.defaultBindingId === row.id ? '<span class="mh-highlight">新项目默认</span>' :
-            button('default','设为新项目默认',row.id)}${button('budget','分配额度',row.id)}</div>` : ''}</article>`;
-      }).join('') || '<p class="muted">选择上方型号添加到此渠道。</p>'}</div></form>`;
   }
   function compilation(form) {
     const values = formValues(form);
@@ -265,7 +197,8 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
     if (job) return `<section class="mh-card"><h3>请求详情</h3><p class="mh-break">${e(job.id)}</p><p>
       ${e(job.routeSnapshot?.channelLabel || '环境渠道')} · ${e(job.routeSnapshot?.upstreamModel || job.model)} · ${e(state[job.status] || job.status)}</p>
       <p>${time(job.createdAt)} · ${job.finishedAt ? Math.max(0,job.finishedAt-job.createdAt)+' 毫秒' : '等待完成'}</p>
-      ${job.billing ? `<dl class="mh-budget-totals"><div><dt>本机预留</dt><dd>${e(job.billing.currency)} ${e(job.billing.estimated)}</dd></div>
+      ${job.billing ? `<dl class="mh-budget-totals">${job.billing.estimated != null ?
+        `<div><dt>本机预留</dt><dd>${e(job.billing.currency)} ${e(job.billing.estimated)}</dd></div>` : ''}
         <div><dt>实际费用</dt><dd>未知</dd></div></dl>` : ''}
       ${job.caseId ? `<p>样例 ${e(job.caseId)}</p>` : ''}${job.error ? `<p>${e(job.error)}</p>` : ''}
       ${job.result?.type === 'image' ? `<a class="text-btn" href="/api/jobs/${e(job.id)}/result" target="_blank" rel="noopener">打开图像结果</a>` : ''}
@@ -292,18 +225,23 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
   function render(focus) {
     if (!live()) return;
     const scroll = q('.mh-content')?.scrollTop || 0;
+    const disclosures = new Map([...root.querySelectorAll('[data-mh-section]')].map(item=>[item.dataset.mhSection,item.open]));
     const unlocked = !!catalog && vaultUnlocked();
     root.innerHTML = `<div class="mh-head">${unlocked ? `<nav class="mh-navigation">${[['channels','渠道'],['grants','额度与测试'],['usage','记录']]
       .map(([id,name]) => `<button type="button" data-mh="tab" data-id="${id}" aria-current="${page===id}">${name}</button>`).join('')}</nav>` : ''}
       <span class="mh-env">${status?.evidence === 'fixture' ? '本地 fixture · 无外部费用' : '本机模型网关'}</span>
       ${unlocked ? button('lock','锁定凭据库') : '<span>凭据库已锁定</span>'}</div>
       <div class="mh-message" role="status" tabindex="-1">${e(notice)}</div>
-      ${unlocked ? `<div class="mh-layout"><aside class="mh-sidebar">${sidebar()}</aside>
-        <main class="mh-content">${page === 'channels' ? channels() : page === 'grants' ? grants() : records()}</main></div>
+      ${unlocked ? `<div class="mh-layout"><aside class="mh-sidebar">${channelSidebar({catalog,selected,draft,dirty,manual})}</aside>
+        <main class="mh-content">${page === 'channels' ? channelEditor({catalog,draft,model,probe:probes.get(draft?.id),manual}) :
+          page === 'grants' ? grants() : records()}</main></div>
       <footer class="mh-footer">${batchControls()}
           ${conflict ? button('sync','读取新版本并保留草稿') : ''}
           ${page === 'channels' && draft ? `<span id="mh-dirty">${dirty ? '有未保存的更改' : ''}</span>
           ${draft.id ? button('delete','删除渠道') : ''}<button type="submit" form="mh-channel-form" class="primary-btn" ${disabled(conflict)}>保存渠道</button>` : ''}</footer>` : vault()}`;
+    for (const item of root.querySelectorAll('[data-mh-section]')) {
+      if (disclosures.has(item.dataset.mhSection)) item.open = disclosures.get(item.dataset.mhSection);
+    }
     if (q('.mh-content')) q('.mh-content').scrollTop = scroll;
     if (dirty) markDirty();
     if (focus) q(focus)?.focus();
@@ -314,7 +252,8 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
   function markDirty() {
     dirty = true;
     if (q('#mh-dirty')) q('#mh-dirty').textContent = '有未保存的更改';
-    root.querySelectorAll('[data-mh="probe"],[data-mh="models"],[data-mh="delete"],[data-mh="clear"],[data-mh="budget"],[data-mh="default"]').forEach(item => item.disabled = true);
+    root.querySelectorAll('[data-mh="probe"],[data-mh="models"],[data-mh="delete"],[data-mh="clear"],[data-mh="budget"],[data-mh="default"],' +
+      '.mh-binding [data-mh="choose"],[data-mh="disable-canvas"]').forEach(item => item.disabled = true);
   }
   function discard() {
     if ((dirty || manual.upstream) && !window.confirm('放弃此渠道未保存的更改？')) return false;
@@ -365,6 +304,9 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
   }
   async function loadUsage() {
     usage = await adminApi(usagePath(filters));
+  }
+  async function setCanvasAccess(bound, enabled) {
+    await mutate('canvas-access',{bindingId:bound.id,routeRevision:bound.routeRevision,enabled},'PUT');
   }
   const usagePath = values => 'usage?'+new URLSearchParams(Object.entries(values).filter(([,value]) => value));
   async function checkPixels(step) {
@@ -550,7 +492,21 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       render(key === 'new-channel' ? '[name="label"]' : `[data-mh="channel"][data-id="${id}"]`);
       return;
     }
-    if (key === 'choose') {onChoose(id);return;}
+    if (key === 'choose') {
+      const bound = model(id);
+      if (bound?.managed && !bound.grantId && !bound.canvasAccess) {
+        if (!window.confirm(`启用「${bound.channelLabel} / ${bound.name}」的画布调用？\n\n以后你主动点击执行时，Zeno 会将指令和所选素材发给该渠道。供应商可能计费，费用以账户账单为准。`)) return;
+        await setCanvasAccess(bound,true);
+        if (!live()) return;
+      }
+      onChoose(id);
+      return;
+    }
+    if (key === 'disable-canvas') {
+      if (dirty || manual.upstream) return;
+      await setCanvasAccess(model(id),false);
+      report('已停用该模型的画布调用');
+    }
     if (key === 'tab') {
       if (page !== id) {
         preview = undefined;
@@ -814,7 +770,8 @@ export function mountProviderSettings(root, {bindingId,page='channels',onChange,
       if (page === 'usage') await loadUsage();
       restoreBatches();
     }
-    render(status.initialized && !catalog ? '[name="password"]' : undefined);
+    render(status.initialized && !catalog ? '[name="password"]' :
+      bindingId && page === 'channels' ? `[data-mh="choose"][data-id="${e(bindingId)}"]` : undefined);
   });
   return () => {
     if (!discard()) return false;

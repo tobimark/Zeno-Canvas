@@ -1,10 +1,74 @@
 """Exercise the compatible endpoint form and bounded fixed-sample route in isolated Chromium."""
+import json
 import os
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from browser_provider_admin import (OUT, FIXTURE_KEYS, gateway, open_models, unlock,
-                                    mh, prepare_grant, confirm)
+                                    add_channel, call_log, click, mh, prepare_grant, confirm)
+
+
+def direct_canvas(page, url, directory, width):
+    outside = []
+    page.on("request", lambda request: outside.append(request.url)
+            if not request.url.startswith((url+"/", "blob:", "data:")) else None)
+    page.goto(url)
+    expect(page.locator("#project-name")).not_to_have_text("")
+    click(page, "project-menu")
+    click(page, "new-project")
+    expect(page.locator("#empty-canvas")).to_be_visible()
+    if not page.locator("#composer").is_visible():
+        click(page, "composer")
+    open_models(page)
+    unlock(page, create=True)
+    add_channel(page, "openai", "Studio · 日常", FIXTURE_KEYS[2], ["openai-text"])
+    row = page.locator(".mh-binding").filter(has_text="GPT-5.4 mini")
+    choose = row.get_by_role("button", name="在画布使用", exact=True)
+    binding = choose.get_attribute("data-id")
+    assert not call_log(page, url)
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    choose.click()
+    expect(page.get_by_role("dialog", name="模型")).to_be_visible()
+    assert not call_log(page, url)
+    page.locator(".mh-content").evaluate("el => el.scrollTop=0")
+    page.screenshot(path=str(OUT/f"channels-{width}.png"))
+
+    confirmations = []
+    def enable(dialog):
+        confirmations.append(dialog.message)
+        dialog.accept()
+    page.once("dialog", enable)
+    choose.click()
+    expect(page.get_by_role("dialog", name="模型")).to_have_count(0)
+    assert "供应商可能计费" in confirmations[0]
+    expect(page.locator("#model")).to_have_value(binding)
+    assert not call_log(page, url)
+    page.locator("#mode").select_option("diagram")
+    page.locator("#prompt").fill("用流程图说明从配置模型到执行")
+    with page.expect_response(lambda response: response.url == url+"/api/jobs" and
+                              response.request.method == "POST") as submission:
+        click(page, "run")
+    assert submission.value.ok, submission.value.text()
+    expect(page.locator(".kind-rect").first).to_be_visible(timeout=14000)
+    assert len(call_log(page, url)) == 1
+    job = json.loads(next(Path(directory).glob("req_*.json")).read_bytes())
+    assert job["purpose"] == "create" and "grantId" not in job
+    assert job["billing"]["actual"] is None and job["billing"]["estimated"] is None
+
+    open_models(page)
+    mh(page, "tab", "usage")
+    mh(page, "job", job["id"])
+    expect(page.locator(".mh-budget-totals")).to_contain_text("实际费用")
+    expect(page.locator(".mh-budget-totals")).to_contain_text("未知")
+    expect(page.locator(".mh-budget-totals")).not_to_contain_text("本机预留")
+    mh(page, "tab", "channels")
+    mh(page, "disable-canvas", binding)
+    expect(page.locator(".mh-message")).to_contain_text("已停用该模型的画布调用")
+    page.keyboard.press("Escape")
+    page.locator("#prompt").fill("停用后不得继续从这个渠道执行")
+    click(page, "run")
+    expect(page.get_by_role("dialog", name="模型")).to_be_visible()
+    assert len(call_log(page, url)) == 1 and not outside
 
 
 def exercise(page, url, width):
@@ -18,6 +82,7 @@ def exercise(page, url, width):
     page.get_by_label("渠道名称").fill("Studio · 兼容渠道")
     page.get_by_label("API Key").fill(FIXTURE_KEYS[2])
     page.locator('[name=endpoint]').fill("https://gateway.example.com/v1")
+    page.get_by_text("连接选项",exact=True).click()
     page.locator('[name=concurrency]').select_option("1")
     page.locator('[name=upstream]').fill("studio/image-v1")
     page.locator('[name=profile]').select_option("compatible-image")
@@ -53,4 +118,9 @@ if __name__ == "__main__":
                 exercise(page,url,width)
                 page.close()
                 print(f"{width}x{height} compatible channel fixture passed")
+            with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as url:
+                page=browser.new_page(viewport={"width":width,"height":height})
+                direct_canvas(page,url,directory,width)
+                page.close()
+                print(f"{width}x{height} manual canvas access fixture passed")
         browser.close()

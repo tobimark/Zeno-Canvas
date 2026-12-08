@@ -1,0 +1,1 @@
+Real localhost browser smoke checks passed.

@@ -242,7 +242,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
     const route = managed ? resolveBinding(request.model, catalog) : undefined;
     const model = managed ? route?.descriptor : models.get(request?.model);
     const provider = managed ? route?.provider : providers.get(model?.id);
-    let rule, grant, routeSnapshot;
+    let rule, grant, routeSnapshot, direct;
     if (managed) {
       requireValue(!['approved','purpose','reserveMicros','runId','caseId','billing','profileId','routeSnapshot','upstreamModel','host','url','endpoint','maxTokens']
         .some(field => Object.hasOwn(request,field)), '请求包含服务端保留字段');
@@ -250,19 +250,26 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         '原渠道或模型不可用，请检查设置或重新选择', 409);
       requireValue(request.routeRevision === model.routeRevision, '渠道配置已变更，请更新模型后重试', 409);
       requireValue(request.planVersion === 1, '当前渠道需要有效的操作计划');
-      grant = catalog.grants.find(item => item.id === request.grantId);
-      rule = grant?.routes.find(item => item.bindingId === model.id);
-      requireValue(grant?.purpose === (test ? 'test' : 'create') && liveGrant(grant,now()) &&
-        rule?.routeRevision === model.routeRevision && rule.operations.includes(request.operation) &&
-        (!test || rule.caseIds.includes(test.caseId) && cases.some(sample =>
-          sample.id === test.caseId && sample.operation === request.operation)), '缺少当前用途与操作的有效授权', 403);
-      requireValue(balance(grant,rule,usageFor(grant,jobs.values())) > 0, '当前授权预留或调用次数已用完', 429);
+      if (request.canvasAccess !== undefined) {
+        requireValue(!test && request.grantId === undefined && typeof request.canvasAccess === 'string' &&
+          route.binding.canvasAccess === request.canvasAccess, '画布调用权限已变更，请重新启用', 403);
+        direct = true;
+      } else {
+        grant = catalog.grants.find(item => item.id === request.grantId);
+        rule = grant?.routes.find(item => item.bindingId === model.id);
+        requireValue(grant?.purpose === (test ? 'test' : 'create') && liveGrant(grant,now()) &&
+          rule?.routeRevision === model.routeRevision && rule.operations.includes(request.operation) &&
+          (!test || rule.caseIds.includes(test.caseId) && cases.some(sample =>
+            sample.id === test.caseId && sample.operation === request.operation)), '缺少当前用途与操作的有效授权', 403);
+        requireValue(balance(grant,rule,usageFor(grant,jobs.values())) > 0, '当前授权预留或调用次数已用完', 429);
+      }
       const inFlight = [...running.keys()].filter(id=>jobs.get(id)?.routeSnapshot?.channelId===route.channel.id).length;
       requireValue(inFlight < (route.channel.concurrency ?? 2),'渠道并发已满，请等待其他任务结束后重试。本次未预留。',429);
       routeSnapshot = {channelId:route.channel.id, channelLabel:route.channel.label, bindingId:model.id, profileId:model.profileId,
         upstreamModel:model.upstreamModel, revision:model.routeRevision, host:model.host};
     } else {
-      requireValue(!test && !request?.grantId && !request?.purpose && !request?.routeRevision, '旧版模型仅接受环境配置授权', 403);
+      requireValue(!test && !request?.grantId && !request?.purpose && !request?.routeRevision &&
+        request?.canvasAccess === undefined, '旧版模型仅接受环境配置授权', 403);
       requireValue(model && ready(model.id, provider), '当前模型尚未启用或缺少预算配置', 503);
       requireValue(request.approved === true, '该请求需要费用授权', 403);
     }
@@ -284,9 +291,11 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
     const mapped = request.operation==='video.generate' ? {request,images} : encode(request,provider,images,mask?.bytes);
     const job = {id:request.id, status:'running', model:model.id, signature, createdAt:now(),
       sequence:lastJobSequence+1, operation:request.operation, evidence,
-      billing:{estimated:rule ? rule.reserveMicros / 1e6 : provider.reserve, actual:null,
-        currency:grant?.currency || provider.currency, source:provider.priceSource || 'operator-reservation'},
-      ...(managed && {purpose:grant.purpose, grantId:grant.id, reserveMicros:rule.reserveMicros, routeSnapshot}),
+      billing:{estimated:direct ? null : rule ? rule.reserveMicros / 1e6 : provider.reserve, actual:null,
+        currency:grant?.currency || provider.currency || model.currency,
+        source:direct ? 'provider-billing' : provider.priceSource || 'operator-reservation'},
+      ...(managed && {purpose:grant?.purpose || 'create', routeSnapshot}),
+      ...(rule && {grantId:grant.id, reserveMicros:rule.reserveMicros}),
       ...(test && {...test, expectedSize:request.transportSize || (request.operation === 'image.generate' ?
         imageSize(model, request.output.ratio) : undefined)})};
     await record(job);

@@ -10,7 +10,7 @@ export function candidatePlan(model,input){
 }
 
 export function eligible(model,operation){
-  return model.managed&&model.ready&&model.createOperations?.includes(operation)&&model.remaining>0;
+  return model.managed&&!model.canvasAccess&&model.ready&&model.createOperations?.includes(operation)&&model.remaining>0;
 }
 
 export function costSummary(entries){

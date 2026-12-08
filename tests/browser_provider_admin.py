@@ -60,6 +60,11 @@ def click(page, name):
 
 def mh(page, action, id=None):
     item = page.locator(f'[data-mh="{action}"]' + (f'[data-id="{id}"]' if id is not None else ""))
+    expect(page.locator("#provider-settings")).not_to_have_attribute("aria-busy","true",timeout=10000)
+    if action in {"budget", "default", "clear", "remove", "disable-canvas"}:
+        closed = item.first.locator("xpath=ancestor::details[not(@open)][1]")
+        if closed.count():
+            closed.locator("summary").click()
     item.first.click()
     expect(page.locator("#provider-settings")).not_to_have_attribute("aria-busy","true",timeout=10000)
 
@@ -305,6 +310,7 @@ def exercise(browser, url, directory, width, height):
     click(page,"run")
     expect(page.get_by_role("dialog",name="模型")).to_be_visible()
     assert len(call_log(page,url))==0
+    mh(page,"tab","grants")
     mh(page,"test",page.locator('[data-mh="test"]').first.get_attribute("data-id"))
     page.locator('input[name=step][value$="edit-v1"]').check()
     page.get_by_role("button",name="启动测试").click()
