@@ -127,7 +127,7 @@ def verify(browser, url, directory, width, height):
         mh(page, "stop", active)
     else:
         held = []
-        page.route(f"**/api/admin/runs/{old}", held.append, times=1)
+        page.route(f"**/api/admin/runs/{old}", lambda route: held.append(route), times=1)
         with page.expect_request(lambda request: request.url.endswith("/runs/" + old)):
             history.locator(f'[data-id="{old}"]').click()
         expect(page.locator("#provider-settings")).to_have_attribute("aria-busy", "true")
