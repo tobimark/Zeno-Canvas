@@ -1,5 +1,11 @@
 # Model Gateway / Provider Adapter 协议
 
+## 1.0.0-rc.1 增量
+
+请求继续使用 v1。新增 `video.generate`，一张首帧放在 `referenceIds`，上下文仅含该图，sourceId 为空且无标注。结果使用 `type:video` 和原 result 路径。本地等待上限 15 分钟。服务端按[官方视频教程](https://docs.volcengine.com/docs/ark/video-generation-tutorial?lang=zh)提交并轮询，下载主机受限，下载不携带 API Key。创作侧只保存任务摘要，视频文件进入媒体库。多方案使用多个独立 v1 请求，每个 count 保持 1。项目任务可选 batchId 和 candidate，不参与授权。旧版无这些字段的任务保持可读。
+
+新增受管渠道模板及迁移见[模型中心](release/1.0/models.md)。兼容图像、语言、视觉和视频能力必须明确绑定。兼容端点只接受公网 HTTPS，模型目录不能证明编辑能力。
+
 ## Canonical request v1
 
 ```json

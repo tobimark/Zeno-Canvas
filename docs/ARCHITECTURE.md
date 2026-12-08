@@ -1,4 +1,8 @@
-# Zeno Canvas Alpha 架构
+# Zeno Canvas 架构
+
+## 1.0.0-rc.1
+
+沿用下述画布事务与网关。新增 `library.js` 管理项目图库及显式草图栅格化，`scenes.js` 提供确定性演示。多方案由 `candidates.js` 组织，以原请求管线分别提交、预留和写回。网关通过 `public-https.mjs` 限制兼容端点，`video.mjs` 负责首帧任务。媒体相关的 `media*.js` 维护独立 IndexedDB、导出编码和备份。顶栏通过 `project-bundle.js` 组合画布 v1 和媒体文件。两个数据库没有跨库事务，先验证，另存副本后才切换。原项目不覆盖。实现边界与验收见[交付记录](release/1.0/README.md)。
 
 ## 模块边界
 
