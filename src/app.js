@@ -17,6 +17,7 @@ import {wireCompareView} from './compare-view.js';
 import {applyAreas,beginRevision,branchFromRevision,currentAreas,hasInheritedEdit} from './edit-session.js';
 import {proposeDocument} from './document-edits.js';
 import {arrangeObjects,availableResultSpace,insertResult} from './result-placement.js';
+import {planLineageRoute} from './lineage.js';
 import {materializeResult,pendingResult,upsertJob} from './job-state.js';
 import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
 import {scenes,sceneFrames} from './scenes.js';
@@ -32,6 +33,7 @@ const modes=[['auto','自动识别'],...Object.entries(operationLabels)];
 let project;let history;let selection=new Set();let explicitRefs=new Set();let activeSource=null;let targetPinned=false;let annoRole='edit';let replacingRegion=null;let expanded=true;let tool='select';let annoTool='ellipse';let view={x:0,y:0,z:1};let pointer=null;let draft=null;let prompt='将圈选的沙发改为浅米色布艺，其他保持不变。';let mode='auto';let model='mock';let ratio='auto';let busy=null;let panel='';let tab='objects';let showAnnotMenu=false;let space=false;let copyBuffer=[];let saveChain=Promise.resolve();let saveTimer;let saveGeneration=0;let switching=false;let toastTimer;
 const app=$('#app');
 app.inert=true;
+const docsLink='<a class="quiet-btn docs-link" href="/docs/" target="_blank" rel="noopener" title="在新标签页打开文档" aria-label="文档">'+icon('file',17)+'<span>文档</span></a>';
 const topAction=(id,glyph,label,attributes='')=>
  `<button class="quiet-btn" data-act="${id}" title="${label}" aria-label="${label}" ${attributes}>${icon(glyph,17)}<span>${label}</span></button>`;
 app.innerHTML=`
@@ -43,7 +45,7 @@ app.innerHTML=`
  <div class="top-spacer"></div>
  <nav aria-label="创作资源">${topAction('examples','explore','创作示例')}${topAction('gallery','gallery','素材库')}${topAction('media','video','动画与视频')}</nav>
  <div class="top-divider short"></div>
- <nav aria-label="画布与项目">${topAction('settings','settings','模型')}${topAction('composer','spark','指令','aria-controls="composer" aria-expanded="true"')}${topAction('panel','panel','工作台','aria-controls="inspector" aria-expanded="false"')}${topAction('export','download','导出')}</nav>
+ <nav aria-label="画布与项目">${topAction('settings','settings','模型')}${topAction('composer','spark','指令','aria-controls="composer" aria-expanded="true"')}${topAction('panel','panel','工作台','aria-controls="inspector" aria-expanded="false"')}${docsLink}${topAction('export','download','导出')}</nav>
  ${btn('help','info','帮助')}
 </header>
 <main id="viewport" tabindex="0" aria-label="无限画布"><div id="world"></div>
@@ -65,7 +67,7 @@ app.innerHTML=`
   <div id="context-chips" class="chips"></div>
   <button class="text-btn" data-act="request-preview" title="预览发送内容" aria-label="请求预览">${icon('file',16)}<span>请求预览</span></button>
  </div>
- <textarea id="prompt" aria-label="创作指令" maxlength="3000" placeholder="描述想要生成、修改或整理的内容…" rows="1" spellcheck="false"></textarea><div class="composer-foot"><div class="composer-controls"><div class="select-wrap">${icon('spark',15)}<select id="mode" aria-label="任务类型">${modes.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('')}</select></div><span class="tiny-sep"></span><div class="select-wrap model-choice">${icon('layers',15)}<select id="model" aria-label="模型">${MODELS.map(m=>`<option value="${m.id}">${m.name}${m.ready?'':' · 待接入'}</option>`).join('')}</select><span class="mock-label" id="mock-label"></span></div><div class="select-wrap ratio-wrap"><select id="ratio" aria-label="比例"><option value="auto">原图比例</option><option value="1:1">1:1</option><option value="16:9">16:9</option><option value="9:16">9:16</option></select></div></div><button class="send-btn" data-act="run" id="run-button" aria-label="执行指令" title="执行指令">${icon('send',20)}</button></div><div id="job-progress" role="status" class="job-progress" hidden></div></section>
+ <textarea id="prompt" aria-label="创作指令" maxlength="3000" placeholder="描述想要生成、修改或整理的内容…" rows="1" spellcheck="false"></textarea><div class="composer-foot"><div class="composer-controls"><div class="select-wrap">${icon('spark',15)}<select id="mode" aria-label="任务类型">${modes.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('')}</select></div><span class="tiny-sep"></span><div class="select-wrap model-choice">${icon('layers',15)}<select id="model" aria-label="模型"></select><span class="mock-label" id="mock-label"></span></div><div class="select-wrap ratio-wrap"><select id="ratio" aria-label="比例"><option value="auto">原图比例</option><option value="1:1">1:1</option><option value="16:9">16:9</option><option value="9:16">9:16</option></select></div></div><button class="send-btn" data-act="run" id="run-button" aria-label="执行指令" title="执行指令">${icon('send',20)}</button></div><div id="job-progress" role="status" class="job-progress" hidden></div></section>
 <div class="bottom-left"><div class="nav-controls">${btn('undo','undo','撤销 Ctrl+Z')}${btn('redo','redo','重做 Ctrl+Shift+Z')}<span class="tiny-sep"></span>${btn('zoom-out','minus','缩小')}<button id="zoom-label" class="zoom-label" data-act="zoom-reset" title="恢复到 100%">100%</button>${btn('zoom-in','plus','放大')}${btn('fit','fit','适应全部对象')}</div></div>
 <div class="mini-map" id="minimap" title="点击定位画布"></div>
 <aside class="inspector" id="inspector" hidden></aside><div id="modal-root"></div><div class="toast" id="toast" role="status" hidden></div>
@@ -90,6 +92,8 @@ extraTools.addEventListener('click',()=>extraTools.hidePopover());
 let coveragePreview;
 let objectNodes=new Map();
 let lineageLinks;
+let lineageZoom;
+let lineageRoutes=[];
 let documentState;
 let dismissedEmpty=false;
 let revisionDraft=null;
@@ -321,13 +325,33 @@ function objectHTML(o,isDraft=false,frameNumber){
  return `<div ${common}><div class="shape-content">${esc(o.text||'')}</div>${handles}</div>`;
 }
 function renderLinks(){
- const drawn=id=>pointer?.geometry?.get(id)||getDisplayObject(id);
- lineageLinks.innerHTML=displayObjects().filter(o=>o.sourceId&&drawn(o.sourceId)).map(object=>{const a=drawn(object.sourceId),o=drawn(object.id);const x=a.x+a.w,y=a.y+a.h/2,x2=o.x,y2=o.y+o.h/2;const d=Math.max(40,Math.abs(x2-x)*.38);return `<path d="M${x} ${y} C${x+d} ${y} ${x2-d} ${y2} ${x2} ${y2}" stroke="#8b9388" stroke-width="1.5" stroke-dasharray="4 5" fill="none"/>`;}).join('');
+ const objects=displayObjects().map(o=>pointer?.geometry?.get(o.id)||o);
+ const byId=new Map(objects.map(o=>[o.id,o]));
+ const images=objects.filter(o=>o.kind==='image');
+ const normal=[], highlighted=[];
+ for(const result of objects){
+  const source=byId.get(result.sourceId);
+  if(!source||source===result)continue;
+  const active=selection.has(source.id)||selection.has(result.id);
+  const lines=active?highlighted:normal;
+  lines.push({id:result.id,active,atZoom:planLineageRoute(source,result,images)});
+ }
+ lineageRoutes=normal.concat(highlighted);
+ drawLinksAtZoom();
+}
+function drawLinksAtZoom(){
+ lineageZoom=view.z;
+ lineageLinks.innerHTML=lineageRoutes.map(({id,active,atZoom})=>{
+  const {path,x,y,angle}=atZoom(view.z);
+  return `<g class="relation${active?' active':''}" data-result="${attr(id)}">
+   <path class="relation-line" d="${path}"/>
+   <g transform="translate(${x} ${y}) rotate(${angle})"><path class="relation-tip" d="M0 0 L-8 -4 L-8 4 Z"/></g></g>`;
+ }).join('');
 }
 function renderWorld(){
  const objects=displayObjects();
  const frames=objects.filter(o=>o.kind==='frame');const other=objects.filter(o=>o.kind!=='frame');
- world.innerHTML=frames.map((o,i)=>objectHTML(o,false,i+1)).join('')+'<svg class="relations" width="1" height="1" overflow="visible"></svg>'+other.map(o=>objectHTML(o)).join('')+(draft?.object?objectHTML(draft.object,true):'');
+ world.innerHTML=frames.map((o,i)=>objectHTML(o,false,i+1)).join('')+'<svg class="relations" aria-hidden="true" width="1" height="1" overflow="visible"></svg>'+other.map(o=>objectHTML(o)).join('')+(draft?.object?objectHTML(draft.object,true):'');
  objectNodes=new Map([...world.querySelectorAll('[data-obj]')].map(node=>[node.dataset.obj,node]));
  lineageLinks=world.querySelector('.relations');
  renderLinks();
@@ -341,6 +365,8 @@ function updateObjectGeometry(object){
 function updateView(chrome=true){
  world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.z})`;
  world.style.setProperty('--inverse',clamp(1/view.z,.45,2));
+ lineageLinks?.style.setProperty('--link-inverse',1/view.z);
+ if(lineageLinks&&view.z!==lineageZoom)drawLinksAtZoom();
  const s=24*view.z*(view.z<.3?5:view.z<.6?2:1);
  vp.style.backgroundSize=`${s}px ${s}px`;
  vp.style.backgroundPosition=`${view.x}px ${view.y}px`;
@@ -432,6 +458,38 @@ function money(value,currency){
 }
 const modelAvailability=model=>model.ready ?
  (model.remaining == null ? '画布已启用' : '余 '+model.remaining+' 次') : model.blockedReason;
+function renderModelPicker(selected){
+ const picker=$('#model');
+ const available=item=>item.ready&&item.remaining!==0;
+ const visible=MODELS.filter(item=>available(item)||item.id===model);
+ const names=new Set(), sharedNames=new Set();
+ for(const item of visible){
+  if(names.has(item.name))sharedNames.add(item.name);
+  names.add(item.name);
+ }
+ const options=visible.map(item=>{
+  if(item.id==='mock'){
+   const option=new Option('本地模拟',item.id);
+   option.dataset.detail='Canvas Mock · 不调用外部模型';
+   return option;
+  }
+  const channel=item.managed?item.channelLabel:'环境变量';
+  const shared=sharedNames.has(item.name);
+  const title=shared?item.name+' · '+channel:item.name;
+  const option=new Option(available(item)?title:title+' · 原渠道不可用',item.id);
+  option.dataset.detail=[item.provider,shared?'':channel,
+   available(item)&&item.remaining==null?'':modelAvailability(item)||'未启用'].filter(Boolean).join(' · ');
+  option.disabled=!available(item);
+  return option;
+ });
+ if(!selected){
+  const missing=new Option('原渠道不可用',model);
+  missing.disabled=true;
+  options.push(missing);
+ }
+ picker.replaceChildren(...options);
+ picker.value=model;
+}
 function renderComposer(){
  renderChips();
  $('#composer').hidden=!expanded&&!busy;
@@ -439,22 +497,7 @@ function renderComposer(){
  $('#mode').value=mode;
  const defined=MODELS.find(item=>item.id===model);
  const selected=defined||{id:model,operations:[]};
- const options=MODELS.filter(item=>!item.managed||item.enabled||item.id===model);
- $('#model').innerHTML=options.map(item=>`<option value="${item.id}">${esc(item.managed?item.name:item.id==='mock'?'本地模拟':item.name)}${item.managed?'':item.ready?'':' · 未启用'}</option>`).join('')
-  +(!defined?`<option value="${attr(model)}">原渠道不可用</option>`:'');
- $('#model').value=model;
- for(const option of $('#model').options){
-  const item=options.find(m=>m.id===option.value);
-  if(!item)continue;
-  if(!item.managed&&!item.ready&&CSS.supports('appearance:base-select')){
-   option.textContent=item.name;
-   option.dataset.state='未启用';
-   option.setAttribute('aria-label',item.name+' · 未启用');
-  }
-  const detail=item.managed?[item.provider,item.channelLabel,modelAvailability(item)].filter(Boolean).join(' · ')
-   :item.id==='mock'?'Canvas Mock · 不调用外部模型':item.provider;
-  if(detail)option.dataset.detail=detail;
- }
+ renderModelPicker(defined);
  for(const option of $('#mode').options)option.disabled=option.value!=='auto'&&!selected.operations.includes(option.value);
  const source=getDisplayObject(activeSource);
  const operation=resolveOperation(mode,selected,source);
@@ -887,7 +930,20 @@ function previewImage(image){
 }
 let modalOrigin,closeProviderSettings;
 function canCloseModal(){if(closeProviderSettings&&!closeProviderSettings())return false;closeProviderSettings=null;return true;}
-function openModal(title,body,wide=false){if(!canCloseModal())return false;hideContextMenu();if(pointer)cancelPointer();if(!$('#modal-root').children.length)modalOrigin=document.activeElement;$('#modal-root').innerHTML=`<div class="modal-backdrop" data-act="close-modal"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${btn('close-modal','x','关闭')}</div><div class="modal-body">${body}</div></section></div>`;$('.modal-head button').focus();return true;}
+function openModal(title,body,wide=false,headerAction=''){
+ if(!canCloseModal())return false;
+ hideContextMenu();
+ if(pointer)cancelPointer();
+ if(!$('#modal-root').children.length)modalOrigin=document.activeElement;
+ const close=btn('close-modal','x','关闭');
+ $('#modal-root').innerHTML=`<div class="modal-backdrop" data-act="close-modal">
+ <section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}">
+ <div class="modal-head"><h2>${esc(title)}</h2>
+ ${headerAction?`<div class="modal-head-actions">${headerAction}${close}</div>`:close}</div>
+ <div class="modal-body">${body}</div></section></div>`;
+ $('.modal-head [data-act="close-modal"]').focus();
+ return true;
+}
 function closeModal(){if(!$('#modal-root').children.length||!canCloseModal())return;pendingText=null;importRescue=null;$('#modal-root').innerHTML='';if(modalOrigin?.isConnected)modalOrigin.focus();else vp.focus({preventScroll:true});}
 let pendingText=null;
 function editObject(o,{creating=false}={}){pendingText=creating?o:null;openModal(o.kind==='frame'?'编辑分组':'编辑对象',`<form id="edit-form" data-id="${attr(o.id)}"><label>标题</label><input id="edit-title" value="${attr(o.title||'')}" maxlength="120"/>${o.kind!=='frame'&&o.kind!=='image'?`<label>内容</label><textarea id="edit-text" rows="6">${esc(o.text||'')}</textarea>`:''}<div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button><button class="primary-btn" type="submit">保存修改</button></div></form>`);$('#edit-title').focus();}
@@ -919,7 +975,8 @@ async function updateModels(announce=false){
 modelChanges?.addEventListener('message',()=>void updateModels().catch(()=>{}));
 window.addEventListener('focus',()=>void updateModels().catch(()=>{}));
 function settingsMenu(options={}){
- if(!openModal('模型','<button class="secondary-btn" data-act="storage">数据与存储</button><div id="provider-settings" class="mh-settings"></div>',true))return;
+ const storage='<button type="button" class="secondary-btn compact" data-act="storage" aria-haspopup="dialog">数据与存储</button>';
+ if(!openModal('模型','<div id="provider-settings" class="mh-settings"></div>',true,storage))return;
  closeProviderSettings=mountProviderSettings($('#provider-settings'),{...options,onChange:(announce)=>updateModels(announce).catch(()=>{}),
   onChoose:id=>{setModel(id);closeModal();}});
 }
@@ -970,7 +1027,7 @@ function requestPreview(request,billing){
  ${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出蒙版 PNG</button>':''}
  ${req.annotations?.length?'<button class="secondary-btn" data-act="download-markup">导出标注图 PNG</button>':''}</div>`,true);
 }
-function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑，双击图片预览。右键可打开快捷操作。点击「绘制选区」圈出修改范围，点击「保留」保护细节。滚轮缩放，空格拖拽平移。</p>`);}
+function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑，双击图片预览。右键可打开快捷操作。点击「绘制选区」圈出修改范围，点击「保留」保护细节。滚轮缩放，空格拖拽平移。</p>${docsLink}`);}
 function download(data,name,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function downloadSrc(src,name){const a=document.createElement('a');a.href=src;a.download=name;a.click();}
 async function exportAnnotation(kind){const req=previewReq||requestNow();const o=canvasVersion(project,req.sourceId);if(!o?.src||!req.annotations?.length){toast('当前请求没有可导出的图片标注');return;}if(kind==='mask'&&!editableAreas(req.annotations).length){toast('当前请求没有可导出的编辑区');return;}try{const im=await loadImage(o.src);const c=kind==='mask'?selectionMask(req.annotations,im.naturalWidth,im.naturalHeight):rasterizeAnnotations(req.annotations,im.naturalWidth,im.naturalHeight,kind);c.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);downloadSrc(url,`${kind}-${o.id}.png`);setTimeout(()=>URL.revokeObjectURL(url),2000);}});}catch(e){toast(e.message);}}

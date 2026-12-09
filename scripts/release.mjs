@@ -16,6 +16,9 @@ const dest=resolve(folder,name+'.zip');
 const paths=['package.json','README.md','server.mjs','index.html','src','backend','assets','scripts','tests',
   'docs/release/1.0','docs/DEPLOYMENT.md','docs/PROJECT_FORMAT.md','docs/ARCHITECTURE.md',
   'docs/WORKSPACE.md','docs/release/1.1','docs/PROVIDER_SPEC.md','docs/MODEL_MATRIX.md','.gitignore'];
+if (git('status','--porcelain','--untracked-files=all','--',...paths)) {
+  throw Error('发布范围内存在未提交的变更；请先提交后再打包，以免归档旧内容。');
+}
 git('archive','--format=zip','--prefix='+name+'/','--output='+dest,'HEAD','--',...paths);
 const hash=createHash('sha256').update(readFileSync(dest)).digest('hex');
 writeFileSync(dest+'.sha256',hash+'  '+name+'.zip\n');

@@ -81,6 +81,45 @@ def direct_canvas(page, url, directory, width):
     assert len(call_log(page, url)) == 1 and not outside
 
 
+def same_model_channels(page, url):
+    page.goto(url)
+    options = page.locator("#model option")
+    expect(options).to_have_text(["本地模拟"])
+    open_models(page)
+    unlock(page, create=True)
+    bindings = []
+    for label, key in zip(["方舟1", "方舟2"], FIXTURE_KEYS):
+        add_channel(page, "ark", label, key, ["seedream-4"])
+        choose = page.locator(".mh-binding").filter(has_text="Seedream 4.0").get_by_role(
+            "button", name="在画布使用", exact=True)
+        bindings.append(choose.get_attribute("data-id"))
+        page.once("dialog", lambda dialog: dialog.accept())
+        choose.click()
+        expect(page.locator("#model")).to_have_value(bindings[-1])
+        if len(bindings) == 1:
+            expect(options).to_have_text(["本地模拟", "Seedream 4.0"])
+            expect(options.last).to_have_attribute("data-detail", "火山方舟 · 方舟1")
+        else:
+            expect(options).to_have_text(["本地模拟", "Seedream 4.0 · 方舟1", "Seedream 4.0 · 方舟2"])
+        page.locator("#model").click()
+        expect(page.locator("#model:open")).to_be_visible()
+        page.screenshot(path=str(OUT/f"seedream-picker-{len(bindings)}.png"), animations="disabled")
+        page.keyboard.press("Escape")
+        if len(bindings) == 1:
+            open_models(page)
+    page.select_option("#model", bindings[0])
+    expect(page.locator("#mock-label")).to_contain_text("方舟1")
+    expect(page.locator("#save-state")).to_have_text("本地保存")
+    page.reload()
+    expect(page.locator("#model option:checked")).to_have_text("原渠道不可用")
+    expect(page.locator("#model")).to_have_value(bindings[0])
+    open_models(page)
+    unlock(page)
+    page.keyboard.press("Escape")
+    expect(page.locator("#model option:checked")).to_have_text("Seedream 4.0 · 方舟1")
+    assert not call_log(page, url)
+
+
 def exercise(page, url, width):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -122,6 +161,11 @@ if __name__ == "__main__":
     Path("test-results").mkdir(exist_ok=True)
     with sync_playwright() as runtime:
         browser = runtime.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_PATH"))
+        with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as url:
+            page=browser.new_page(viewport={"width":1280,"height":800}, reduced_motion="reduce")
+            same_model_channels(page,url)
+            page.close()
+            print("Seedream picker, distinct bindings and saved selection passed")
         for width,height in [(1440,900),(1280,720)]:
             with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as url:
                 page=browser.new_page(viewport={"width":width,"height":height})

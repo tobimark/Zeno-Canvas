@@ -307,7 +307,17 @@ def exercise(browser, url, directory, width, height):
     confirm(page)
     page.keyboard.press("Escape")
     assert canvas_state(page)==before
-    page.locator("#model").select_option(test_binding)
+    expect(page.locator(f'#model option[value="{test_binding}"]')).to_have_count(0)
+    # A saved project can still refer to a route that now only has a test grant.
+    with page.expect_download() as downloaded:
+        click(page,"export")
+    saved=json.loads(Path(downloaded.value.path()).read_text(encoding="utf-8"))
+    saved["settings"]["workspace"]["model"]=test_binding
+    page.locator("#project-input").set_input_files({
+        "name":"saved-route.canvas.json","mimeType":"application/json","buffer":json.dumps(saved).encode()
+    })
+    expect(page.locator("#model")).to_have_value(test_binding)
+    expect(page.locator("#model option:checked")).to_contain_text("原渠道不可用")
     click(page,"run")
     expect(page.get_by_role("dialog",name="模型")).to_be_visible()
     assert len(call_log(page,url))==0
@@ -334,6 +344,9 @@ def exercise(browser, url, directory, width, height):
     expect(page.get_by_text("占用 2/2 次",exact=False)).to_be_visible()
     assert canvas_state(page)["canvas"]==before["canvas"]
 
+    text=prepare_grant(page,openai_channel,"create",["diagram"],"GPT-5.4 mini",1,"0.01","0.01")
+    confirm(page)
+    assert text==text_binding
     create_binding=prepare_grant(page,create_channel,"create",["image.edit"],"Seedream 5.0 Flash",1,"0.20","0.20")
     confirm(page)
     page.keyboard.press("Escape")
@@ -396,9 +409,6 @@ def exercise(browser, url, directory, width, height):
     expect(page.locator(".mh-budget-totals")).to_contain_text("未知")
     take(page,"usage-"+key)
 
-    text=prepare_grant(page,openai_channel,"create",["diagram"],"GPT-5.4 mini",1,"0.01","0.01")
-    confirm(page)
-    assert text==text_binding
     page.keyboard.press("Escape")
     click(page,"project-menu")
     click(page,"new-project")

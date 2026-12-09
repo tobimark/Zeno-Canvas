@@ -4,7 +4,7 @@ export async function storagePanel({openModal,esc}){
  const stats=await workspaceRequest('stats');
  const folder=stats.directory;
  const path=stats.backups[0]?folder+'/backups/'+stats.backups[0]:'';
- openModal('数据与存储',`<p>当前数据目录</p><pre class="json-view">${esc(folder)}</pre>
+ if(!openModal('数据与存储',`<p>当前数据目录</p><pre class="json-view">${esc(folder)}</pre>
  <p>${stats.projects} 个项目 · ${stats.revisions} 份修订 · ${stats.assets} 个素材（${(stats.bytes/1048576).toFixed(2)} MiB） · ${stats.jobs} 个生成任务</p>
  <div class="modal-actions"><button class="secondary-btn" data-storage="check">完整性检查</button>
  <button class="secondary-btn" data-storage="collect">清理未引用素材</button>
@@ -15,7 +15,7 @@ export async function storagePanel({openModal,esc}){
  <label for="storage-backup">恢复工作空间（备份文件绝对路径）</label>
  <input id="storage-backup" value="${esc(path)}">
  <button class="secondary-btn" data-storage="restore">下次启动时从备份恢复</button>
- <p role="status" id="storage-message"></p>`,true);
+ <p role="status" id="storage-message"></p>`,true))return;
  const status=document.getElementById('storage-message');
  status.textContent=stats.backupError|| (stats.pending?'已安排在下次启动时切换到 '+stats.pending.directory:'每小时检查变更并自动备份。恢复时保留原工作空间。');
  const outputs=document.getElementById('storage-outputs');

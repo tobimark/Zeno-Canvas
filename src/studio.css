@@ -11,6 +11,9 @@ button { transition:background-color .14s,color .14s,box-shadow .14s,opacity .14
 .brand strong span { font-weight:500; color:#d5d6db; }
 .project-name { font-weight:500; font-size:13px; gap:8px; }
 .topbar .quiet-btn { font-size:13px; font-weight:480; color:#c6c8cf; border-radius:8px; }
+.docs-link { text-decoration:none; user-select:none; }
+.docs-link:focus-visible { outline:2px solid var(--accent); }
+.modal-body .docs-link { width:fit-content; color:var(--accent); padding-inline:0; }
 .topbar [data-act=composer] span,.topbar [data-act=panel] span { display:none; }
 .topbar .quiet-btn[aria-expanded=true] { color:var(--accent); background:transparent; }
 .topbar .quiet-btn[data-act=export] { background:var(--raised); border-color:var(--edge); padding-inline:15px; }
@@ -52,7 +55,11 @@ button { transition:background-color .14s,color .14s,box-shadow .14s,opacity .14
 #viewport.moving .canvas-object { cursor:grabbing; }
 #viewport.moving .resize-handle { visibility:hidden; }
 #viewport[data-tool=select] .kind-image:not(.selected):hover { outline:1px solid #ffffff99; outline-offset:2px; }
-.relations { opacity:.45; }
+.relations { color:#8d9da2; }
+.relation-line { fill:none; stroke:currentColor; stroke-width:calc(2px * var(--link-inverse)); stroke-linecap:round; }
+.relation-tip { fill:currentColor; transform:scale(var(--link-inverse)); transform-origin:0 0; }
+.relation.active { color:var(--accent); }
+.relation.active .relation-line { stroke-width:calc(2.5px * var(--link-inverse)); }
 .annotation-layer { filter:drop-shadow(0 1px 1px #0007); }
 .annotation-indicator,.result-badge { background:#111216dc; border:none; border-radius:5px; color:var(--ink); padding:5px 8px; top:12px; }
 .annotation-indicator { left:12px; gap:6px; }
@@ -270,11 +277,6 @@ input[type=checkbox] { margin:0; width:15px; height:15px; flex:none; cursor:poin
 #mode option svg { color:var(--muted); }
 #mode option:checked svg { color:var(--accent); }
 #mode option:disabled svg { opacity:.45; }
-@supports (appearance:base-select) {
- #app #model option[data-state] { grid-template-columns:minmax(0,1fr) auto; }
- #model option[data-state]::before { content:attr(data-state); grid-column:2; grid-row:1/3; font:450 11px var(--font-ui); color:var(--muted); background:#ffffff0b; padding:3px 7px; border-radius:5px; }
- #model option[data-state]:checked::before { display:none; }
-}
 @media (max-width:1100px) {
  .model-choice:has(#mock-label:not([hidden]))>svg { display:none; }
 }

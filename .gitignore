@@ -10,6 +10,27 @@ playwright-report/
 test-results/
 local-data/
 
+# Local deliverables and independent review workspaces
+/output/
+/uat-*/
+/reviews/mh01-independent/
+
+# Local project exports and credentials
+/*.canvas.json
+/*.zeno
+/*.zenomedia
+*.pem
+*.pfx
+*.p12
+*.key
+*.env.local
+/.envrc
+/.npmrc
+/.venv/
+/.idea/
+/.vscode/
+Thumbs.db
+
 # Private SQLite workspaces and portable backups
 *.sqlite
 *.sqlite-*

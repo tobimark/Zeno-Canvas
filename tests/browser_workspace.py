@@ -41,6 +41,16 @@ def rename(page,name):
     page.locator("#rename").fill(name)
     page.locator("#rename-form button").click()
 
+def open_storage(page,screenshot):
+    models=page.get_by_role("dialog",name="模型",exact=True)
+    entry=models.get_by_role("button",name="数据与存储")
+    expect(models.locator(".modal-head").get_by_role("button",name="数据与存储")).to_be_visible()
+    expect(models.locator(".modal-body > *")).to_have_count(1)
+    assert entry.bounding_box()["height"] < 48
+    page.screenshot(path=str(OUT/screenshot),animations="disabled")
+    entry.click()
+    expect(page.get_by_role("dialog",name="数据与存储",exact=True)).to_be_visible()
+
 with TemporaryDirectory(dir="test-results") as temp, sync_playwright() as pw:
     base=Path(temp).resolve()
     home=base/"first"
@@ -57,7 +67,7 @@ with TemporaryDirectory(dir="test-results") as temp, sync_playwright() as pw:
     (home/(job+".json")).write_text(json.dumps({"id":job,"status":"success","result":{"type":"image","contentType":"image/png"}}))
     interrupted="req_interrupted-fixture"
     (home/(interrupted+".json")).write_text(json.dumps({"id":interrupted,"status":"running"}))
-    subprocess.run(["node","--input-type=module","-e","import {createProviderStore} from './backend/provider-store.mjs';const s=createProviderStore(process.argv[1]);const {token}=await s.unlock('workspace-fixture-password',true);await s.update(token,'0',v=>{v.channels.push({id:'c-fixture',label:'Fixture',key:'fixture-preserve-only',bindings:[]})});s.lock()",str(home)],check=True)
+    subprocess.run(["node","--input-type=module","-e","import {createProviderStore} from './backend/provider-store.mjs';const s=createProviderStore(process.argv[1]);const {token}=await s.unlock('workspace-fixture-password',true);await s.update(token,'0',v=>{v.channels.push({id:'c-fixture',providerId:'ark',label:'Fixture',key:'fixture-preserve-only',bindings:[]})});s.lock()",str(home)],check=True)
     originals={p.name:hashlib.sha256(p.read_bytes()).digest() for p in home.iterdir()}
     proc=start(home,port)
     browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
@@ -141,8 +151,11 @@ with TemporaryDirectory(dir="test-results") as temp, sync_playwright() as pw:
         cdp.send("Storage.clearDataForOrigin",{"origin":url,"storageTypes":"all"})
         page.reload()
         expect(page.locator("#project-name")).to_have_text("持久化验收")
+        page.set_viewport_size({"width":826,"height":713})
         click(page,"settings")
-        click(page,"storage")
+        expect(page.get_by_role("button",name="解锁",exact=True)).to_be_visible()
+        open_storage(page,"model-storage-locked.png")
+        page.set_viewport_size({"width":1440,"height":900})
         page.locator('[data-storage="check"]').click()
         expect(page.locator("#storage-message")).to_contain_text("校验通过")
         page.locator('[data-storage="backup"]').click()
@@ -183,8 +196,11 @@ with TemporaryDirectory(dir="test-results") as temp, sync_playwright() as pw:
         assert req(page,"check",{})["assets"]==2 and req(page,entry)==committed
         assert req(page,"entry?kind=media&id="+ident)["revision"]==4
         assert page.request.get(url+"/api/jobs/"+job+"/result").body()==payload
-        unlocked=page.request.post(url+"/api/admin/unlock",headers={"Origin":url},data={"password":"workspace-fixture-password"})
-        assert unlocked.ok,unlocked.status
+        click(page,"settings")
+        page.get_by_label("本机口令").fill("workspace-fixture-password")
+        page.get_by_role("button",name="解锁",exact=True).click()
+        expect(page.get_by_role("button",name="锁定凭据库")).to_be_visible()
+        open_storage(page,"model-storage-unlocked.png")
         print("PASS v2 IDB + checkpoint + sequence + encrypted vault + legacy jobs, idempotency, actual SQLITE_FULL, draft, process kill inside transaction, browser data clear, second profile, relocation, verified portable backup restore")
     finally:
         stop(proc)
