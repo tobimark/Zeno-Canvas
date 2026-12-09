@@ -22,7 +22,7 @@ import {materializeResult,pendingResult,upsertJob} from './job-state.js';
 import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
 import {scenes,sceneFrames} from './scenes.js';
 import {openMedia,saveGeneratedVideo} from './media.js';
-import {chooseCandidates,eligible,dispatchCandidates} from './candidates.js';
+import {chooseCandidates,eligible,dispatchCandidates,candidateBudgetError} from './candidates.js';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const attr=esc;const btn=(action,ico,label='',extra='')=>`<button type="button" class="icon-btn ${extra}" data-act="${action}" title="${attr(label)}" aria-label="${attr(label)}">${icon(ico)}</button>`;
@@ -136,8 +136,12 @@ function effectiveContext(){
 }
 function setActiveSource(id,pinned=false){activeSource=id;targetPinned=pinned;}
 function showComposer(value=true){expanded=value;renderComposer();renderFloating();if(value)$('#prompt').focus();}
-function saveStatus(label,kind=''){
- $('#save-state').innerHTML=`<span class="status-dot ${kind}"></span>${esc(label)}`;
+function saveStatus(label,kind='',retry=false){
+ const status=$('#save-state');
+ status.classList.toggle('needs-attention',kind==='error');
+ status.innerHTML=retry
+  ? `<button type="button" class="save-retry" data-act="retry-save" aria-label="重试保存" title="重试保存">${icon('redo',14)} ${esc(label)}</button>`
+  : `<span class="status-dot ${kind}"></span>${esc(label)}`;
 }
 function persist(){
  clearTimeout(saveTimer);
@@ -163,12 +167,13 @@ function persist(){
     toast('另一标签已保存新修改，当前工作已另存为冲突副本。');
    }
   }
+ }).then(()=>{
   if(documentState===state&&generation===saveGeneration&&state.saved===state.changed)saveStatus('本地保存');
  });
  saveChain.catch(()=>{
   if(documentState===state&&generation===saveGeneration){
-   saveStatus('保存失败','error');
-   toast('本地存储失败，当前修改仍可导出。');
+   saveStatus('保存失败','error',true);
+   toast('保存失败。点击状态重试，或导出当前画布。');
   }
  });
  return saveChain;
@@ -223,10 +228,19 @@ function undoRedo(action){
    return candidate;
   });
   if(!next)return;
+  const outgoingTarget=getObject(activeSource);
+  const restoreId=next.settings.workspace?.activeSource;
+  const returningTarget=action==='redo'&&!getObject(restoreId)&&next.objects.find(o=>o.id===restoreId);
   project=next;
   selection=new Set([...selection].filter(id=>getObject(id)));
   explicitRefs=new Set([...explicitRefs].filter(id=>getObject(id)||canvasVersion(project,id)));
-  if(!getObject(activeSource))setActiveSource(null);
+  if(outgoingTarget&&!getObject(outgoingTarget.id)){
+   const source=getObject(outgoingTarget.sourceId);
+   setActiveSource(source?.id||null);
+   if(source&&!selection.size)selection.add(source.id);
+  }else if(returningTarget?.sourceId&&returningTarget.sourceId===activeSource&&selection.size===1&&selection.has(activeSource)){
+   selectCreated(returningTarget,!!next.settings.workspace.targetPinned);
+  }else if(!getObject(activeSource))setActiveSource(null);
   project=documentSnapshot(project);
   queueDocument();render();
  }catch(error){toast(error.message);}
@@ -454,7 +468,7 @@ function renderChips(){
 }
 function money(value,currency){
  return Number.isFinite(value)&&['CNY','USD'].includes(currency)
-  ? new Intl.NumberFormat('zh-CN',{style:'currency',currency}).format(value) : '未知';
+  ? new Intl.NumberFormat('zh-CN',{style:'currency',currency,maximumFractionDigits:6}).format(value) : '未知';
 }
 const modelAvailability=model=>model.ready ?
  (model.remaining == null ? '画布已启用' : '余 '+model.remaining+' 次') : model.blockedReason;
@@ -946,7 +960,7 @@ function openModal(title,body,wide=false,headerAction=''){
 }
 function closeModal(){if(!$('#modal-root').children.length||!canCloseModal())return;pendingText=null;importRescue=null;$('#modal-root').innerHTML='';if(modalOrigin?.isConnected)modalOrigin.focus();else vp.focus({preventScroll:true});}
 let pendingText=null;
-function editObject(o,{creating=false}={}){pendingText=creating?o:null;openModal(o.kind==='frame'?'编辑分组':'编辑对象',`<form id="edit-form" data-id="${attr(o.id)}"><label>标题</label><input id="edit-title" value="${attr(o.title||'')}" maxlength="120"/>${o.kind!=='frame'&&o.kind!=='image'?`<label>内容</label><textarea id="edit-text" rows="6">${esc(o.text||'')}</textarea>`:''}<div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button><button class="primary-btn" type="submit">保存修改</button></div></form>`);$('#edit-title').focus();}
+function editObject(o,{creating=false}={}){pendingText=creating?o:null;openModal(o.kind==='frame'?'编辑分组':'编辑对象',`<form id="edit-form" data-id="${attr(o.id)}"><label for="edit-title">标题</label><input id="edit-title" value="${attr(o.title||'')}" maxlength="120"/>${o.kind!=='frame'&&o.kind!=='image'?`<label for="edit-text">内容</label><textarea id="edit-text" rows="6">${esc(o.text||'')}</textarea>`:''}<div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button><button class="primary-btn" type="submit">保存修改</button></div></form>`);$('#edit-title').focus();}
 async function projectMenu(){
  const current=project;
  let projects=[],drafts=[];
@@ -1031,15 +1045,29 @@ function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid"
 function download(data,name,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function downloadSrc(src,name){const a=document.createElement('a');a.href=src;a.download=name;a.click();}
 async function exportAnnotation(kind){const req=previewReq||requestNow();const o=canvasVersion(project,req.sourceId);if(!o?.src||!req.annotations?.length){toast('当前请求没有可导出的图片标注');return;}if(kind==='mask'&&!editableAreas(req.annotations).length){toast('当前请求没有可导出的编辑区');return;}try{const im=await loadImage(o.src);const c=kind==='mask'?selectionMask(req.annotations,im.naturalWidth,im.naturalHeight):rasterizeAnnotations(req.annotations,im.naturalWidth,im.naturalHeight,kind);c.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);downloadSrc(url,`${kind}-${o.id}.png`);setTimeout(()=>URL.revokeObjectURL(url),2000);}});}catch(e){toast(e.message);}}
+function downloadProjectFile(file,name){
+ const url=URL.createObjectURL(file.blob);
+ downloadSrc(url,name.replace(/[\\/:*?"<>|]/g,'-')+file.suffix);
+ setTimeout(()=>URL.revokeObjectURL(url),30_000);
+}
 async function exportProject(){
+ const snapshot=documentSnapshot();
+ const state=documentState;
  try{
-  const snapshot=documentSnapshot();
-  const {blob,suffix,hasMedia}=await exportBundle(snapshot);
-  const url=URL.createObjectURL(blob);
-  downloadSrc(url,snapshot.name.replace(/[\\/:*?"<>|]/g,'-')+suffix);
-  setTimeout(()=>URL.revokeObjectURL(url),30_000);
-  toast(hasMedia?'项目备份已生成，包含动画与视频':'项目备份已生成');
- }catch(error){toast(error.message||'无法导出项目');}
+  const file=await exportBundle(snapshot);
+  downloadProjectFile(file,snapshot.name);
+  toast(file.hasMedia?'项目备份已生成，包含动画与视频':'项目备份已生成');
+ }catch(error){
+  if(!error.canvasFile){toast(error.message||'无法导出项目');return;}
+  if(documentState!==state)return;
+  if(!openModal('完整备份暂不可用',`<p>未能读取「${esc(snapshot.name)}」的动画与视频。可先下载当前画布、图片和编辑记录。恢复本机存储连接后，再导出含媒体的完整项目。</p>
+   <div class="modal-actions"><button class="secondary-btn" data-act="close-modal">取消</button>
+   <button class="primary-btn" data-act="export-canvas-only">仅导出画布</button></div>`))return;
+  $('[data-act="export-canvas-only"]').onclick=()=>{
+   downloadProjectFile(error.canvasFile,snapshot.name+' · 仅画布');
+   closeModal();toast('画布副本已生成');
+  };
+ }
 }
 function openProject(p,{revision=0,recovery=null,legacy=false,activate=false,failedId=null,session=null}={}){
  lastObjectClick=null;
@@ -1052,7 +1080,7 @@ function openProject(p,{revision=0,recovery=null,legacy=false,activate=false,fai
  history=session?.history||makeHistory(project,30);
  // A checkpoint preview temporarily shares the tab with the head's undo state.
  if(!checkpointSession&&!session)retainAssetURLs(project);
- copyBuffer=session?.clipboard||[];
+ copyBuffer=session?.clipboard||null;
  const workspace=session?.workspace||readWorkspace(p.id)||project.settings.workspace;
  selection=new Set(session?.selection||[]);
  explicitRefs=new Set(Array.isArray(workspace?.explicitRefs)?workspace.explicitRefs:[]);
@@ -1121,14 +1149,19 @@ async function importImages(files,position){const state=documentState;const allo
  }})){toast(`已导入 ${ids.length} 张图片`);return ids;}
 }
 function duplicateObjects(){
- const originals=getSelected();
- if(!originals.length)return;
- const ids=descendants(project.objects,originals.map(o=>o.id));
- if(project.objects.length+ids.length>MAX_OBJECTS){toast('复制后将超过 2,000 个对象，本次未复制。');return;}
- const map=new Map(ids.map(id=>[id,uid()]));
- const copies=project.objects.filter(o=>map.has(o.id)).map(o=>({...clone(o),id:map.get(o.id),x:o.x+24,y:o.y+24,
+ if(selection.size)placeCopies(selectedTree(),24);
+}
+function selectedTree(){
+ const roots=[...selection];
+ const ids=new Set(descendants(project.objects,roots));
+ return {roots,objects:project.objects.filter(o=>ids.has(o.id))};
+}
+function placeCopies({roots,objects},offset){
+ if(project.objects.length+objects.length>MAX_OBJECTS){toast('复制后将超过 2,000 个对象，本次未复制。');return;}
+ const map=new Map(objects.map(o=>[o.id,uid()]));
+ const copies=objects.map(o=>({...clone(o),id:map.get(o.id),x:o.x+offset,y:o.y+offset,
   title:(o.title||o.kind)+' 副本',parent:map.get(o.parent)}));
- commit(candidate=>{candidate.objects.push(...copies);},{after:()=>{selection=new Set(originals.map(o=>map.get(o.id)));}});
+ commit(candidate=>{candidate.objects.push(...copies);},{after:()=>{selection=new Set(roots.map(id=>map.get(id)));}});
 }
 function deleteSelected(){
  if(!selection.size)return;
@@ -1307,8 +1340,11 @@ function exploreImages(){
    if(project.jobs.some(j=>['unknown','ready','awaiting-result'].includes(j.status)&&j.request.model===next.id&&
       j.request.operation===input.mode&&j.request.prompt===input.prompt&&j.request.sourceId===entry.request.sourceId))
      throw Error('请先处理相同指令的待取回任务');
-   entry.assets=clone(taskAssets(entry.request));
+   entry.model=next;
   }
+  const budgetError=candidateBudgetError(entries);
+  if(budgetError)throw Error(budgetError);
+  for(const entry of entries)entry.assets=clone(taskAssets(entry.request));
   closeModal();
   const group={id:uid('batch'),controller:new AbortController(),event:'准备 '+entries.length+' 个方案'};
   busy=group;renderComposer();
@@ -1537,6 +1573,7 @@ app.addEventListener('click',e=>{
  const retry=e.target.closest('[data-retry]');if(retry){restoreIntent(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
  const a=e.target.closest('[data-act]');if(!a)return;if(a.classList.contains('modal-backdrop')&&e.target!==a)return;switch(a.dataset.act){
   case 'examples':showScenes({openModal,newProject,toast});break;
+  case 'retry-save':void persist().catch(()=>{});break;
   case 'gallery':libraryMenu();break;
   case 'media':void mediaMenu().catch(error=>toast(error.message));break;
   case 'animate':videoMenu();break;
@@ -1802,7 +1839,7 @@ $('#prompt').addEventListener('input',e=>{prompt=e.target.value;save();});
 vp.addEventListener('dragover',e=>{e.preventDefault();vp.classList.add('drop-hover');});vp.addEventListener('dragleave',()=>vp.classList.remove('drop-hover'));vp.addEventListener('drop',e=>{e.preventDefault();vp.classList.remove('drop-hover');importImages(e.dataTransfer.files,worldPoint(e));});
 function isTyping(e){return ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)||e.target?.isContentEditable;}
 window.addEventListener('keydown',e=>{
- if(e.defaultPrevented||e.isComposing||document.querySelector('dialog[open]'))return;
+ if(!project||app.inert||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open]'))return;
  // Escape belongs to the topmost picker, before the modal or the canvas.
  if(e.key==='Escape'&&extraTools.matches(':popover-open'))return;
  if(e.key==='Escape'&&CSS.supports('selector(select:open)')&&document.querySelector('select:open'))return;
@@ -1824,10 +1861,27 @@ window.addEventListener('keydown',e=>{
  if(isTyping(e)||$('#modal-root').children.length)return;
  if(e.code==='Space'&&e.target.closest?.('button,summary,a[href]')&&e.target.matches(':focus-visible'))return;
  if(e.code==='Space'){e.preventDefault();space=true;vp.classList.add('space');return;}
- if(e.ctrlKey||e.metaKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undoRedo(e.shiftKey?'redo':'undo');}else if(k==='y'){e.preventDefault();undoRedo('redo');}else if(k==='a'){e.preventDefault();selection=new Set(project.objects.filter(o=>o.kind!=='frame').map(o=>o.id));render();}else if(k==='d'){e.preventDefault();duplicateObjects();}else if(k==='c'&&selection.size&&window.getSelection()?.isCollapsed){copyBuffer=clone(getSelected());}return;}
+ if(e.ctrlKey||e.metaKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undoRedo(e.shiftKey?'redo':'undo');}else if(k==='y'){e.preventDefault();undoRedo('redo');}else if(k==='a'){e.preventDefault();selection=new Set(project.objects.filter(o=>o.kind!=='frame').map(o=>o.id));render();}else if(k==='d'){e.preventDefault();duplicateObjects();}return;}
  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteSelected();return;}const found=toolbar.find(x=>x[3].toLowerCase()===e.key.toLowerCase());if(found){if(found[0]==='image')$('#image-input').click();else if(found[0]==='annotate')beginAnnotation('edit');else setTool(found[0]);}
 });window.addEventListener('keyup',e=>{if(e.code==='Space'){space=false;vp.classList.remove('space');}});window.addEventListener('blur',()=>{hideContextMenu();space=false;vp.classList.remove('space');if(pointer)cancelPointer();});
-window.addEventListener('paste',e=>{if(isTyping(e)||$('.modal,dialog[open]'))return;const files=[...e.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile());if(files.length){e.preventDefault();importImages(files);return;}if(copyBuffer.length){e.preventDefault();const copies=copyBuffer.map(o=>({...clone(o),id:uid(),parent:undefined,x:o.x+32,y:o.y+32,title:(o.title||o.kind)+' 副本'}));commit(candidate=>{candidate.objects.push(...copies);},{after:()=>{selection=new Set(copies.map(o=>o.id));}});}});
+const canvasClipboardType='application/x-zeno-selection';
+window.addEventListener('copy',e=>{
+ if(!project||app.inert||!e.clipboardData||isTyping(e)||$('.modal,dialog[open]')||!selection.size||!window.getSelection()?.isCollapsed)return;
+ const tree=selectedTree();
+ if(!tree.objects.length)return;
+ copyBuffer={...clone(tree),token:uid('copy')};
+ e.clipboardData.setData(canvasClipboardType,copyBuffer.token);
+ e.clipboardData.setData('text/plain',getSelected().map(o=>o.title||o.kind).join('\n'));
+ e.preventDefault();
+});
+window.addEventListener('paste',e=>{
+ if(!project||app.inert||!e.clipboardData||isTyping(e)||$('.modal,dialog[open]'))return;
+ const files=[...e.clipboardData.files].filter(file=>file.type.startsWith('image/'));
+ if(files.length){e.preventDefault();void importImages(files);return;}
+ if(copyBuffer?.token&&e.clipboardData.getData(canvasClipboardType)===copyBuffer.token){
+  e.preventDefault();placeCopies(copyBuffer,32);
+ }
+});
 window.addEventListener('resize',()=>{hideContextMenu();placeAnnotationMenu();if(project)updateView();});
 async function resumePending(){
  if(documentState.recovery)return;

@@ -89,7 +89,7 @@ def add_channel(page, template, title, key, profiles):
     return page.locator('.mh-channel').filter(has_text=title).get_attribute("data-id")
 
 
-def prepare_grant(page, channel, purpose, scope, profile, count, reserve, total):
+def prepare_grant(page, channel, purpose, scope, profile, count, reserve, total, additional_profiles=()):
     mh(page, "tab", "grants")
     details = page.locator('.mh-content details').first
     if details.count() and details.get_attribute("open") is None:
@@ -98,11 +98,12 @@ def prepare_grant(page, channel, purpose, scope, profile, count, reserve, total)
     page.locator('select[name=purpose]').select_option(purpose)
     page.locator('input[name=calls]').fill(str(count))
     page.locator('input[name=total]').fill(str(total))
-    field = page.locator(".mh-rule").filter(has_text=profile)
-    for op in scope:
-        field.locator(f'input[name=scope][value="{op}"]').check()
-    field.locator("input[name=reserve]").fill(str(reserve))
-    route = field.get_attribute("data-binding")
+    for name in (profile, *additional_profiles):
+        field = page.locator(".mh-rule").filter(has_text=name)
+        for op in scope:
+            field.locator(f'input[name=scope][value="{op}"]').check()
+        field.locator("input[name=reserve]").fill(str(reserve))
+    route = page.locator(".mh-rule").filter(has_text=profile).get_attribute("data-binding")
     page.get_by_role("button", name="预览授权", exact=True).click()
     expect(page.get_by_text("本机最多预留",exact=False)).to_be_visible()
     expect(page.get_by_text("实际费用未知。",exact=False).first).to_be_visible()

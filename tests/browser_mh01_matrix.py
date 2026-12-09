@@ -19,7 +19,7 @@ OUT=Path(os.environ.get("ZENO_MH01_MATRIX_OUTPUT","test-results/mh01-r1/matrix")
 fetch=build_opener(ProxyHandler({})).open
 
 
-def execute(name,mode):
+def execute(name,mode,output=OUT):
     env={key:value for key,value in os.environ.items()
          if not key.startswith(("ZENO_","ARK_","OPENAI_","CANVAS_URL"))}
     with socket.socket() as sock:
@@ -57,7 +57,7 @@ def execute(name,mode):
                 raise TimeoutError(key)
             started=time.monotonic()
             result=subprocess.run([sys.executable,"tests/browser_"+name+".py"],env=env,capture_output=True,timeout=240)
-            (OUT/(key+".txt")).write_bytes(result.stdout+result.stderr)
+            (output/(key+".txt")).write_bytes(result.stdout+result.stderr)
             print(key,result.returncode,flush=True)
             return {"test":key,"exit":result.returncode,"seconds":round(time.monotonic()-started,2)}
         finally:

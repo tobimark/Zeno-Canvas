@@ -1,0 +1,259 @@
+"""Exercise the shipped local server with fresh workspaces and no provider credentials."""
+import base64
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+import unittest
+from urllib.request import build_opener, ProxyHandler
+
+from playwright.sync_api import expect, sync_playwright
+from workspace_fixtures import fresh_example
+
+
+OUT = Path(os.environ.get("ZENO_GATE_OUTPUT", "test-results/release-gate"))
+PROMPT = "把沙发换成浅米色布艺，保留窗外景色和地毯"
+
+
+class ReleaseGate(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        OUT.mkdir(exist_ok=True, parents=True)
+        runtime = sync_playwright().start()
+        cls.addClassCleanup(runtime.stop)
+        cls.browser = runtime.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        cls.addClassCleanup(cls.browser.close)
+        print("Browser", cls.browser.version, flush=True)
+
+    def setUp(self):
+        directory = self.enterContext(TemporaryDirectory(dir=OUT))
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        self.url = f"http://127.0.0.1:{port}"
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("ZENO_", "OPENAI_", "ARK_"))}
+        env.update(PORT=str(port), ZENO_DATA_DIR=str(Path(directory).resolve()), ZENO_MAX_PAID_CALLS="0")
+        server = subprocess.Popen(["node", "server.mjs"], env=env, stdout=subprocess.DEVNULL,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.addCleanup(server.wait, 10)
+        self.addCleanup(server.terminate)
+        fetch = build_opener(ProxyHandler({})).open
+        for _ in range(80):
+            try:
+                with fetch(self.url + "/api/models", timeout=1) as response:
+                    self.assertIsNone(response.headers.get("x-zeno-fixture"))
+                    self.assertEqual([m["id"] for m in json.load(response) if m["ready"]], ["mock"])
+                break
+            except OSError:
+                if server.poll() is not None:
+                    self.fail("Local server exited before becoming ready")
+                time.sleep(.1)
+        else:
+            self.fail("Local server did not start")
+        self.page = self.browser.new_page(viewport={"width": 1280, "height": 720}, accept_downloads=True)
+        self.addCleanup(self.page.context.close)
+        self.errors = []
+        self.outside = []
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.page.on("request", lambda r: self.outside.append(r.url)
+                     if not r.url.startswith((self.url + "/", "blob:", "data:")) else None)
+        self.page.set_default_timeout(6000)
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.outside, [])
+
+    def start(self):
+        self.page.goto(self.url)
+        expect(self.page.locator("#save-state")).to_have_text("本地保存")
+
+    def action(self, name):
+        self.page.locator(f'button[data-act="{name}"]:visible').first.click()
+
+    def backup(self, button="export"):
+        with self.page.expect_download(timeout=10000) as downloaded:
+            self.action(button)
+        return json.loads(downloaded.value.path().read_bytes())
+
+    def test_readme(self):
+        self.start()
+        p = self.page
+        fresh_example(p)
+        original = self.backup()
+        p.locator("#prompt").fill(PROMPT)
+        self.action("request-preview")
+        p.locator(".request-brief + details summary").click()
+        request = json.loads(p.locator(".json-view").first.inner_text())
+        self.assertEqual((request["operation"], request["sourceId"], request["model"]), ("image.edit", "source", "mock"))
+        self.assertEqual([obj["id"] for obj in request["context"]], ["source"])
+        self.assertEqual((request["prompt"], len(request["annotations"])), (PROMPT, 1))
+        p.keyboard.press("Escape")
+        self.action("run")
+        result = p.locator(".canvas-object.selected").filter(has=p.locator(".result-badge"))
+        expect(result).to_have_count(1, timeout=15000)
+        result_id = result.get_attribute("data-obj")
+        self.action("image-inspector")
+        p.locator(f'[data-compare="{result_id}"]').click()
+        expect(p.locator("#compare-stats")).to_contain_text(" 0 个保护像素变化")
+        print(p.locator("#compare-stats").inner_text(), flush=True)
+        expect(p.locator("#toast")).to_be_hidden()
+        p.screenshot(path=str(OUT / "compare-1280.png"), animations="disabled")
+        p.keyboard.press("Escape")
+        self.action("undo")
+        expect(p.locator(".result-badge")).to_have_count(0)
+        expect(p.locator(".primary-chip")).to_contain_text("原始设计")
+        self.action("redo")
+        expect(p.locator(".result-badge")).to_have_count(1)
+        expect(result).to_have_attribute("data-obj", result_id)
+        exported = self.backup()
+        source = lambda doc: next(o for o in doc["objects"] if o["id"] == "source")
+        self.assertEqual(source(exported), source(original))
+        job = exported["jobs"][-1]
+        self.assertEqual((job["resultId"], job["status"], job["request"]["prompt"]), (result_id, "success", PROMPT))
+        self.assertEqual(len(exported["objects"]), len(original["objects"]) + 1)
+        p.locator("#project-input").set_input_files({
+            "name": "roundtrip.canvas.json", "mimeType": "application/json", "buffer": json.dumps(exported).encode()
+        })
+        p.wait_for_function("old => sessionStorage.getItem('zeno:active-project') !== old", arg=exported["id"])
+        p.reload()
+        expect(p.locator(f'[data-obj="{result_id}"] .result-badge')).to_have_text("MOCK")
+        p.set_viewport_size({"width": 1440, "height": 900})
+        self.action("fit")
+        p.screenshot(path=str(OUT / "roundtrip-1440.png"), animations="disabled")
+
+    def test_startup_shortcuts(self):
+        self.page.add_init_script("""{
+            const fetchNow = window.fetch;
+            const gate = new Promise(resolve => { window.resumeStartup = resolve; });
+            window.fetch = async (...args) => {
+                if (args[0] === '/api/workspace/projects') await gate;
+                return fetchNow(...args);
+            };
+        }""")
+        self.page.goto(self.url)
+        expect(self.page.locator("#app")).to_have_attribute("inert", "")
+        for key in ["Control+a", "Control+Enter", "Escape"]:
+            self.page.keyboard.press(key)
+        self.page.evaluate("window.resumeStartup()")
+        expect(self.page.locator("#save-state")).to_have_text("本地保存")
+        self.assertEqual(self.page.locator(".job-row").count(), 0)
+
+    def test_group_clipboard(self):
+        self.start()
+        p = self.page
+        self.action("panel")
+        p.locator('[data-focus="frame_ref"]').click()
+        expect(p.locator('[data-obj="frame_ref"]')).to_have_class(re.compile(r"selected"))
+        p.locator("#viewport").focus()
+        # A browser DataTransfer isolates the clipboard from the machine running the test.
+        p.evaluate("""() => {
+            window.testClipboard = new DataTransfer();
+            document.activeElement.dispatchEvent(new ClipboardEvent('copy',
+                {bubbles:true, cancelable:true, clipboardData:window.testClipboard}));
+        }""")
+        p.evaluate("""() => document.activeElement.dispatchEvent(new ClipboardEvent('paste',
+            {bubbles:true, cancelable:true, clipboardData:window.testClipboard}))""")
+        copied = self.backup()
+        self.assertEqual(len(copied["objects"]), 12)
+        frame = next(o for o in copied["objects"] if o["title"] == "灵感参考 副本")
+        self.assertEqual({o["kind"] for o in copied["objects"] if o.get("parent") == frame["id"]}, {"image", "text"})
+        self.action("undo")
+        expect(p.locator(".canvas-object")).to_have_count(9)
+        p.locator("#viewport").focus()
+        p.evaluate("""() => {
+            const text = new DataTransfer();
+            text.setData('text/plain', '其他应用的文字');
+            document.activeElement.dispatchEvent(new ClipboardEvent('paste',
+                {bubbles:true, cancelable:true, clipboardData:text}));
+        }""")
+        expect(p.locator(".canvas-object")).to_have_count(9)
+        self.action("redo")
+        expect(p.locator(".canvas-object")).to_have_count(12)
+
+    def test_save_outage(self):
+        self.start()
+        p = self.page
+        artwork = Path("assets/provider-samples/source.png")
+        p.locator("#image-input").set_input_files(artwork)
+        expect(p.locator(".canvas-object")).to_have_count(10)
+        expect(p.locator("#save-state")).to_have_text("本地保存")
+        self.action("media")
+        p.locator("dialog [data-id=library] button").first.click()
+        expect(p.locator("dialog [data-id=strip] button")).to_have_count(1)
+        p.locator("dialog [data-action=close]").click()
+        self.action("project-menu")
+        p.locator("#rename").fill("断线时的工作稿")
+        p.route("**/api/workspace/**", lambda route: route.abort("connectionrefused"))
+        p.locator("#rename-form button").click()
+        expect(p.locator("#save-state")).to_contain_text("保存失败")
+        self.action("export")
+        expect(p.get_by_role("dialog")).to_contain_text("动画与视频")
+        canvas = self.backup("export-canvas-only")
+        self.assertEqual(canvas["name"], "断线时的工作稿")
+        self.assertEqual(len(canvas["objects"]), 10)
+        imported = next(o for o in canvas["objects"] if o.get("title") == artwork.stem)
+        self.assertEqual(base64.b64decode(imported["src"].split(",")[1]), artwork.read_bytes())
+        p.set_viewport_size({"width": 826, "height": 713})
+        expect(p.get_by_role("button", name="重试保存")).to_be_in_viewport()
+        self.action("fit")
+        expect(p.locator("#toast")).to_be_hidden()
+        p.locator('[data-act="zoom-in"]').click(trial=True, timeout=1000)
+        p.screenshot(path=str(OUT / "save-retry-826.png"), animations="disabled")
+        p.unroute("**/api/workspace/**")
+        p.get_by_role("button", name="重试保存").click()
+        expect(p.locator("#save-state")).to_have_text("本地保存")
+        p.reload()
+        expect(p.locator("#project-name")).to_have_text("断线时的工作稿")
+        with p.expect_download() as downloaded:
+            self.action("export")
+        self.assertTrue(downloaded.value.path().read_bytes().startswith(b"ZENO-BUNDLE/1\n"))
+        self.action("media")
+        expect(p.locator("dialog [data-id=strip] button")).to_have_count(1)
+
+    def test_detached_draft(self):
+        self.start()
+        p = self.page
+        self.action("project-menu")
+        p.locator("#rename").fill("待找回的草稿")
+        p.route("**/api/workspace/save", lambda route: route.abort("connectionrefused"))
+        p.locator("#rename-form button").click()
+        expect(p.locator("#save-state")).to_contain_text("保存失败")
+        p.unroute("**/api/workspace/save")
+        p.reload()
+        expect(p.locator("#save-state")).to_have_text("只读恢复")
+        expect(p.locator("#project-name")).to_have_text("待找回的草稿")
+        self.action("project-menu")
+        self.action("current-project")
+        expect(p.locator("#project-name")).to_have_text("空间改造实验")
+        p.reload()
+        expect(p.locator("#project-name")).to_have_text("空间改造实验")
+        self.action("project-menu")
+        self.action("new-project")
+        expect(p.locator("#empty-canvas")).to_be_visible()
+        self.action("project-menu")
+        p.locator("[data-recovery-draft]").filter(has_text="待找回的草稿").click()
+        expect(p.locator("#project-name")).to_have_text("待找回的草稿")
+        expect(p.locator("#save-state")).to_have_text("本地保存")
+        expect(p.locator(".canvas-object")).to_have_count(9)
+
+    def test_incomplete_drawing_import(self):
+        self.start()
+        p = self.page
+        original = self.backup()
+        broken = {**original, "name": "未完成的箭头", "objects": [
+            {"id": "arrow", "kind": "arrow", "x": 10, "y": 10, "w": 16, "h": 30, "points": []}]}
+        p.locator("#project-input").set_input_files({
+            "name": "unfinished.canvas.json", "mimeType": "application/json", "buffer": json.dumps(broken).encode()
+        })
+        expect(p.locator("#toast")).to_contain_text("无效绘图路径")
+        p.reload()
+        expect(p.locator("#project-name")).to_have_text(original["name"])
+        self.assertEqual(self.backup()["id"], original["id"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

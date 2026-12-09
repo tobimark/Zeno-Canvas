@@ -112,7 +112,7 @@ function saveChannel(catalog, id, input, now) {
   return channelPublic(channel);
 }
 
-export function createProviderAdmin({store, jobs, runs, serialize, now, upstream, evidence, remaining, legacy}) {
+export function createProviderAdmin({store, jobs, runs, serialize, now, upstream, evidence, remaining, globalRemaining, legacy}) {
   const probes = new Map();
   function grants(catalog) {
     return catalog.grants.map(grant => {
@@ -127,6 +127,7 @@ export function createProviderAdmin({store, jobs, runs, serialize, now, upstream
   function publicModels(catalog) {
     if (!catalog) return [];
     const approvals = grants(catalog).filter(grant => grant.active);
+    const gatewayCalls = globalRemaining();
     return catalog.channels.flatMap(channel => channel.bindings.map(binding => {
       const {descriptor} = resolveBinding(binding.id, catalog);
       const approval = purpose => approvals.find(grant => grant.purpose === purpose &&
@@ -135,6 +136,12 @@ export function createProviderAdmin({store, jobs, runs, serialize, now, upstream
       const rule = create?.routes.find(item => item.bindingId === binding.id);
       const testRule = test?.routes.find(item => item.bindingId === binding.id);
       const limit = remaining(binding.profileId);
+      const candidateLimits = rule && {
+        grantCalls:Math.max(0, create.maxCalls - create.usedCalls),
+        grantMicros:Math.max(0, create.maxMicros - create.usedMicros),
+        ...(Number.isFinite(limit) && {profileCalls:limit}),
+        ...(Number.isFinite(gatewayCalls) && {gatewayCalls}),
+      };
       const direct = !rule && binding.canvasAccess;
       const blockedReason = !descriptor.configured ? '缺少 Key' : !channel.enabled || !binding.enabled ? '已停用' :
         descriptor.candidate ? '候选型号，等待适配核实' : limit === 0 ? '网关限制已达上限' :
@@ -143,7 +150,7 @@ export function createProviderAdmin({store, jobs, runs, serialize, now, upstream
       return {...descriptor, ready:!blockedReason, blockedReason, canvasAccess:direct || undefined,
         remaining:direct ? (Number.isFinite(limit) ? limit : undefined) : rule?.remaining || 0, createRemaining:rule?.remaining || 0,
         testRemaining:testRule?.remaining || 0, reserve:rule && rule.reserveMicros / 1e6,
-        createOperations:direct ? descriptor.operations : rule?.operations, grantId:create?.id};
+        createOperations:direct ? descriptor.operations : rule?.operations, grantId:create?.id, candidateLimits};
     }));
   }
   async function probe(token, channelId, revision, input) {

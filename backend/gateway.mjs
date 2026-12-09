@@ -132,9 +132,10 @@ export function createGateway({directory, service, env = process.env, upstream, 
   let assetBytes = 0;
   const allowed = id => (!selectedModel || selectedModel === id) && (!limits || limits.has(id));
   const ready = (id, provider) => !!(enabled && provider?.key && provider?.reserve && allowed(id));
+  const globalRemaining = () => Math.max(0, globalLimit - jobs.size);
   function remaining(id, staged = []) {
     if (!allowed(id)) return 0;
-    const global = Math.max(0, globalLimit - jobs.size - staged.length);
+    const global = Math.max(0, globalRemaining() - staged.length);
     if (!limits) return global;
     let used = 0;
     for (const job of jobs.values()) if ((job.routeSnapshot?.profileId || job.model) === id) used++;
@@ -154,7 +155,7 @@ export function createGateway({directory, service, env = process.env, upstream, 
   const cancel = id => running.get(id)?.controller.abort('cancelled');
   const runs = createTestRunner({directory,now,jobs,lookup:resolveBinding,providerStore:store,admit,serialize,
     remaining,cancel,stageAsset,evidence,workspace:service && (()=>workspace)});
-  const admin = createProviderAdmin({store,jobs,runs,serialize,now,upstream,evidence,remaining,
+  const admin = createProviderAdmin({store,jobs,runs,serialize,now,upstream,evidence,remaining,globalRemaining,
     legacy:() => [...providers.keys()].filter(id => providers.get(id).key).map(id => ({
       id, label:models.get(id).name, remaining:ready(id,providers.get(id)) ? remaining(id) : 0,
     }))});

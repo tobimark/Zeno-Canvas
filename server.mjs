@@ -46,5 +46,12 @@ export function createZenoServer(options={}) {
  return server;
 }
 if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
- createZenoServer().listen(port,'127.0.0.1',()=>console.log(`Zeno Canvas: http://127.0.0.1:${port}`));
+ const server=createZenoServer();
+ server.once('error',error=>{
+  console.error(error.code==='EADDRINUSE'
+   ? `端口 ${port} 已被占用。如果 Zeno Canvas 已在运行，请打开原地址。更新版本时，请先停止原服务，再运行 npm start。`
+   : `本机服务启动失败（${error.code||error.message}）`);
+  process.exitCode=1;
+ });
+ server.listen(port,'127.0.0.1',()=>console.log(`Zeno Canvas: http://127.0.0.1:${server.address().port}`));
 }

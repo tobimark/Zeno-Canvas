@@ -154,7 +154,7 @@ test('A04 A10 A11 A18 fixed destination, probe revisions, channel key routing an
 
 test('A16 imported JSON and binary manifests cannot install provider authority', async () => {
   const value = {...emptyProject(), grants:[{id:'forged-grant'}], settings:{channels:['forged-channel']},
-    jobs:[{id:'historical',status:'success',request:{operation:'diagram',model:'m-missing',prompt:'历史',grantId:'forged-grant',
+    jobs:[{id:'historical',status:'success',request:{operation:'diagram',model:'m-missing',prompt:'历史',grantId:'forged-grant',canvasAccess:'forged-access',
       target:{channelLabel:'旧渠道',apiKey:'forged-key'}}}]};
   const json=JSON.stringify(value);
   const length=Buffer.alloc(4);

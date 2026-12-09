@@ -44,6 +44,10 @@ function sessionSet(key,value) {
   try {sessionStorage.setItem(key,value);} catch {/* Document saves are independent of session preferences. */}
 }
 
+function detachDraft() {
+  try {sessionStorage.removeItem('zeno:draft');} catch {/* The copy remains in IndexedDB. */}
+}
+
 export function readWorkspace(id) {
   try {return JSON.parse(sessionGet('zeno:workspace:' + id));} catch {return null;}
 }
@@ -132,6 +136,7 @@ async function draft(action,value){
  const db=await draftDB();
  try{
   let key=sessionGet('zeno:draft');
+  if(!key&&action!=='put')return;
   if(!key){key=uid('draft');sessionSet('zeno:draft',key);}
   const tx=db.transaction('drafts',action==='get'?'readonly':'readwrite');
   const store=tx.objectStore('drafts');
@@ -196,7 +201,12 @@ export async function loadProjectEntry(id,{previous=false,strict=false}={}){
 }
 export async function loadProject(id){return (await loadProjectEntry(id))?.project??null;}
 export async function listProjects(){await ready();return (await workspaceRequest('projects')).projects;}
-export async function activateProject(id){await workspaceRequest('active',{id});sessionSet(openProjectKey,id);}
+export async function activateProject(id){
+ await workspaceRequest('active',{id});
+ sessionSet(openProjectKey,id);
+ // Opening a different document ends automatic recovery. The draft stays in the project menu.
+ detachDraft();
+}
 export async function saveProject(snapshot,{autosave=false,expectedRevision=0,activate=false,restoreAssets=false,media}={}){
  await ready();
  if(restoreAssets)await validateProjectImages(snapshot);
@@ -205,7 +215,7 @@ export async function saveProject(snapshot,{autosave=false,expectedRevision=0,ac
   await uploadAssets(assets,restoreAssets);
   const result=await workspaceRequest('save',{kind:'project',id:project.id,document:project,expectedRevision,activate,media:media && await mediaDocument(media)});
   if(activate||result.conflict)sessionSet(openProjectKey,result.id);
-  await draft('delete').catch(()=>{});
+  if(autosave)await draft('delete').catch(()=>{});
   return result;
  }catch(error){
   if(autosave)await draft('put',{project,assets,revision:expectedRevision}).catch(()=>{});

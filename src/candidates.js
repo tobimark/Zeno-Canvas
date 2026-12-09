@@ -23,6 +23,23 @@ export function costSummary(entries){
   return [...totals].map(([currency,value])=>currency+' '+value/1e6).join(' + ');
 }
 
+export function candidateBudgetError(entries){
+  for(const {model} of entries){
+    const limits=model.candidateLimits;
+    if(!limits)continue;
+    const shared=entries.filter(item=>item.model.grantId===model.grantId);
+    const micros=shared.reduce((sum,item)=>sum+Math.round(item.model.reserve*1e6),0);
+    if(shared.length>limits.grantCalls)
+      return '共享授权剩余 '+limits.grantCalls+' 次，本次需要 '+shared.length+' 次，请减少方案。';
+    if(micros>limits.grantMicros)
+      return '共享授权剩余 '+model.currency+' '+limits.grantMicros/1e6+'，本次需预留 '+model.currency+' '+micros/1e6+'，请减少方案。';
+    const sameProfile=entries.filter(item=>item.model.profileId===model.profileId);
+    if(sameProfile.length>limits.profileCalls)return '所选方案超过该模型类型的剩余次数，请减少方案。';
+    if(entries.length>limits.gatewayCalls)return '所选方案超过网关剩余调用次数，请减少方案。';
+  }
+  return '';
+}
+
 // Two distinct channels at a time. Serialize candidates on the same channel.
 export async function dispatchCandidates(entries,signal,execute){
   const lanes=new Map();
@@ -67,8 +84,9 @@ export function chooseCandidates({models,input,openModal,esc,onStart}){
       if(!Number.isInteger(count)||count<0||count>Math.min(4,row.model.remaining))throw Error('数量超出授权');
       for(let i=0;i<count;i++)entries.push({model:row.model,request:{...row.plan.request,id:uid('req')}});
     }
-    start.disabled=entries.length<2||entries.length>4;
-    summary.textContent=start.disabled?'请选择 2–4 个方案。':entries.length+' 次调用 · 本机合计预留 '+costSummary(entries)+' · 实际费用未知';
+    const error=entries.length<2||entries.length>4?'请选择 2–4 个方案。':candidateBudgetError(entries);
+    start.disabled=!!error;
+    summary.textContent=error||entries.length+' 次调用 · 本机合计预留 '+costSummary(entries)+' · 实际费用未知';
     return entries;
   }
   root.onchange=collect;collect();

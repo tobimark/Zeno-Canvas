@@ -10,6 +10,9 @@ button { transition:background-color .14s,color .14s,box-shadow .14s,opacity .14
 .brand strong { font-weight:800; letter-spacing:-.7px; font-size:18px; }
 .brand strong span { font-weight:500; color:#d5d6db; }
 .project-name { font-weight:500; font-size:13px; gap:8px; }
+.topbar .save-state.needs-attention { display:flex; }
+.save-retry { display:inline-flex; align-items:center; gap:5px; padding:5px 7px; color:#ffc39a; border:1px solid #865c45; border-radius:6px; white-space:nowrap; }
+.save-retry:hover,.save-retry:focus-visible { background:#43342d; }
 .topbar .quiet-btn { font-size:13px; font-weight:480; color:#c6c8cf; border-radius:8px; }
 .docs-link { text-decoration:none; user-select:none; }
 .docs-link:focus-visible { outline:2px solid var(--accent); }
@@ -116,7 +119,11 @@ button { transition:background-color .14s,color .14s,box-shadow .14s,opacity .14
  .topbar .quiet-btn { padding:7px; }
  .composer-head [data-act=request-preview] span { display:none; }
 }
+@media (min-width:741px) and (max-width:1050px) {
+ .composer { bottom:82px; }
+}
 @media(max-width:740px) {
+ .composer { bottom:64px; }
  .composer-head { flex-wrap:wrap; gap:5px; }
  .empty-canvas { width:min(80%,320px); }
  .empty-canvas .quiet-btn { padding:10px; }

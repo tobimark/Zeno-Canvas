@@ -12,7 +12,7 @@ const maxLegacy = 100 * 1024 ** 2;
 const maxPackage = 1024 ** 3;
 const inlineBudget = 32 * 1024 ** 2;
 
-const privateProviderFields = ['providerCatalog','channels','grants','grantId','credentialRef','writeOnlyKey','apiKey',
+const privateProviderFields = ['providerCatalog','channels','grants','grantId','canvasAccess','credentialRef','writeOnlyKey','apiKey',
   'providerSession','sessionToken','providerRuns','runId','caseId','approved','secrets','password'];
 
 function stripProviderAuthority(project) {
