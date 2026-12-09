@@ -8,6 +8,7 @@
     "start": "node server.mjs",
     "dev": "node server.mjs",
     "package:rc": "node scripts/release.mjs",
+    "test:package": "python tests/release_archive.py",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "python tests/browser_suite.py",
     "test:rc": "python tests/browser_rc.py && python tests/browser_media.py && python tests/browser_video.py && python tests/browser_candidates.py && python tests/browser_model_center.py",

@@ -16,7 +16,7 @@
 
 未提供环境总上限时，以网页授权为准。若明确设置 `ZENO_MAX_PAID_CALLS`，网页与环境路径共同累计。设置为 0 或非法值会关闭全部模型执行。旧的 `ZENO_ONLY_MODEL` 和 `ZENO_MODEL_CALL_LIMITS` 也按相应模板限制动态绑定。环境密钥保持原来的只读配置，网页不会导入到凭据库。以下旧版示例供维护现有环境路径。
 
-本地验收运行 `python tests/browser_provider_admin.py` 与 `python tests/browser_mh01_remediation.py`。脚本自行启动临时回环 fixture，仅返回预制响应。完整的既有浏览器矩阵可用 `python tests/browser_mh01_matrix.py` 执行。体积回归的 PNG 和旧版项目由脚本离线生成，干净检出即可复跑。Node 无运行时依赖。验收工具可用 `python -m pip install playwright` 安装，`CHROMIUM_PATH` 指向本机 Chrome。详见 [整改复验方法](evidence/mh01-r1/README.md)。
+本地验收运行 `npm run test:browser`。脚本自行启动隔离的本机服务，使用临时工作空间、确定性素材、Canvas Mock 和预制供应商响应。浏览器测试依赖与启动方式见[开发与测试](../README.md#开发与测试)。单独复验渠道和额度时可运行 `python tests/browser_provider_admin.py`。
 
 ## 旧版 Seedream 4.0 免费额度验收
 
@@ -58,7 +58,7 @@ npm start
 
 ## 运行实际验收
 
-先用项目自带示例做一张纯文生图和一次带编辑区及保护区的局部编辑。保存供应商请求 ID、源图、选区、结果、对比截图、运行时间及账单可用性。测试矩阵和案例记录模板见 [Alpha 里程碑](ALPHA_ACCEPTANCE.md)。
+先用项目自带示例做一张纯文生图和一次带编辑区及保护区的局部编辑。保存供应商请求 ID、源图、选区、结果、对比截图、运行时间及账单可用性。既有用例和记录见[模型能力矩阵](MODEL_MATRIX.md)和[局部编辑案例](LIVE_ALPHA_RELEASE.md)。
 
 多轮与合并验收需要 Seedream 4.0 至少三张可用于在线 API 的免费额度。首轮两次已记录在同一个账本时，将 `ZENO_MAX_PAID_CALLS` 设为 `5` 并重启。运行 `tests/browser_evolution.py` 时使用 `ZENO_EVOLUTION_ACCEPTANCE=seedream-4-three-approved`，脚本只在该模型独占网关且正好剩三次授权时执行。每次编辑成功后写入项目备份，最后的合并与刷新恢复在本机完成。网关计数与免费资源包余额可分别在 Zeno 和方舟查看。
 
