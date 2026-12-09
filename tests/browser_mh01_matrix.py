@@ -11,7 +11,7 @@ from urllib.request import build_opener, ProxyHandler
 
 
 GROUPS={
-    "local":["smoke","alpha","reliability","integrity","performance"],
+    "local":["smoke","design","alpha","reliability","integrity","performance"],
     "fixture":["gateway","reliability","integrity","release","evolution","game_prop"],
     "extension":["integrity"],
 }
@@ -33,6 +33,9 @@ def execute(name,mode):
     with TemporaryDirectory(dir="test-results") as directory:
         folder=Path(directory).resolve()
         env["ZENO_FIXTURE_DIRECTORY"]=str(folder/"data")
+        env["ZENO_DATA_DIR"]=str(folder/"workspace")
+        (folder/"fault-fixture").touch()
+        env["ZENO_DISPOSABLE_MARKER"]=str(folder/"fault-fixture")
         for variable in ["ZENO_R1_OUTPUT","ZENO_R2_OUTPUT","ZENO_PERFORMANCE_OUTPUT","ZENO_SCREENSHOTS"]:
             env[variable]=str(folder/"results")
         script={"local":"server.mjs","fixture":"tests/fixture-server.mjs","extension":"tests/fixture-extension.mjs"}[mode]

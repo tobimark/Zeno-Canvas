@@ -1,9 +1,6 @@
 """Offline Chrome exercise for the media module. CANVAS_URL can point at an integrated server."""
-import functools
-import http.server
 import os
 import struct
-import threading
 import zipfile
 import zlib
 from pathlib import Path
@@ -11,25 +8,8 @@ from playwright.sync_api import expect, sync_playwright
 
 OUT = Path(os.environ.get("ZENO_MEDIA_OUTPUT", "test-results/media"))
 OUT.mkdir(parents=True, exist_ok=True)
-URL = os.environ.get("CANVAS_URL")
-if not URL:
-    class Handler(http.server.SimpleHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def do_GET(self):
-            if self.path == '/':
-                self.send_response(200)
-                self.send_header('Content-type', 'text/html; charset=utf-8')
-                self.end_headers()
-                self.wfile.write(b'<!doctype html><link rel="stylesheet" href="/src/styles.css"><body>')
-            elif self.path.startswith('/src/') or self.path.startswith('/assets/'):
-                super().do_GET()
-            else:
-                self.send_error(404)
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    URL = f'http://127.0.0.1:{server.server_port}/'
+from tempfile import TemporaryDirectory
+from browser_provider_admin import gateway
 
 
 def fixture(n):
@@ -40,7 +20,7 @@ def fixture(n):
     return {'name': f'frame-{n}.png', 'mimeType': 'image/png', 'buffer': data + part(b'IDAT', zlib.compress(stream)) + part(b'IEND', b'')}
 
 
-with sync_playwright() as runtime:
+with TemporaryDirectory() as tmp, gateway(tmp) as URL, sync_playwright() as runtime:
     options = {'headless': True}
     if os.getenv('CHROMIUM_PATH'):
         options['executable_path'] = os.environ['CHROMIUM_PATH']
@@ -55,7 +35,8 @@ with sync_playwright() as runtime:
     act = lambda name: dialog.locator(f'[data-action="{name}"]').click()
 
     def opened(project):
-        page.goto(URL)
+        page.route(URL+"/media-harness",lambda r:r.fulfill(content_type="text/html",body='<link rel="stylesheet" href="/src/styles.css"><body>'))
+        page.goto(URL+"/media-harness")
         page.add_style_tag(url='/src/media.css')
         page.evaluate("""async id => {
           const { openMedia } = await import('/src/media.js');

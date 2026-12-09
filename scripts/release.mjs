@@ -15,7 +15,7 @@ const dest=resolve(folder,name+'.zip');
 // Package tracked product sources only, never the active vault, caches or audit working directories.
 const paths=['package.json','README.md','server.mjs','index.html','src','backend','assets','scripts','tests',
   'docs/release/1.0','docs/DEPLOYMENT.md','docs/PROJECT_FORMAT.md','docs/ARCHITECTURE.md',
-  'docs/PROVIDER_SPEC.md','docs/MODEL_MATRIX.md','.gitignore'];
+  'docs/WORKSPACE.md','docs/release/1.1','docs/PROVIDER_SPEC.md','docs/MODEL_MATRIX.md','.gitignore'];
 git('archive','--format=zip','--prefix='+name+'/','--output='+dest,'HEAD','--',...paths);
 const hash=createHash('sha256').update(readFileSync(dest)).digest('hex');
 writeFileSync(dest+'.sha256',hash+'  '+name+'.zip\n');

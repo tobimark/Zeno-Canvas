@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import time
 from urllib.request import urlopen
 
+from workspace_fixtures import ledger_rows, fresh_example, fault_db
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -163,7 +164,7 @@ def scan_storage(page):
 
 
 def ledger_summary(directory, expected_bindings, calls):
-    jobs = sorted((json.loads(path.read_text(encoding="utf-8")) for path in directory.glob("req_*.json")),
+    jobs = sorted(ledger_rows(directory),
                   key=lambda job: job["sequence"])
     assert [job["routeSnapshot"]["bindingId"] for job in jobs] == expected_bindings
     assert [job["purpose"] for job in jobs] == ["test","test","create","create","test"]
@@ -440,13 +441,13 @@ def exercise(browser, url, directory, width, height):
     expect(page.get_by_text("Mock · 指令摘要",exact=True).first).to_be_visible(timeout=10000)
     assert len(call_log(page,url))==5
     scan_storage(page)
-    for path in directory.iterdir():
+    for path in directory.rglob("*"):
         if path.is_file():
             no_secret(path.read_bytes().decode("latin-1"))
     for message in console_messages:
         no_secret(message)
     if os.name == "nt":
-        acl=subprocess.run(["icacls",str(directory/"providers.enc")],check=True,capture_output=True).stdout
+        acl=subprocess.run(["icacls",str(directory/"data")],check=True,capture_output=True).stdout
         assert b"(F)" in acl and b"(I)" not in acl
     assert not errors and not unexpected and not offsite, (errors,unexpected,offsite)
     checked_responses+=scan_responses(pending_responses)

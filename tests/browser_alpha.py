@@ -7,6 +7,7 @@ import struct
 import zlib
 from pathlib import Path
 
+from workspace_fixtures import ledger_rows, fresh_example, fault_db
 from playwright.sync_api import expect, sync_playwright
 
 URL = os.environ.get("CANVAS_URL", "http://127.0.0.1:4173/")
@@ -200,7 +201,8 @@ with sync_playwright() as p:
     page.close()
 
     narrow = browser.new_page(viewport={"width": 1280, "height": 720})
-    boot(narrow)
+    narrow.goto(URL)
+    fresh_example(narrow)
     screenshot(narrow, "alpha-workbench-1280.png")
     canvas = narrow.locator('[data-obj="frame_src"]').bounding_box()
     composer = narrow.locator("#composer").bounding_box()
@@ -281,13 +283,10 @@ with sync_playwright() as p:
             request.onsuccess = () => resolve(request.result);
         });
         const tx = db.transaction(['projects','assets'],'readonly');
-        const result = await Promise.all([
-            tx.objectStore('projects').get('current'),
-            tx.objectStore('projects').get('project:legacy-alpha'),
-            tx.objectStore('assets').count()
-        ].map(request => new Promise(resolve => request.onsuccess = () => resolve(request.result))));
+        const old=await new Promise(resolve=>{const r=tx.objectStore('projects').get('current');r.onsuccess=()=>resolve(r.result);});
         db.close();
-        return [result[0] === undefined, !!result[1].project.objects[0].assetKey, result[2]];
+        const row=await (await fetch('/api/workspace/entry?kind=project&id=legacy-alpha')).json();
+        return [old.objects[0].src.startsWith('data:'),!!row.document.objects[0].assetKey,row.revision];
     }''')
     assert migrated == [True, True, 1], migrated
     legacy.reload()

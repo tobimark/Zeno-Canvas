@@ -15,7 +15,7 @@ export function requireAdmin(condition, status, message, code) {
 }
 
 let windowsIdentity;
-async function restrictWindowsFile(path) {
+export async function restrictWindowsFile(path, directory=false) {
   const system = join(process.env.SystemRoot || 'C:\\Windows','System32');
   windowsIdentity ??= executeFile(join(system,'whoami.exe'),['/user','/fo','csv','/nh'],{windowsHide:true})
     .then(({stdout}) => {
@@ -24,7 +24,7 @@ async function restrictWindowsFile(path) {
       return sid;
     }).catch(error => { windowsIdentity=undefined; throw error; });
   const sid = await windowsIdentity;
-  await executeFile(join(system,'icacls.exe'),[path,'/inheritance:r','/grant:r','*'+sid+':F'],{windowsHide:true});
+  await executeFile(join(system,'icacls.exe'),[path,'/inheritance:r','/grant:r','*'+sid+(directory?':(OI)(CI)F':':F')],{windowsHide:true});
 }
 
 export async function atomicPrivate(path, data, protectWindows = false) {
@@ -41,7 +41,7 @@ export async function atomicPrivate(path, data, protectWindows = false) {
   } finally { await rm(temp, {force:true}).catch(() => {}); }
 }
 
-export function createProviderStore(directory, {now = Date.now, write = atomicPrivate} = {}) {
+export function createProviderStore(directory, {now = Date.now, write = atomicPrivate, workspace} = {}) {
   const path = join(directory, 'providers.enc');
   const sessions = new Map();
   let key, salt, catalog, lastFailure = 0, failures = 0;
@@ -74,6 +74,7 @@ export function createProviderStore(directory, {now = Date.now, write = atomicPr
     return catalog;
   }
   async function exists() {
+    if(workspace)return Boolean(workspace().ciphertext());
     try { await stat(path); return true; }
     catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   }
@@ -85,7 +86,8 @@ export function createProviderStore(directory, {now = Date.now, write = atomicPr
     const serialized = JSON.stringify({version:1, salt:nonceSalt.toString('hex'), nonce:nonce.toString('hex'),
       tag:cipher.getAuthTag().toString('hex'), ciphertext:ciphertext.toString('base64')});
     requireAdmin(Buffer.byteLength(serialized) <= limit, 409, '本机配置超过容量上限');
-    await write(path, serialized, true);
+    if(workspace)workspace().setCiphertext(serialized);
+    else await write(path, serialized, true);
   }
   async function unlock(password, initialize) {
     requireAdmin(typeof password === 'string' && password.length >= 12 && password.length <= 256, 400, '口令需为 12–256 个字符');
@@ -99,8 +101,9 @@ export function createProviderStore(directory, {now = Date.now, write = atomicPr
         next = {schemaVersion:1, revision:0, defaultBindingId:'mock', channels:[], grants:[]};
         await persist(next, nextKey, nextSalt);
       } else {
-        if ((await stat(path)).size > limit) throw Error();
-        const value = JSON.parse(await readFile(path, 'utf8'));
+        const raw=workspace?workspace().ciphertext():await readFile(path,'utf8');
+        if(Buffer.byteLength(raw)>limit)throw Error();
+        const value=JSON.parse(raw);
         if (value.version !== 1 || !/^[0-9a-f]{32}$/.test(value.salt) ||
             !/^[0-9a-f]{24}$/.test(value.nonce) || !/^[0-9a-f]{32}$/.test(value.tag)) throw Error();
         nextSalt = Buffer.from(value.salt, 'hex');

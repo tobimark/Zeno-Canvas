@@ -1,10 +1,11 @@
 import {demoProject,emptyProject,exceedsProjectLimits,MAX_OBJECTS,clone,uid,bounds,descendants,groupObjects,deleteObjects,makeHistory,clamp,safeImage} from './model.js';
 import {addAsset,readInlineAsset,retainAssetURLs,assetForURL,knownCanvasImage} from './assets.js';
 import {prepareProject} from './project-file.js';
-import {exportBundle,importBundle,restoreMedia} from './project-bundle.js';
+import {exportBundle,importBundle} from './project-bundle.js';
 import {normalizePoint,rectFrom,rasterizeAnnotations,loadImage,brushDiameter,sourcePoints} from './visual.js';
 import {MODELS,buildRequest,executeRequest} from './providers.js';
-import {loadProjectEntry,saveProject,listProjects,activateProject,readWorkspace,saveWorkspace} from './storage.js';
+import {storagePanel} from "./storage-panel.js";
+import {listDrafts,recoverDraft,loadProjectEntry,saveProject,listProjects,activateProject,readWorkspace,saveWorkspace} from './storage.js';
 import {icon} from './icons.js';
 import {installTooltips} from './tooltips.js';
 import {composeSelection,editableAreas,inspectImages,selectionMask,selectionPreview} from './precision.js';
@@ -30,6 +31,7 @@ const annotationTools=[['ellipse','circle','圈选'],['rect','square','矩形框
 const modes=[['auto','自动识别'],...Object.entries(operationLabels)];
 let project;let history;let selection=new Set();let explicitRefs=new Set();let activeSource=null;let targetPinned=false;let annoRole='edit';let replacingRegion=null;let expanded=true;let tool='select';let annoTool='ellipse';let view={x:0,y:0,z:1};let pointer=null;let draft=null;let prompt='将圈选的沙发改为浅米色布艺，其他保持不变。';let mode='auto';let model='mock';let ratio='auto';let busy=null;let panel='';let tab='objects';let showAnnotMenu=false;let space=false;let copyBuffer=[];let saveChain=Promise.resolve();let saveTimer;let saveGeneration=0;let switching=false;let toastTimer;
 const app=$('#app');
+app.inert=true;
 const topAction=(id,glyph,label,attributes='')=>
  `<button class="quiet-btn" data-act="${id}" title="${label}" aria-label="${label}" ${attributes}>${icon(glyph,17)}<span>${label}</span></button>`;
 app.innerHTML=`
@@ -37,7 +39,7 @@ app.innerHTML=`
  <div class="brand"><img src="assets/zeno-symbol.svg" alt="" draggable="false"/><strong>Zeno <span>Canvas</span></strong></div>
  <div class="top-divider"></div>
  <button class="project-name" data-act="project-menu" aria-haspopup="dialog"><span id="project-name"></span>${icon('chevron',13)}</button>
- <div class="save-state" id="save-state" role="status"><span class="status-dot"></span>本地保存</div>
+ <div class="save-state" id="save-state" role="status"><span class="status-dot"></span>正在打开</div>
  <div class="top-spacer"></div>
  <nav aria-label="创作资源">${topAction('examples','explore','创作示例')}${topAction('gallery','gallery','素材库')}${topAction('media','video','动画与视频')}</nav>
  <div class="top-divider short"></div>
@@ -137,7 +139,7 @@ function persist(){
  clearTimeout(saveTimer);
  const state=documentState;
  if(state.recovery||state.saved===state.changed)return saveChain.catch(()=>{});
- const snapshot=structuredClone(project);
+ const snapshot=structuredClone(documentSnapshot());
  const change=state.changed;
  const generation=++saveGeneration;
  saveStatus('保存中','pending');
@@ -145,7 +147,7 @@ function persist(){
   if(state.saved>=change)return;
   const saved=await saveProject({...snapshot,id:state.id,name:snapshot.id===state.id?snapshot.name:state.conflictName||snapshot.name,
     ...(state.conflictOf&&{conflictOf:state.conflictOf})},
-  {expectedRevision:state.revision,legacy:state.legacy,activate:state.activate});
+  {autosave:true,expectedRevision:state.revision,legacy:state.legacy,activate:state.activate});
   Object.assign(state,{id:saved.id,revision:saved.revision,legacy:false,activate:false,saved:change});
   if(saved.conflict){
    state.conflictName=saved.name;
@@ -891,8 +893,8 @@ let pendingText=null;
 function editObject(o,{creating=false}={}){pendingText=creating?o:null;openModal(o.kind==='frame'?'编辑分组':'编辑对象',`<form id="edit-form" data-id="${attr(o.id)}"><label>标题</label><input id="edit-title" value="${attr(o.title||'')}" maxlength="120"/>${o.kind!=='frame'&&o.kind!=='image'?`<label>内容</label><textarea id="edit-text" rows="6">${esc(o.text||'')}</textarea>`:''}<div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button><button class="primary-btn" type="submit">保存修改</button></div></form>`);$('#edit-title').focus();}
 async function projectMenu(){
  const current=project;
- let projects=[];
- try{projects=await listProjects();}catch{toast('项目列表暂不可用');}
+ let projects=[],drafts=[];
+ try{projects=await listProjects();drafts=await listDrafts();}catch{toast('项目列表暂不可用');}
  if(current!==project)return;
  openModal('项目管理',`<form id="rename-form"><label for="rename">项目名称</label><div class="input-row">
  <input id="rename" value="${attr(project.name)}" maxlength="120"/><button class="primary-btn" type="submit">保存</button></div></form>
@@ -904,6 +906,7 @@ async function projectMenu(){
  ${documentState.recovery?'<button class="menu-row" data-act="current-project">打开最新保存稿</button>':`<button class="menu-row" data-act="checkpoint">${icon('clock',18)} 浏览上次保存检查点</button>`}
  ${documentState.recovery?`<p class="recovery-note">${esc(documentState.recovery)}</p>`:''}
  ${documentState.recovery&&!documentState.failedId?`<button class="menu-row" data-act="rescue-copy">${icon('copy',18)} ${exceedsProjectLimits(project)?'另存选中对象':'另存可编辑副本'}</button>`:''}
+ ${drafts.map(item=>`<button class="menu-row" data-recovery-draft="${attr(item.key)}">从恢复草稿另存 · ${esc(item.name)}</button>`).join('')}
  ${projects.filter(item=>item.id!==project.id).map(item=>`<button class="menu-row" data-project="${attr(item.id)}">${icon('folder',18)} ${esc(item.name)}</button>`).join('')}`);
 }
 const modelChanges=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('zeno-model-catalog');
@@ -916,7 +919,7 @@ async function updateModels(announce=false){
 modelChanges?.addEventListener('message',()=>void updateModels().catch(()=>{}));
 window.addEventListener('focus',()=>void updateModels().catch(()=>{}));
 function settingsMenu(options={}){
- if(!openModal('模型','<div id="provider-settings" class="mh-settings"></div>',true))return;
+ if(!openModal('模型','<button class="secondary-btn" data-act="storage">数据与存储</button><div id="provider-settings" class="mh-settings"></div>',true))return;
  closeProviderSettings=mountProviderSettings($('#provider-settings'),{...options,onChange:(announce)=>updateModels(announce).catch(()=>{}),
   onChoose:id=>{setModel(id);closeModal();}});
 }
@@ -1042,10 +1045,9 @@ async function newProject(p,existing=false,{restoreAssets=false,previous=false,u
    if(recovery&&media)throw Error('项目超出编辑上限，无法完整导入媒体包。原文件保持不变。');
    if(recovery){checkpointSession=null;openProject(copy,{recovery});}
    else{
-    const saved=await saveProject(copy,{restoreAssets});
+    const saved=await saveProject(copy,{restoreAssets,media});
     const entry=restoreAssets?await loadProjectEntry(saved.id,{strict:true}):{project:copy,revision:saved.revision};
     if(!entry||entry.recovery)throw Error('未能重新读取备份，保留当前项目。');
-    if(media)await restoreMedia(saved.id,media);
     await activateProject(saved.id);
     checkpointSession=null;
     openProject(entry.project,entry);
@@ -1455,6 +1457,8 @@ app.addEventListener('click',e=>{
  const tb=e.target.closest('[data-tab]');if(tb){tab=tb.dataset.tab;renderInspector();return;}
  const batch=e.target.closest('[data-batch-view]');if(batch){compareCandidates(batch.dataset.batchView);return;}
  const j=e.target.closest('[data-job]');if(j){const job=project.jobs.find(x=>x.id===j.dataset.job);if(job)requestPreview(job.request,job.billing);return;}
+ const draftButton=e.target.closest('[data-recovery-draft]');
+ if(draftButton){void recoverDraft(draftButton.dataset.recoveryDraft).then(entry=>entry&&newProject(entry.project)).catch(e=>toast(e.message));return;}
  const sc=e.target.closest('[data-project]');if(sc){void newProject(sc.dataset.project,true);return;}
  const region=e.target.closest('[data-region]');if(region){editRegion(getSelected().find(o=>o.kind==='image'),Number(region.dataset.region));return;}
  const removed=e.target.closest('[data-remove-region]');if(removed){
@@ -1487,7 +1491,7 @@ app.addEventListener('click',e=>{
    setActiveSource(null,true);mode='video.generate';setModel(a.dataset.model);
    showComposer();$('#prompt').select();save();break;
   }
-  case 'project-menu':projectMenu();break;case 'settings':settingsMenu();break;case 'help':helpMenu();break;case 'panel':panel=panel?'':'open';renderInspector();if(panel)focusObject(getSelected()[0]);break;case 'export':exportProject();break;case 'empty-import':$('#image-input').click();break;case 'dismiss-empty':dismissedEmpty=true;$('#empty-canvas').hidden=true;break;case 'model-setup':modelSetup();break;case 'close-modal':closeModal();break;case 'new-project':newProject(emptyProject(),false,{useDefault:true});break;case 'restore-demo':newProject(demoProject(),false,{useDefault:true});break;case 'import-project':if(busy){toast('请先停止运行中的任务');break;}$('#project-input').click();break;case 'composer':showComposer(!expanded);save();break;
+  case 'storage':void storagePanel({openModal,esc}).catch(e=>toast(e.message));break;case 'project-menu':projectMenu();break;case 'settings':settingsMenu();break;case 'help':helpMenu();break;case 'panel':panel=panel?'':'open';renderInspector();if(panel)focusObject(getSelected()[0]);break;case 'export':exportProject();break;case 'empty-import':$('#image-input').click();break;case 'dismiss-empty':dismissedEmpty=true;$('#empty-canvas').hidden=true;break;case 'model-setup':modelSetup();break;case 'close-modal':closeModal();break;case 'new-project':newProject(emptyProject(),false,{useDefault:true});break;case 'restore-demo':newProject(demoProject(),false,{useDefault:true});break;case 'import-project':if(busy){toast('请先停止运行中的任务');break;}$('#project-input').click();break;case 'composer':showComposer(!expanded);save();break;
   case 'rescue-copy':{
    const snapshot=documentSnapshot();
    if(exceedsProjectLimits(snapshot)){
@@ -1778,13 +1782,14 @@ async function resumePending(){
 }
 (async()=>{
  let entry;
- try{entry=await loadProjectEntry();}catch(error){
+ try{entry=await recoverDraft().catch(()=>null)||await loadProjectEntry();}catch(error){
   entry={project:{...emptyProject(),name:error.projectName||'项目恢复'},failedId:error.projectId,
-   recovery:'原项目无法读取，原记录仍可从项目管理中定位。请导入备份或打开其他项目。'};
+   recovery:'项目无法打开：'+(error.message||'请检查数据目录或导入备份。')};
  }
  const initial=!entry;
  if(initial)entry={project:demoProject(),activate:true};
  openProject(entry.project,entry);
+ app.inert=false;
  if(initial||entry.legacy){documentState.activate=true;queueDocument();}
  void updateModels().catch(()=>{});
  void resumePending();

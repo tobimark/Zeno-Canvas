@@ -182,6 +182,9 @@ def run_case(browser,spec,model):
         page.set_default_timeout(12000)
         page.on("dialog",lambda dialog: dialog.accept() if dialog.type=="confirm" and "火山方舟" in dialog.message else dialog.dismiss())
         page.goto(URL)
+        if FIXTURE:
+            from workspace_fixtures import fresh_example
+            fresh_example(page)
         expect(page.locator("#project-name")).to_have_text("空间改造实验")
         page.locator('#project-input').set_input_files(str(path))
         expect(page.locator("#project-name")).to_have_text(title,timeout=20000)

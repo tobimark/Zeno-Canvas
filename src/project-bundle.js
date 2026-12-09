@@ -34,7 +34,3 @@ export async function importBundle(file){
   if(media)await inspectFiles([...media.frames,...media.videos]);
   return {document:await importProjectFile(canvas),media};
 }
-export async function restoreMedia(id,media){
-  const store=await mediaStore(id);
-  try{await store.save(media);}finally{store.close();}
-}

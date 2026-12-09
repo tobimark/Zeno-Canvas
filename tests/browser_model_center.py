@@ -3,6 +3,7 @@ import json
 import os
 from tempfile import TemporaryDirectory
 from pathlib import Path
+from workspace_fixtures import ledger_rows, fresh_example, fault_db
 from playwright.sync_api import sync_playwright, expect
 from browser_provider_admin import (OUT, FIXTURE_KEYS, gateway, open_models, unlock,
                                     add_channel, call_log, click, mh, prepare_grant, confirm)
@@ -60,7 +61,7 @@ def direct_canvas(page, url, directory, width):
     assert submission.value.ok, submission.value.text()
     expect(page.locator(".kind-rect").first).to_be_visible(timeout=14000)
     assert len(call_log(page, url)) == 1
-    job = json.loads(next(Path(directory).glob("req_*.json")).read_bytes())
+    job = ledger_rows(directory)[0]
     assert job["purpose"] == "create" and "grantId" not in job
     assert job["billing"]["actual"] is None and job["billing"]["estimated"] is None
 

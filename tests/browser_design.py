@@ -22,6 +22,8 @@ def check(browser, width, height):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(url)
+    from workspace_fixtures import fresh_example
+    fresh_example(page)
     src = page.locator('[data-obj="source"]')
     expect(src).to_be_visible()
     expect(page.locator("#save-state")).to_have_text("本地保存")

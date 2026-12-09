@@ -9,3 +9,8 @@ __pycache__/
 playwright-report/
 test-results/
 local-data/
+
+# Private SQLite workspaces and portable backups
+*.sqlite
+*.sqlite-*
+*.sqlite.partial

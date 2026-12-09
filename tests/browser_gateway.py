@@ -80,6 +80,8 @@ with sync_playwright() as p:
     seed4.on("pageerror", lambda error: errors.append(str(error)))
     seed4.on("dialog", confirm_fixture)
     seed4.goto(URL)
+    from workspace_fixtures import fresh_example
+    fresh_example(seed4)
     expect(seed4.locator('[data-obj="source"]')).to_be_visible()
     expect(seed4.locator('#model option[value="seedream-4"]')).to_have_text("Seedream 4.0")
     seed4.select_option("#model","seedream-4")

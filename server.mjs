@@ -1,3 +1,5 @@
+import {homedir} from 'node:os';
+import {workspaceService} from './backend/workspace-service.mjs';
 import {createGateway} from './backend/gateway.mjs';
 import { createServer } from 'node:http';
 import {readFileSync, readdirSync, realpathSync} from 'node:fs';
@@ -23,14 +25,17 @@ function loadPublicFiles() {
 export function createZenoServer(options={}) {
  // Keep the frontend files in step with the backend modules loaded by this process.
  const publicFiles = loadPublicFiles();
- const gateway = createGateway({directory:resolve(root,'local-data','gateway'),...options});
+ const home=options.directory || process.env.ZENO_DATA_DIR || join(process.env.LOCALAPPDATA || homedir(),'ZenoCanvas');
+ const legacy=options.directory || (process.env.ZENO_DATA_DIR ? process.env.ZENO_LEGACY_DIR : resolve(root,'local-data','gateway'));
+ const service=workspaceService(resolve(home),legacy);
+ const gateway=createGateway({...options,directory:resolve(home),service});
  const server = createServer(async (req,res)=>{
   try {
     const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
     if (pathname.startsWith('/api/')) return gateway(req,res,pathname);
     if (!['GET','HEAD'].includes(req.method)) {res.writeHead(405);res.end();return;}
     const served = pathname === '/' ? '/index.html' : pathname;
-    const body = publicFiles.get(served);
+    const body = service.resource(served.slice(1)) ?? publicFiles.get(served);
     if (!body) {res.writeHead(404);res.end('Not found');return;}
     res.writeHead(200,{'Content-Type':types[extname(served)]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });res.end(req.method === 'HEAD' ? undefined : body);
   } catch {res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});res.end('Not found');}

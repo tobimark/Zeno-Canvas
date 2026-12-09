@@ -1,3 +1,4 @@
+import {blobHash,download,entry,upload,workspaceRequest} from './workspace-client.js';
 const MAX_BYTES = 192*1024*1024;
 const MAX_MANIFEST = 256*1024;
 const allowed = new Set(['image/png','image/jpeg','image/webp','image/gif','video/mp4','video/webm']);
@@ -15,49 +16,40 @@ export function checkSequence({frames,videos,fps}) {
   if (bytes>MAX_BYTES) throw Error('媒体总量不能超过 192 MiB');
 }
 
-export async function mediaStore(projectId) {
-  if (!projectId || typeof projectId!=='string') throw Error('缺少当前项目标识');
-  const db = await new Promise((resolve,reject)=>{
-    const req=indexedDB.open('zeno-media',1);
-    req.onupgradeneeded=()=>req.result.createObjectStore('sequences');
-    req.onsuccess=()=>resolve(req.result);
-    req.onerror=()=>reject(req.error);
-  });
-  db.onversionchange=()=>db.close();
+export async function mediaDocument(state){
+  checkSequence(state);
+  async function files(items){
+    const records=[];
+    for(const file of items){
+      const hash=await blobHash(file);
+      await upload(file,hash);
+      records.push({name:file.name||'media',type:file.type,hash});
+    }
+    return records;
+  }
+  return {fps:state.fps,frames:await files(state.frames),videos:await files(state.videos)};
+}
+
+export async function mediaStore(id){
   let revision=0;
-  return {
-    close:()=>db.close(),
-    load:()=>new Promise((resolve,reject)=>{
-      const req=db.transaction('sequences').objectStore('sequences').get(projectId);
-      req.onerror=()=>reject(req.error);
-      req.onsuccess=()=>{
-        revision=req.result?.revision || 0;
-        resolve(req.result || {fps:10,frames:[],videos:[]});
-      };
-    }),
-    save:state=>new Promise((resolve,reject)=>{
-      checkSequence(state);
-      const tx=db.transaction('sequences','readwrite');
-      const store=tx.objectStore('sequences');
-      const req=store.get(projectId);
-      let conflict=false;
-      req.onsuccess=()=>{
-        if ((req.result?.revision||0)!==revision) {
-          conflict=true;
-          tx.abort();
-          return;
-        }
-        store.put({...state,revision:revision+1},projectId);
-      };
-      tx.oncomplete=()=>{ revision++; resolve(); };
-      tx.onabort=()=>reject(Error(conflict?'其他标签页已修改媒体，请关闭并重新打开':'本地存储失败，请检查可用空间后重试'));
-    })
-  };
+  async function files(items){
+    const result=[];
+    for(const f of items)result.push(new File([await download(f.hash,f.type)],f.name,{type:f.type}));
+    return result;
+  }
+  return {close(){},async load(){
+    const row=await entry('media',id);
+    revision=row?.revision||0;
+    if(!row)return {fps:10,frames:[],videos:[]};
+    return {revision,fps:row.document.fps,frames:await files(row.document.frames),videos:await files(row.document.videos)};
+  },async save(state){
+    const saved=await workspaceRequest('save',{kind:'media',id,expectedRevision:revision,document:await mediaDocument(state)});
+    revision=saved.revision;
+  }};
 }
 
 async function hash(blob) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()));
-  return Array.from(digest,n=>n.toString(16).padStart(2,'0')).join('');
+  return blobHash(blob);
 }
 export async function packSequence(state) {
   checkSequence(state);

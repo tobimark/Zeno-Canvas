@@ -9,6 +9,7 @@ from sys import executable
 from urllib.parse import urlparse
 from threading import Thread
 
+from workspace_fixtures import ledger_rows, fresh_example, fault_db
 from playwright.sync_api import expect, sync_playwright
 from browser_fixtures import legacy_edit_project, write_backup_image
 
@@ -34,6 +35,7 @@ def boot(browser):
     context = browser.new_context(viewport=VIEWPORT, accept_downloads=True)
     page = context.new_page()
     page.goto(URL)
+    fresh_example(page)
     expect(page.locator('[data-obj="source"]')).to_be_visible()
     saved(page)
     return page
@@ -214,17 +216,10 @@ def local_cases(browser):
     saved(a)
     good=store(a)
     # Force a write failure after the transaction opens, before anything is published.
-    a.evaluate("""() => {
-        const put=IDBObjectStore.prototype.put;
-        IDBObjectStore.prototype.put=function(value,key){
-            if (this.name==='projects' && String(key).startsWith('project:') &&
-                value?.project?.settings?.creativeContext==='额度耗尽写入') {
-                this.transaction.abort();
-                throw new DOMException('fixture quota','QuotaExceededError');
-            }
-            return put.call(this,value,key);
-        };
-    }""")
+    with fault_db(a) as db:
+        db.execute("""CREATE TRIGGER quota BEFORE INSERT ON revisions
+          WHEN json_extract(NEW.doc,'$.settings.creativeContext')='额度耗尽写入'
+          BEGIN SELECT RAISE(ABORT,'quota fixture'); END""")
     set_context(a,"额度耗尽写入")
     expect(a.locator("#save-state")).to_have_text("保存失败")
     assert store(a)==good
@@ -240,20 +235,13 @@ def local_cases(browser):
     expect(a.locator(".result-badge")).to_be_visible()
     saved(a)
     await_name=a.locator("#project-name").inner_text()
-    a.evaluate("""async () => {
+    key=a.evaluate("""async () => {
         const {loadProject}=await import('/src/storage.js');
         const {assetForURL}=await import('/src/assets.js');
-        const p=await loadProject();
-        const key=assetForURL(p.objects.find(o=>o.mock).src).key;
-        let request=indexedDB.open('intelligence-canvas',2);
-        const db=await new Promise(resolve=>request.onsuccess=()=>resolve(request.result));
-        await new Promise(resolve=>{
-            const tx=db.transaction('assets','readwrite');
-            tx.objectStore('assets').delete(key);
-            tx.oncomplete=resolve;
-        });
-        db.close();
+        return assetForURL((await loadProject()).objects.find(o=>o.mock).src).key.split(':')[1];
     }""")
+    with fault_db(a) as db:
+        db.execute("UPDATE assets SET bytes=x'00' WHERE hash=?", (key,))
     a.reload()
     expect(a.locator("#save-state")).to_have_text("只读恢复")
     assert a.locator("#project-name").inner_text()==await_name

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlparse
 
+from workspace_fixtures import ledger_rows, fresh_example, fault_db
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -31,6 +32,7 @@ def boot(browser):
     context = browser.new_context(viewport=VIEWPORT, accept_downloads=True)
     page = context.new_page()
     page.goto(URL)
+    fresh_example(page)
     expect(page.locator('[data-obj="source"]')).to_be_visible(timeout=20000)
     saved(page)
     return page
@@ -267,35 +269,23 @@ def recovery_matrix(browser):
     copied=formal(page)
     key=copied["project"]["versions"][copied["project"]["jobs"][0]["resultId"]]["assetKey"]
     # Preserve the key, corrupt only the stored value. This must not be hidden by a live object URL.
-    page.evaluate("""async key=>{
-        const db=await new Promise(resolve=>{const request=indexedDB.open('intelligence-canvas');request.onsuccess=()=>resolve(request.result);});
-        const tx=db.transaction('assets','readwrite');
-        tx.objectStore('assets').put(new Blob(['invalid-content'],{type:'image/png'}),key);
-        await new Promise(resolve=>tx.oncomplete=resolve);
-        db.close();
-    }""",key)
+    with fault_db(page) as db:
+        db.execute("UPDATE assets SET bytes=x'01' WHERE hash=?", (key.split(":")[1],))
     assert page.evaluate("""async id=>{
         try {await (await import('/src/storage.js')).loadProjectEntry(id,{strict:true});return false;}
         catch {return true;}
     }""",copied["project"]["id"])
 
     original["name"]="候选修复备份"
-    page.evaluate("""() => {
-        const put=IDBObjectStore.prototype.put;
-        IDBObjectStore.prototype.put=function(value,key){
-            if (this.name==='assets') {
-                this.transaction.abort();
-                throw new DOMException('fixture interrupted repair','QuotaExceededError');
-            }
-            return put.call(this,value,key);
-        };
-        window.stopWriteFailure=()=>{IDBObjectStore.prototype.put=put;};
-    }""")
+    with fault_db(page) as db:
+        db.execute("""CREATE TRIGGER repair_failure BEFORE INSERT ON revisions
+          BEGIN SELECT RAISE(ABORT,'fixture interrupted repair'); END""")
     set_file(page,original)
-    expect(page.locator("#toast")).to_contain_text("fixture interrupted repair")
+    expect(page.locator("#toast")).to_contain_text("本地网关处理失败")
     assert page.locator("#project-name").inner_text()=="同键共享项目"
     assert page.evaluate("""async()=>!(await (await import('/src/storage.js')).listProjects()).some(p=>p.name==='候选修复备份')""")
-    page.evaluate("window.stopWriteFailure()")
+    with fault_db(page) as db:
+        db.execute("DROP TRIGGER repair_failure")
     page.reload()
     expect(page.locator("#save-state")).to_have_text("只读恢复")
     import_doc(page,original)

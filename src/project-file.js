@@ -31,7 +31,7 @@ function stripProviderAuthority(project) {
 export function packProject(project) {
   const packed = stripProviderAuthority(structuredClone(project));
   const assets = new Map();
-  for (const image of projectImages(packed)) {
+  for (const image of new Set(projectImages(packed))) {
     const asset = assetForURL(image.src);
     if (!asset) {
       if (!image.src.startsWith('assets/')) throw Error('图片素材未就绪，请重新导入');

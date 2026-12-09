@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from workspace_fixtures import ledger_rows, fresh_example, fault_db
 from playwright.sync_api import expect, sync_playwright
 
 from browser_provider_admin import (FIXTURE_KEYS, add_channel, call_log, confirm, gateway,
@@ -67,7 +68,7 @@ def verify(browser, url, directory, width, height):
         page.screenshot(path=str(OUT / f"{label}-{width}.png"), animations="disabled")
 
     def jobs():
-        ledger = sorted((json.loads(path.read_bytes()) for path in directory.glob("req_*.json")),
+        ledger = sorted(ledger_rows(directory),
                         key=lambda item: item["sequence"])
         assert all(item["billing"]["actual"] is None for item in ledger)
         return [(item["routeSnapshot"]["bindingId"], item["status"], item["reserveMicros"])
@@ -80,8 +81,8 @@ def verify(browser, url, directory, width, height):
         expect(grant(label)).to_contain_text(f"占用 {used}/{limit} 次")
 
     def expect_steps(run_id, expected):
-        run = json.loads((directory / f"run_{run_id}.json").read_bytes())
-        present = {path.stem for path in directory.glob("req_*.json")}
+        run = next(row for row in ledger_rows(directory,"run") if row["id"]==run_id)
+        present = {row["id"] for row in ledger_rows(directory)}
         assert [step["jobId"] in present for step in run["steps"]] == expected
 
     def start_run():
@@ -187,7 +188,7 @@ def verify(browser, url, directory, width, height):
     expect(start).to_be_enabled()
     assert reads.count(missing) >= 2
     assert len(posts) == 4 and len(jobs()) == 4 and accounts() == [1, 0, 0, 0]
-    assert not (directory / f"run_{missing}.json").exists()
+    assert all(row["id"]!=missing for row in ledger_rows(directory,"run"))
     assert page.evaluate("sessionStorage.getItem('zeno.pending-test-batch')") is None
 
     # Reload in the uncertainty window, then reconcile directly to a terminal report.
@@ -202,8 +203,7 @@ def verify(browser, url, directory, width, height):
     open_models(page)
     expect(page.get_by_role("button", name="解锁", exact=True)).to_be_visible()
     for _ in range(100):
-        run_path = directory / f"run_{reloaded}.json"
-        if run_path.exists() and json.loads(run_path.read_bytes())["status"] == "complete":
+        if any(row["id"]==reloaded and row["status"]=="complete" for row in ledger_rows(directory,"run")):
             break
         page.wait_for_timeout(50)
     else:

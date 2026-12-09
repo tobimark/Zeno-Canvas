@@ -41,22 +41,28 @@ export async function buildTestRequest(run, step, model, stageAsset) {
   return body;
 }
 
-export function createTestRunner({directory, now, jobs, lookup, providerStore, admit, serialize, remaining, cancel, stageAsset, evidence}) {
+export function createTestRunner({directory, now, jobs, lookup, providerStore, admit, serialize, remaining, cancel, stageAsset, evidence,workspace}) {
   const runs = new Map();
   const active = new Map();
   let lastSequence = 0;
   const file = id => join(directory, 'run_' + id + '.json');
   async function save(run) {
-    await atomicPrivate(file(run.id), JSON.stringify(run));
+    if(workspace)workspace().record('run',run);
+    else await atomicPrivate(file(run.id), JSON.stringify(run));
     runs.set(run.id, run);
   }
   async function load() {
-    for (const name of await readdir(directory)) {
+    const records=workspace?workspace().ledger('run'):[];
+    if(!workspace)for (const name of await readdir(directory)) {
       if (!name.startsWith('run_') || !name.endsWith('.json')) continue;
       const id = name.slice(4,-5);
       if (!runId(id)) continue;
       const run = JSON.parse(await readFile(file(id), 'utf8'));
       ensure(run.id === id && Array.isArray(run.steps), 503, '测试记录损坏');
+      records.push(run);
+    }
+    for(const run of records){
+      const id=run.id;
       if (Number.isSafeInteger(run.sequence)) lastSequence = Math.max(lastSequence,run.sequence);
       if (run.status === 'running') await save({...run,status:'stopped',reason:'网关重启，剩余步骤未执行',finishedAt:now()});
       else runs.set(id, run);
