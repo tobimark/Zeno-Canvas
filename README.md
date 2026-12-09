@@ -77,9 +77,10 @@ npm start
 
 ## 数据与备份
 
-1.1.0-rc.1 的升级验证、截图和已知限制见[持久化验收报告](docs/release/1.1/ACCEPTANCE.md)。
+当前发布候选为 **1.1.0-rc.2**。本机单用户验收结论、测试记录、截图和适用范围见[本轮发布报告](docs/release/1.1/rc.2/ACCEPTANCE.md)。旧版升级步骤见[持久化验收报告](docs/release/1.1/ACCEPTANCE.md)。
 
 - **画布项目**自动保存到本机 SQLite 工作空间。首次升级使用原浏览器和原地址打开，以迁移旧项目。
+- **保存失败时**保持页面打开，恢复连接后点击左上角「保存失败」重试。需要先带走修改时点击「导出」。如果媒体库暂时无法读取，「仅导出画布」可以下载当前画布、图片和编辑记录。恢复连接后再导出包含动画和视频的完整项目。
 - **项目备份**可通过左上角项目菜单导入为副本。小项目使用 JSON，大项目使用带素材校验的 `.zeno` 文件。备份可能含原图和提示词，分享前请检查。
 - **模型凭据和任务数据**由本机网关管理。在「模型 → 数据与存储」创建包含密文、素材和任务的完整备份。详见[工作空间与回滚说明](docs/WORKSPACE.md)。不要将此目录、密钥或个人项目提交到仓库。
 - **运行范围**为单用户本机使用。服务默认监听 `127.0.0.1`。请勿直接暴露到公网，也不要让多个服务同时写入同一数据目录。
@@ -93,13 +94,15 @@ npm run check
 npm test
 ```
 
-浏览器回归另需 Python、Playwright 和 Chromium。文档测试会启动隔离的本机测试服务，无需模型密钥。
+完整浏览器回归需要 Python 3.11 或更高版本、Playwright 和桌面 Chromium。脚本自行启动隔离的本机服务，无需模型密钥。可以用 `CHROMIUM_PATH` 指定已安装的 Chrome，用 `SECOND_BROWSER_PATH` 指定 Edge 复验换浏览器后的恢复。
 
 ```sh
 python -m pip install playwright
 python -m playwright install chromium
-python tests/browser_docs.py
+npm run test:browser
 ```
+
+完整回归的逐项日志和 `results.json` 写入 `test-results/release-gate/full/`。在干净的 Git 检出中运行 `npm run package:rc` 生成 ZIP 和 SHA-256 文件，再运行 `npm run test:package` 验证解压后的启动、文档和首次编辑。
 
 | 目录 | 内容 |
 | --- | --- |
