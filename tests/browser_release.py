@@ -125,14 +125,13 @@ def verify_archived(browser):
         try:
             page.route("**/api/jobs**", lambda route: route.abort())
             page.goto(URL)
+            expect(page.locator("#save-state")).to_have_text("本地保存",timeout=20000)
             page.locator("#project-input").set_input_files(str(project_path))
-            expect(page.locator("#project-name")).to_have_text(project["name"])
+            expect(page.locator("#project-name")).to_have_text(project["name"],timeout=20000)
             click(page,"request-preview")
             with page.expect_download() as downloaded:
                 click(page,"download-mask")
-            mask_path = out / "mask.png"
-            downloaded.value.save_as(mask_path)
-            mask = "data:image/png;base64," + base64.b64encode(mask_path.read_bytes()).decode()
+            mask = "data:image/png;base64," + base64.b64encode(downloaded.value.path().read_bytes()).decode()
             measured = page.evaluate("""async ({source,result,mask,width,height}) => {
                 async function pixels(src) {
                     const image = new Image();

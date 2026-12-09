@@ -209,5 +209,35 @@
     "suite": "candidates",
     "timeoutSeconds": 30,
     "subsequentConsecutiveBaselinePasses": 6
-  }
+  },
+  "archivedProviderImagesRechecked": [
+    {
+      "case": "person-flash",
+      "protectedPixels": 2328957,
+      "protectedChanges": 0,
+      "editablePixels": 30339,
+      "changed": 30213
+    },
+    {
+      "case": "person-seedream4",
+      "protectedPixels": 2328957,
+      "protectedChanges": 0,
+      "editablePixels": 30339,
+      "changed": 30239
+    },
+    {
+      "case": "product-seedream4",
+      "protectedPixels": 4139344,
+      "protectedChanges": 0,
+      "editablePixels": 54960,
+      "changed": 54945
+    },
+    {
+      "case": "ui-seedream4",
+      "protectedPixels": 905216,
+      "protectedChanges": 0,
+      "editablePixels": 16384,
+      "changed": 16384
+    }
+  ]
 }
