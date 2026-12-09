@@ -86,7 +86,7 @@ export function validateProject(p,{runtime=false,recovery=false,copy=true}={}){
           !a.referenceIds.every(id=>typeof id==='string'))) throw Error('无效区域参考');
       }
     }
-    if(['arrow','stroke'].includes(o.kind)&&o.points!=null&&(!Array.isArray(o.points)||!o.points.length||!o.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))))throw Error('无效绘图路径');
+    if(['arrow','stroke'].includes(o.kind)&&o.points!=null&&(!Array.isArray(o.points)||!o.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))))throw Error('无效绘图路径');
   }
   }
   const parents=new Map(p.objects.map(o=>[o.id,o]));

@@ -122,6 +122,19 @@ button { transition:background-color .14s,color .14s,box-shadow .14s,opacity .14
 @media (min-width:741px) and (max-width:1050px) {
  .composer { bottom:82px; }
 }
+@media (max-width:480px) {
+ :root { --top:80px; }
+ .topbar { display:grid; grid-template-columns:26px minmax(0,1fr) auto 28px; grid-template-rows:36px 36px;
+  grid-template-areas:"brand project status help" "resources resources actions actions";
+  align-content:center; gap:0 6px; padding:2px 8px; }
+ .topbar .brand { grid-area:brand; }
+ .topbar .project-name { grid-area:project; justify-self:start; max-width:100%; }
+ .topbar .save-state { grid-area:status; display:flex; justify-self:end; }
+ .topbar [data-act=help] { grid-area:help; }
+ .topbar nav:first-of-type { grid-area:resources; }
+ .topbar nav:last-of-type { grid-area:actions; justify-self:end; }
+ .topbar .top-spacer,.topbar .top-divider { display:none; }
+}
 @media(max-width:740px) {
  .composer { bottom:64px; }
  .composer-head { flex-wrap:wrap; gap:5px; }

@@ -334,7 +334,15 @@ function objectHTML(o,isDraft=false,frameNumber){
   return `<div ${common}><div class="image-body"><img draggable="false" src="${safeImage(o.src)?attr(o.src):''}" alt="${attr(o.title||'图片')}"/>${coverage?`<img class="selection-coverage" src="${coverage.src}" alt="" aria-hidden="true"/>`:''}<svg class="annotation-layer${coverage?' with-coverage':''}" viewBox="0 0 1000 1000" preserveAspectRatio="none">${anns.map(a=>selectionSvg(a,o)).join('')}</svg>${anns.length?`<span class="annotation-indicator">${icon('scan',11)} ${anns.length} 个标注</span>`:''}${o.mock?'<span class="result-badge">MOCK</span>':''}</div><div class="object-label"><span>${esc(o.title||'图片')}</span><span class="label-meta">${o.demo?'示例素材':o.mock?'模拟结果':`${o.pixelWidth||''} × ${o.pixelHeight||''}`}</span></div>${handles}</div>`;
  }
  if(['text','note'].includes(o.kind))return `<div ${common}><div class="card-head"><span>${icon(o.kind==='note'?'note':o.mock?'spark':'text',15)}</span><strong>${esc(o.title|| (o.kind==='note'?'便签':'文本'))}</strong>${o.mock?'<span class="card-meta">MOCK</span>':''}</div><div class="card-text" data-editable="true">${esc(o.text||'双击编辑内容').replace(/\n/g,'<br>')}</div>${handles}</div>`;
- if(o.kind==='arrow'||o.kind==='stroke'){const pts=(o.points||[[0,0],[1,1]]).map(p=>`${p[0]*o.w},${p[1]*o.h}`).join(' ');let arrow='';if(o.kind==='arrow'){const p=o.points||[[0,0],[1,1]],end=p.at(-1),start=p[0],x=end[0]*o.w,y=end[1]*o.h,a=Math.atan2((end[1]-start[1])*o.h,(end[0]-start[0])*o.w);arrow=`<path d="M${x-13*Math.cos(a-.5)} ${y-13*Math.sin(a-.5)} L${x} ${y} L${x-13*Math.cos(a+.5)} ${y-13*Math.sin(a+.5)}" fill="none" stroke="#a3aaa1" stroke-width="2.4" stroke-linecap="round"/>`;}
+ if(o.kind==='arrow'||o.kind==='stroke'){
+  const path=o.points??[[0,0],[1,1]];
+  const pts=path.map(([x,y])=>`${x*o.w},${y*o.h}`).join(' ');
+  let arrow='';
+  if(o.kind==='arrow'&&path.length){
+   const end=path.at(-1),start=path[0],x=end[0]*o.w,y=end[1]*o.h;
+   const a=Math.atan2((end[1]-start[1])*o.h,(end[0]-start[0])*o.w);
+   arrow=`<path d="M${x-13*Math.cos(a-.5)} ${y-13*Math.sin(a-.5)} L${x} ${y} L${x-13*Math.cos(a+.5)} ${y-13*Math.sin(a+.5)}" fill="none" stroke="#a3aaa1" stroke-width="2.4" stroke-linecap="round"/>`;
+  }
  return `<div ${common}><svg viewBox="0 0 ${o.w} ${o.h}" overflow="visible"><polyline points="${pts}" fill="none" stroke="transparent" stroke-width="14"/><polyline points="${pts}" fill="none" stroke="#a3aaa1" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>${arrow}</svg></div>`;}
  return `<div ${common}><div class="shape-content">${esc(o.text||'')}</div>${handles}</div>`;
 }

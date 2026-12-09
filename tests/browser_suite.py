@@ -30,7 +30,8 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     rows = []
     suites = [(name, mode) for mode, names in GROUPS.items() for name in names]
-    for name, mode in [*suites, *((name, None) for name in STANDALONE)]:
+    suites.extend((name, None) for name in STANDALONE)
+    for name, mode in suites:
         label = f"{name}-{mode}" if mode else name
         started = time.monotonic()
         try:

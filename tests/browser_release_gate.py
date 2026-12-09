@@ -99,7 +99,12 @@ class ReleaseGate(unittest.TestCase):
         self.action("image-inspector")
         p.locator(f'[data-compare="{result_id}"]').click()
         expect(p.locator("#compare-stats")).to_contain_text(" 0 个保护像素变化")
-        print(p.locator("#compare-stats").inner_text(), flush=True)
+        stats = p.locator("#compare-stats").inner_text()
+        changed, protected, untouched_changes = [int(n.replace(",", "")) for n in re.findall(r"[\d,]+", stats)]
+        self.assertGreater(changed, 0)
+        self.assertGreater(protected, 0)
+        self.assertEqual(untouched_changes, 0)
+        print(stats, flush=True)
         expect(p.locator("#toast")).to_be_hidden()
         p.screenshot(path=str(OUT / "compare-1280.png"), animations="disabled")
         p.keyboard.press("Escape")
@@ -140,7 +145,7 @@ class ReleaseGate(unittest.TestCase):
             self.page.keyboard.press(key)
         self.page.evaluate("window.resumeStartup()")
         expect(self.page.locator("#save-state")).to_have_text("本地保存")
-        self.assertEqual(self.page.locator(".job-row").count(), 0)
+        self.assertEqual(self.backup()["jobs"], [])
 
     def test_group_clipboard(self):
         self.start()
@@ -244,15 +249,40 @@ class ReleaseGate(unittest.TestCase):
         self.start()
         p = self.page
         original = self.backup()
-        broken = {**original, "name": "未完成的箭头", "objects": [
-            {"id": "arrow", "kind": "arrow", "x": 10, "y": 10, "w": 16, "h": 30, "points": []}]}
+        arrow = {"id": "unfinished", "kind": "arrow", "x": 10, "y": 10, "w": 16, "h": 30, "points": []}
+        legacy = {**original, "name": "带未完成箭头的旧稿", "objects": [*original["objects"], arrow]}
         p.locator("#project-input").set_input_files({
-            "name": "unfinished.canvas.json", "mimeType": "application/json", "buffer": json.dumps(broken).encode()
+            "name": "unfinished.canvas.json", "mimeType": "application/json", "buffer": json.dumps(legacy).encode()
+        })
+        expect(p.locator("#project-name")).to_have_text(legacy["name"])
+        p.reload()
+        expect(p.locator('[data-obj="unfinished"]')).to_have_count(1)
+        expect(p.locator('[data-obj="unfinished"] path')).to_have_count(0)
+        current = self.backup()
+        self.assertEqual(current["objects"], legacy["objects"])
+        broken = {**current, "objects": [{**arrow, "points": [[1]]}]}
+        p.locator("#project-input").set_input_files({
+            "name": "invalid.canvas.json", "mimeType": "application/json", "buffer": json.dumps(broken).encode()
         })
         expect(p.locator("#toast")).to_contain_text("无效绘图路径")
-        p.reload()
-        expect(p.locator("#project-name")).to_have_text(original["name"])
-        self.assertEqual(self.backup()["id"], original["id"])
+        self.assertEqual(self.backup()["id"], current["id"])
+
+    def test_control_layout(self):
+        self.start()
+        p = self.page
+        for width, height in [(1440, 900), (1280, 720), (1024, 768), (826, 713),
+                              (740, 768), (390, 844), (320, 688)]:
+            with self.subTest(width=width, height=height):
+                p.set_viewport_size({"width": width, "height": height})
+                self.action("fit")
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), width)
+                self.assertGreater(p.locator("#project-name").bounding_box()["width"], 40)
+                controls = p.locator(".topbar button:visible, .topbar a:visible, .nav-controls button:enabled, "
+                                     "#composer button:visible:enabled, #prompt, #mode, #model")
+                for control in controls.all():
+                    control.click(trial=True, timeout=1500)
+                if width == 390:
+                    p.screenshot(path=str(OUT / "controls-390.png"), animations="disabled")
 
 
 if __name__ == "__main__":
