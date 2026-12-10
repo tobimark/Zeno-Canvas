@@ -157,7 +157,12 @@ export function outpaintSketch(canvas, undo, tools) {
   };
   const point = event => {
     const box = canvas.getBoundingClientRect();
-    return {x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height};
+    const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
+    if (tool === 'stroke') return {x,y};
+    // Keep the entire shape outline inside the strip when the captured pointer leaves it.
+    const radius = brushWidth(layout)/2;
+    const insetX = Math.min(.5,radius/layout.strip.w), insetY = Math.min(.5,radius/layout.strip.h);
+    return {x:Math.max(insetX,Math.min(1-insetX,x)), y:Math.max(insetY,Math.min(1-insetY,y))};
   };
   canvas.onpointerdown = event => {
     if (event.button !== 0 || active != null || canvas.closest('fieldset:disabled')) return;

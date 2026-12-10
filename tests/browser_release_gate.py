@@ -100,6 +100,67 @@ class ReleaseGate(unittest.TestCase):
         }""", {"source": source, "result": result, "x": x, "y": y})
         self.assertEqual(changed, 0)
 
+    def test_outpaint_past_gray_source_edge(self):
+        self.start()
+        p = self.page
+        src = p.evaluate("""() => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1600; canvas.height = 720;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#1534be'; ctx.fillRect(0,0,1280,720);
+            ctx.fillStyle = '#d7d7d7'; ctx.fillRect(1280,0,320,720);
+            return canvas.toDataURL();
+        }""")
+        image = dict(id="gray", kind="image", title="带灰边的底图", src=src, x=20, y=20,
+                     w=640, h=288, pixelWidth=1600, pixelHeight=720, annotations=[])
+        project = dict(version=1,id="old-gray",name="灰边扩画",updatedAt=1,objects=[image],
+                       jobs=[],relations=[],settings=dict(defaultModel="mock"))
+        p.locator("#project-input").set_input_files(dict(name="gray.canvas.json",mimeType="application/json",
+                                                         buffer=json.dumps(project).encode()))
+        p.locator('[data-obj="gray"]').click()
+        self.action("expand-image")
+        form = p.locator("#expand-form")
+        form.locator("[name=amount]").select_option(".10")
+        canvas = form.locator("canvas")
+        self.assertIn("repeating-linear-gradient", canvas.evaluate("c => getComputedStyle(c).backgroundImage"))
+        box = canvas.bounding_box()
+        for tool in ["椭圆", "矩形"]:
+            form.get_by_role("button", name=tool, exact=True).click()
+            p.mouse.move(box["x"]+box["width"]*.8, box["y"]+box["height"]*.2)
+            p.mouse.down()
+            p.mouse.move(box["x"]-box["width"], box["y"]+box["height"]*.75, steps=12)
+            p.mouse.up()
+            if tool=="椭圆":
+                p.screenshot(path=str(OUT/"gray-edge-ellipse.png"), animations="disabled")
+            closed = canvas.evaluate("""c => {
+                const ctx=c.getContext('2d');
+                const pixels=ctx.getImageData(0,0,c.width,c.height).data;
+                const ink=(x,y)=>pixels[(y*c.width+x)*4+3]>100;
+                const x=Math.round(c.width*.4), y=Math.round(c.height*.47);
+                return !ink(x,y) && [
+                    [1,0],[-1,0],[0,1],[0,-1],
+                ].every(([dx,dy])=>{
+                    for(let i=1;i<c.width+c.height;i++){
+                        const u=x+i*dx,v=y+i*dy;
+                        if(u<0||u>=c.width||v<0||v>=c.height)return false;
+                        if(ink(u,v))return true;
+                    }
+                });
+            }""")
+            self.assertTrue(closed, tool)
+            if tool=="椭圆":
+                form.get_by_role("button",name="撤销一笔").click()
+        form.get_by_role("button",name="仅创建底图").click()
+        expect(form).to_have_count(0)
+        obj = p.locator(".kind-image.selected .image-body > img").first
+        edited = obj.get_attribute("src")
+        self.assert_original_pixels(src, edited)
+        self.assertTrue(p.evaluate("""async src=>{
+            const img=new Image(); img.src=src; await img.decode();
+            const ctx=new OffscreenCanvas(1760,720).getContext('2d'); ctx.drawImage(img,0,0);
+            return [...ctx.getImageData(1600,0,160,50).data].every((v,i)=>v===(i%4===3?255:215));
+        }""", edited))
+
     def test_outpaint(self):
         self.start()
         p = self.page

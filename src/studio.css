@@ -221,7 +221,9 @@ select:disabled { opacity:.5; cursor:not-allowed; }
 .expand-options select { display:block; width:100%; margin-top:5px; }
 .expand-preview { position:relative; max-width:100%; margin:auto; overflow:hidden; background:#d7d7d7; border-radius:5px; }
 .expand-preview img { position:absolute; object-fit:fill; }
-.expand-preview canvas { position:absolute; touch-action:none; cursor:crosshair; }
+.expand-preview canvas { position:absolute; touch-action:none; cursor:crosshair;
+ background:repeating-linear-gradient(135deg,#e1e9d8 0 7px,#cbd9bf 7px 8px);
+ outline:1px dashed #516247; outline-offset:-1px; }
 .expand-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:10px 0; font-size:13px; color:var(--muted); }
 .expand-tools button { flex:none; }
 .expand-draw-tools { display:flex; flex-wrap:wrap; gap:4px; }

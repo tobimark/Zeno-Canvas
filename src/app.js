@@ -1518,14 +1518,15 @@ function expandImage(image){
    <label>增加幅度<select name="amount"><option value=".10">10%</option><option value=".25" selected>25%</option><option value=".50">50%</option><option value="1">100%</option></select></label>
    <label>编辑模型<select name="editModel"></select></label>
    <p class="muted" id="expand-dimensions" role="status"></p>
+   <p class="muted" id="expand-drawing-hint">斜纹标出本次可绘制的区域。</p>
   </div>
-  <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"><canvas aria-label="在新增区域画草图"></canvas></div>
+  <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"><canvas aria-label="在新增区域画草图" aria-describedby="expand-drawing-hint"></canvas></div>
   </div>
   <div class="expand-tools"><div class="expand-draw-tools" role="group" aria-label="扩画绘图工具">
    ${[['stroke','pen','画笔'],['ellipse','circle','椭圆'],['rect','square','矩形']].map(([id,symbol,label])=>
     `<button type="button" class="secondary-btn compact" data-sketch-tool="${id}" aria-pressed="${id==='stroke'}">${icon(symbol,15)} ${label}</button>`).join('')}
   </div><button type="button" class="secondary-btn compact" data-undo-sketch>撤销一笔</button></div>
-  <label>扩画要求（可选）<input name="instruction" maxlength="1600" placeholder="可在灰色区域画草图，也可只写要求，例如「一艘白帆船」"></label>
+  <label>扩画要求（可选）<input name="instruction" maxlength="1600" placeholder="例如：沿着草图画一艘白帆船"></label>
   <div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button>
   <button type="button" class="text-btn" value="prepare">仅创建底图</button>
   <button type="submit" class="primary-btn" value="generate">生成扩画</button></div>
