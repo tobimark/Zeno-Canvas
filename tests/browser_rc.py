@@ -180,6 +180,23 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
             shot('gallery')
             page.keyboard.press('Escape')
             print('poster revisions, export, compare, favorites and reload passed')
+    # A previous single-image market project shared this ID without opting into a case or timeline.
+    legacy=json.loads((out/'market.canvas.json').read_text(encoding='utf-8'))
+    legacy['objects']=[o for o in legacy['objects'] if o['id']=='scene_art']
+    legacy['objects'][0].pop('parent',None)
+    legacy['settings'].pop('caseStudy')
+    legacy['settings']['workspace']['explicitRefs']=[]
+    legacy['name']='旧版晚风市集'
+    page.locator('#project-input').set_input_files({'name':'legacy.canvas.json','mimeType':'application/json',
+                                                    'buffer':json.dumps(legacy).encode()})
+    expect(page.locator('#project-name')).to_have_text(legacy['name'])
+    expect(page.locator('#example-guide')).to_be_visible()
+    expect(page.locator('#example-guide [data-act=case-study]')).to_be_hidden()
+    click(page,'media')
+    expect(page.locator('dialog [data-id=status]')).to_contain_text('按项目保存')
+    expect(page.locator('dialog .zm-body')).not_to_have_attribute('inert','')
+    expect(page.locator('dialog [data-id=strip] button')).to_have_count(0)
+    action('close')
     for scene,frames in [('exit',16),('display',24)]:
         archive=Path('docs/release/1.0/examples')/(scene+'.canvas.json')
         page.locator('#project-input').set_input_files(str(archive))
