@@ -8,7 +8,7 @@ import {storagePanel} from "./storage-panel.js";
 import {listDrafts,recoverDraft,loadProjectEntry,saveProject,listProjects,activateProject,readWorkspace,saveWorkspace} from './storage.js';
 import {icon} from './icons.js';
 import {installTooltips} from './tooltips.js';
-import {composeSelection,editableAreas,inspectImages,selectionMask,selectionPreview} from './precision.js';
+import {composeSelection,editableAreas,inspectImages,selectionMask,selectionPreview,pngBlob} from './precision.js';
 import {correctionGuide,correctionForm,mountCorrection} from './outpaint-correction.js';
 import {refreshModels,recoverRemote,localDefaultModel,vaultUnlocked,gatewayEvidence} from './remote.js';
 import {mountProviderSettings} from './provider-settings.js';
@@ -21,7 +21,7 @@ import {arrangeObjects,availableResultSpace,insertResult} from './result-placeme
 import {planLineageRoute} from './lineage.js';
 import {expansion,expandedImage,outpaintSketch,guidedImage,sketchIntent,sketchEditAreas} from './outpaint.js';
 import {materializeResult,pendingResult,upsertJob} from './job-state.js';
-import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
+import {showScenes,showCase,showLibrary,renderSketch,sketchShapes} from './library.js';
 import {examples,motionScenes,sceneFrames} from './scenes.js';
 import {openMedia,saveGeneratedVideo} from './media.js';
 import {chooseCandidates,eligible,dispatchCandidates,candidateBudgetError} from './candidates.js';
@@ -68,6 +68,7 @@ app.innerHTML=`
 <section class="composer" id="composer" aria-label="AI 指令面板">
  <div id="example-guide" class="example-guide" hidden>
   <div><strong id="guide-task"></strong><p id="guide-instruction"></p></div>
+  <button type="button" class="secondary-btn compact" data-act="case-study" hidden>制作过程</button>
   <button type="button" class="secondary-btn compact" data-act="example-compare" hidden>对照原图</button>
   ${btn('dismiss-example-guide','x','关闭示例引导')}
  </div>
@@ -546,12 +547,44 @@ function renderExampleGuide(source,operation){
  const example=project.settings.exampleGuide===true&&examples.find(item=>item.id===project.settings.scene);
  const original=source?.id==='scene_art';
  const result=source?.sourceId==='scene_art';
- guide.hidden=!example||(!original&&!result)||operation!=='image.edit'||!!(busy||revisionDraft||documentState.recovery);
+ const study=example&&project.settings.caseStudy===1;
+ guide.hidden=!example||(!study&&((!original&&!result)||operation!=='image.edit'))||!!(busy||revisionDraft||documentState.recovery);
  if(guide.hidden)return;
+ guide.querySelector('[data-act="case-study"]').hidden=!study;
  $('#guide-task').textContent=example.lesson;
  $('#guide-instruction').textContent=result?'打开对照，查看橙色差异和保护区的像素变化。':
   model==='mock'?'点击「局部编辑」，本地模拟会在选区叠加暖色。':'核对指令和模型后，点击「局部编辑」。';
+ if(study&&!result&&(!original||operation!=='image.edit'))$('#guide-instruction').textContent='打开制作过程，查看素材、校样和交付稿。';
  $('[data-act="example-compare"]').hidden=!result;
+}
+function caseStudyMenu(){
+ const scene=examples.find(s=>s.id===project.settings.scene);
+ if(!scene||project.settings.caseStudy!==1||busy||revisionDraft||documentState.recovery)return;
+ const images=new Map(project.objects.filter(o=>o.kind==='image').map(o=>[o.id,o]));
+ const source=images.get('scene_art');
+ const candidates=source?new Set(mergeOptions(project,source).map(o=>o.id)):new Set();
+ const results=project.jobs.filter(j=>j.status==='success'&&candidates.has(j.resultId)&&images.has(j.resultId));
+ const job=results.find(j=>j.resultId===activeSource)||results.at(-1);
+ const result=images.get(job?.resultId);
+ showCase({scene,openModal,toast,images,result,initial:result?3:0,
+  related:[
+    ['修改项目约束',contextDialog],
+    scene.id==='poster'&&source?['试做海报扩画',()=>expandImage(source)]:null,
+    result?['查看任务记录',()=>{closeModal();panel='open';tab='jobs';renderInspector();}]:null,
+    scene.id==='market'?['打开动画与视频',()=>{closeModal();return mediaMenu();}]:['备份工作画布',exportProject],
+  ],
+  actions:[referenceMenu,()=>{
+    const draft=images.get('scene_draft');
+    if(draft)previewImage(draft);else toast('构图稿已从画布移除');
+  },()=>{
+    if(result)return compareVersion(result.id);
+    if(!source){toast('校样原图已从画布移除');return;}
+    closeModal();setActiveSource(source.id);selectObject(source.id);focusObject(source);requestPreview();
+  },async art=>{
+    if(art instanceof HTMLCanvasElement){
+      downloadProjectFile({blob:await pngBlob(art),suffix:'.png'},(result?.mock?'Mock · ':'')+scene.deliverable);
+    }else if(images.has('scene_proof'))saveImage(images.get('scene_proof'));
+  }]});
 }
 function renderComposer(){
  renderChips();
@@ -1027,6 +1060,7 @@ async function projectMenu(){
  <input id="rename" value="${attr(project.name)}" maxlength="120"/><button class="primary-btn" type="submit">保存</button></div></form>
  <div class="menu-divider"></div>
  <button class="menu-row" data-act="new-project">${icon('plus',18)} 新建空白画布</button>
+ ${project.settings.caseStudy===1?'<button class="menu-row" data-act="case-study">查看本案制作过程</button>':''}
  <button class="menu-row" data-act="restore-demo">${icon('grid',18)} 打开新的示例</button>
  <button class="menu-row" data-act="import-project">${icon('upload',18)} 导入项目副本</button>
  <button class="menu-row" data-act="export">${icon('download',18)} 导出当前项目</button>
@@ -1827,6 +1861,7 @@ app.addEventListener('click',e=>{
  const retry=e.target.closest('[data-retry]');if(retry){retryJob(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
  const a=e.target.closest('[data-act]');if(!a)return;if(a.classList.contains('modal-backdrop')&&e.target!==a)return;switch(a.dataset.act){
   case 'examples':case 'empty-examples':showScenes({openModal,newProject,toast});break;
+  case 'case-study':caseStudyMenu();break;
   case 'dismiss-example-guide':commit(p=>{delete p.settings.exampleGuide;},{undoable:false});$('#prompt').focus();break;
   case 'example-compare':void compareVersion(activeSource);break;
   case 'retry-save':void persist().catch(()=>{});break;
@@ -1925,7 +1960,8 @@ function libraryMenu(){
 async function mediaMenu(){
  if(documentState.recovery||revisionDraft){toast('请先另存可编辑副本或退出修订');return;}
  if(busy?.video){toast('请等待视频保存或先停止任务');return;}
- const scene=motionScenes.find(item=>item.id===project.settings.scene);
+ const motionId=project.settings.caseStudy===1&&project.settings.scene==='market'?'display':project.settings.scene;
+ const scene=motionScenes.find(item=>item.id===motionId);
  const state=documentState;
  await openMedia({projectId:project.id,images:project.objects.filter(o=>o.kind==='image'),
   seedFrames:scene?()=>sceneFrames(scene):undefined,

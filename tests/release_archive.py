@@ -83,7 +83,7 @@ def main():
             assert revision == subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         env.update(PORT="0", ZENO_DATA_DIR=str(folder / "workspace"), ZENO_MAX_PAID_CALLS="0", PYTHONUTF8="1")
         start_from_archive(root, folder, env)
-        subprocess.run([sys.executable, "tests/browser_release_gate.py", "ReleaseGate.test_readme"],
+        subprocess.run([sys.executable, "tests/browser_release_gate.py", "ReleaseGate.test_readme", "ReleaseGate.test_case_study"],
                        cwd=root, env=env, check=True)
     print(f"Verified {archive.name} at {revision}, SHA-256 {digest}")
 

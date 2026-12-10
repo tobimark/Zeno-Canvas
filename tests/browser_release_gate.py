@@ -526,6 +526,36 @@ class ReleaseGate(unittest.TestCase):
                 self.action("undo")
                 expect(p.locator(".kind-image")).to_have_count(count)
 
+    def test_case_study(self):
+        self.start()
+        page = self.page
+        self.action("examples")
+        page.locator("[data-scene=room]").click()
+        page.locator('[data-step="3"]').click()
+        expect(page.locator(".case-reader figcaption")).to_contain_text("预置样张")
+        page.locator("[data-case-action]").click()
+        expect(page.locator("[data-obj=scene_art]")).to_be_visible()
+        before = self.backup()
+        self.assertEqual(before["jobs"], [])
+        self.action("run")
+        expect(page.locator(".result-badge")).to_have_count(1)
+        self.action("example-compare")
+        expect(page.locator("#compare-stats")).to_contain_text("0 个保护像素变化")
+        page.keyboard.press("Escape")
+        self.action("case-study")
+        expect(page.locator(".case-reader figcaption")).to_contain_text("Mock")
+        with page.expect_download() as downloaded:
+            page.locator("[data-case-action]").click()
+        png = downloaded.value.path().read_bytes()
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(tuple(int.from_bytes(png[i:i+4], "big") for i in [16, 20]), (960, 1120))
+        page.keyboard.press("Escape")
+        after = self.backup()
+        self.assertEqual(before["objects"], after["objects"][:len(before["objects"])])
+        self.assertEqual(after["jobs"][-1]["request"]["referenceIds"], ["scene_ref"])
+        page.reload()
+        expect(page.locator(".result-badge")).to_have_count(1)
+
     def test_readme(self):
         self.start()
         p = self.page
