@@ -880,7 +880,10 @@ function finishPointer(event){
     if(child.kind!=='frame'&&child.x>=object.x&&child.y>=object.y&&child.x+child.w<=object.x+object.w&&child.y+child.h<=object.y+object.h)child.parent=object.id;
    }
    candidate.objects.push(object);
-  },{after:()=>{selectCreated(object);setTool('select');}});
+  },{after:()=>{
+   selectCreated(object);
+   if(object.kind!=='stroke')setTool('select');
+  }});
   return;
  }
  if(p.geometry?.size){
@@ -1959,7 +1962,7 @@ window.addEventListener('keydown',e=>{
   if($('#modal-root').children.length)closeModal();
   else if(pointer)cancelPointer();
   else if(revisionDraft)cancelRevision();
-  else if(tool==='annotate'){setTool('select');render();}
+  else if(tool==='annotate'||tool==='stroke'){setTool('select');render();}
   else{selection.clear();if(!targetPinned)setActiveSource(null);render();save();}
   return;
  }

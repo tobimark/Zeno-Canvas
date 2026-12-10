@@ -363,6 +363,36 @@ class ReleaseGate(unittest.TestCase):
         expect(p.locator("#toast")).to_contain_text("无效绘图路径")
         self.assertEqual(self.backup()["id"], current["id"])
 
+    def test_brush_stays_active_between_strokes(self):
+        self.start()
+        p = self.page
+        brush = p.get_by_role("button", name="画笔", exact=True)
+        select = p.get_by_role("button", name="选择", exact=True)
+        strokes = p.locator("#viewport .kind-stroke")
+        brush.click()
+        for count, path in enumerate([[(226, 208), (300, 154), (374, 208)],
+                                      [(253, 210), (253, 280), (347, 280), (347, 210)]], start=1):
+            p.mouse.move(*path[0])
+            p.mouse.down()
+            for point in path[1:]:
+                p.mouse.move(*point, steps=6)
+            p.mouse.up()
+            expect(strokes).to_have_count(count)
+            expect(brush).to_have_attribute("aria-pressed", "true")
+
+        p.keyboard.press("Control+z")
+        expect(strokes).to_have_count(1)
+        p.keyboard.press("Control+Shift+z")
+        expect(strokes).to_have_count(2)
+        expect(brush).to_have_attribute("aria-pressed", "true")
+        p.screenshot(path=str(OUT / "brush-stays-active.png"), animations="disabled")
+        p.keyboard.press("Escape")
+        expect(select).to_have_attribute("aria-pressed", "true")
+        p.keyboard.press("p")
+        expect(brush).to_have_attribute("aria-pressed", "true")
+        p.keyboard.press("v")
+        expect(select).to_have_attribute("aria-pressed", "true")
+
     def test_control_layout(self):
         self.start()
         p = self.page
