@@ -97,6 +97,7 @@ export function branchFromRevision(draft, position) {
     ...structuredClone(source),...position,id:uid('img'),parent:undefined,
     restoredFrom:source.id,title:(source.title||'图像')+' · 修订分支'
   };
+  delete branch.outpaintInput;
   if(draft.useHistoricalContext) branch.revisionContext=draft.request.creativeContext??'';
   else delete branch.revisionContext;
   return branch;

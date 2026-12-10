@@ -48,6 +48,23 @@ test('archived versions remain available after canvas deletion, with safe size-c
   assert.throws(() => validateProject(project), /无效图片/);
 });
 
+test('outpaint source links never align opposite expansions for pixel merges', () => {
+  const project = demoProject();
+  const original = project.objects.find(object => object.id === 'source');
+  const left = {...original,id:'expanded-left',sourceId:original.id,outpaintInputId:'input-left',pixelWidth:1200};
+  const right = {...left,id:'expanded-right',outpaintInputId:'input-right'};
+  const edit = {...left,id:'expanded-left-edit',sourceId:left.id};
+  delete edit.outpaintInputId;
+  const draft = {...left,id:'prepared-draft',outpaintAreaId:'strip'};
+  delete draft.outpaintInputId;
+  rememberVersion(project,{...draft,id:'input-left',outpaintInput:true});
+  rememberVersion(project,{...draft,id:'input-right',outpaintInput:true});
+  project.objects.push(left,right,edit,draft);
+  assert.deepEqual(mergeOptions(project,left).map(object=>object.id),['expanded-left-edit']);
+  assert.deepEqual(mergeOptions(project,right),[]);
+  assert.deepEqual(mergeOptions(project,draft),[]);
+});
+
 test('OpenAI contract uses source first and multipart alpha mask, Seedream uses single-output reference JSON', () => {
   const edit = {...base,operation:'image.edit',transportSize:[1024,1024],bindings:[{region:[.1,.2,.3,.4],intent:'Warm the chair'}]};
   const mapped = mapUpstream({...edit,model:'openai'},providers.openai,[png,png],png);

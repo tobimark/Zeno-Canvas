@@ -290,6 +290,125 @@ class ReleaseGate(unittest.TestCase):
         }""", by_id[draft_id]["src"])
         self.assertTrue(edge_matches)
 
+    def test_outpaint_default_lineage(self):
+        self.start()
+        p = self.page
+        fresh_example(p)
+        count = p.locator(".kind-image").count()
+        form = p.locator("#expand-form")
+        source = p.locator('[data-obj="source"]')
+        original = self.backup()
+
+        def generate(source_id, expected_count, instruction=""):
+            self.action("fit")
+            p.locator(f'[data-obj="{source_id}"]').click()
+            self.action("expand-image")
+            form.locator("[name=instruction]").fill(instruction)
+            form.locator('[value="generate"]').click()
+            expect(form).to_have_count(0)
+            expect(p.locator(".kind-image")).to_have_count(expected_count, timeout=16000)
+            result = p.locator(".kind-image.selected").filter(has=p.locator(".result-badge"))
+            expect(result).to_have_count(1)
+            expect(result).to_contain_text("扩画版本")
+            result_id = result.get_attribute("data-obj")
+            expect(p.locator(f'.relation[data-result="{result_id}"]')).to_have_count(1)
+            expect(p.locator(".kind-image").filter(has_text="扩画底图")).to_have_count(0)
+            return result_id
+
+        first = generate("source", count + 1)
+        self.action("image-inspector")
+        p.locator(f'[data-compare="{first}"]').click()
+        expect(p.get_by_role("dialog").locator("figcaption").first).to_have_text("扩画底图")
+        expect(p.locator("#compare-stats")).to_have_text(
+            "158,400 个变化像素 · 633,600 个保护像素 · 0 个保护像素变化"
+        )
+        p.keyboard.press("Escape")
+        self.action("undo")
+        expect(p.locator(".kind-image")).to_have_count(count)
+        self.action("redo")
+        expect(p.locator(f'[data-obj="{first}"]')).to_be_visible()
+        second = generate("source", count + 2, "让窗外的海岸向右延伸")
+        third = generate(first, count + 3, "继续延伸海岸")
+        expect(p.locator("#save-state")).to_have_text("本地保存")
+
+        p.reload()
+        expect(p.locator("#save-state")).to_have_text("本地保存")
+        self.action("fit")
+        source.click()
+        for result_id in (first, second):
+            expect(p.locator(f'.relation[data-result="{result_id}"]')).to_have_class(re.compile(r"\bactive\b"))
+        expect(p.locator(f'.relation[data-result="{third}"]')).not_to_have_class(re.compile(r"\bactive\b"))
+        p.screenshot(path=str(OUT / "outpaint-direct-lineage.png"), animations="disabled")
+        saved = self.backup()
+        objects = {o["id"]: o for o in saved["objects"]}
+        self.assertEqual(len(objects), len(original["objects"]) + 3)
+        self.assertEqual(objects["source"], next(o for o in original["objects"] if o["id"] == "source"))
+        jobs = {j["resultId"]: j for j in saved["jobs"] if j.get("resultId")}
+        for result_id, source_id in [(first, "source"), (second, "source"), (third, first)]:
+            with self.subTest(result=result_id):
+                result, parent = objects[result_id], objects[source_id]
+                self.assertEqual(result["sourceId"], source_id)
+                self.assertEqual((result["pixelWidth"], result["pixelHeight"]),
+                                 (round(parent["pixelWidth"] * 1.25), parent["pixelHeight"]))
+                request = jobs[result_id]["request"]
+                self.assertEqual(request["outpaintSourceId"], source_id)
+                self.assertNotIn(request["sourceId"], objects)
+                draft = saved["versions"][request["sourceId"]]
+                self.assertEqual((draft["pixelWidth"], draft["pixelHeight"]),
+                                 (result["pixelWidth"], result["pixelHeight"]))
+                self.assert_original_pixels(parent["src"], result["src"])
+
+    def test_outpaint_cancel_and_recover_settings(self):
+        self.start()
+        p = self.page
+        fresh_example(p)
+        original = self.backup()
+        count = p.locator(".kind-image").count()
+        form = p.locator("#expand-form")
+        self.action("expand-image")
+        form.get_by_role("button", name="取消").click()
+        expect(p.locator(".kind-image")).to_have_count(count)
+
+        self.action("expand-image")
+        form.locator("[name=side]").select_option("left")
+        form.locator("[name=amount]").select_option(".50")
+        form.locator("[name=instruction]").fill("画一盏暖色落地灯")
+        form.locator('[data-sketch-tool="rect"]').click()
+        canvas = form.locator("canvas")
+        box = canvas.bounding_box()
+        p.mouse.move(box["x"] + box["width"] * .15, box["y"] + box["height"] * .35)
+        p.mouse.down()
+        p.mouse.move(box["x"] + box["width"] * .40, box["y"] + box["height"] * .62, steps=4)
+        p.mouse.up()
+        sketch = canvas.evaluate("canvas=>canvas.toDataURL()")
+        undo_stroke = form.get_by_role("button", name="撤销一笔")
+        expect(undo_stroke).to_be_enabled()
+        form.locator('[value="generate"]').click()
+        expect(p.locator("#effective-operation")).to_have_text("停止")
+        self.action("run")
+        expect(p.locator("#effective-operation")).not_to_have_text("停止")
+        expect(p.locator(".kind-image")).to_have_count(count)
+        expect(p.locator("#save-state")).to_have_text("本地保存")
+        p.reload()
+        expect(p.locator("#save-state")).to_have_text("本地保存")
+        snapshot = self.backup()
+        job = next(item for item in snapshot["jobs"] if item["request"]["prompt"] == "画一盏暖色落地灯")
+        self.assertEqual(job["status"], "cancelled")
+        self.assertEqual(snapshot["objects"], original["objects"])
+        self.assertEqual(len(snapshot["jobs"]), len(original["jobs"]) + 1)
+        if not p.locator('[data-tab="jobs"]').is_visible():
+            self.action("panel")
+        p.locator('[data-tab="jobs"]').click()
+        p.locator(f'[data-retry="{job["id"]}"]').click()
+        expect(form.locator("[name=side]")).to_have_value("left")
+        expect(form.locator("[name=amount]")).to_have_value(".50")
+        expect(form.locator("[name=instruction]")).to_have_value("画一盏暖色落地灯")
+        expect(undo_stroke).to_be_enabled()
+        self.assertEqual(canvas.evaluate("canvas=>canvas.toDataURL()"), sketch)
+        p.screenshot(path=str(OUT / "outpaint-retry-settings.png"), animations="disabled")
+        form.get_by_role("button", name="取消").click()
+        expect(p.locator(".kind-image")).to_have_count(count)
+
     def test_manual_outpaint_position(self):
         self.start()
         p=self.page
@@ -396,6 +515,8 @@ class ReleaseGate(unittest.TestCase):
                 expect(p.locator(".kind-image")).to_have_count(count + 1)
                 draft_id = p.locator(".kind-image.selected").get_attribute("data-obj")
                 draft = next(o for o in self.backup()["objects"] if o["id"] == draft_id)
+                self.assertEqual(draft["sourceId"], "source")
+                expect(p.locator(f'.relation[data-result="{draft_id}"]')).to_have_count(1)
                 w, h = dimensions
                 self.assertEqual((draft["pixelWidth"], draft["pixelHeight"]), dimensions)
                 area, = draft["annotations"]

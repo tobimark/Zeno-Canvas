@@ -215,7 +215,7 @@ export function guidedImage(image, request) {
   return canvas;
 }
 
-export function outpaintSketch(canvas, undo, tools) {
+export function outpaintSketch(canvas, undo, tools, initialPaths=[]) {
   // Store points relative to the source image so changing the extension keeps
   // the guide attached to the same features, including across the seam.
   const strokes = [];
@@ -281,6 +281,11 @@ export function outpaintSketch(canvas, undo, tools) {
   };
   undo.onclick = () => { if (active == null) { strokes.pop(); redraw(); } };
   return {get strokes() { return visiblePaths; }, update(next) {
+    if (!layout) {
+      for (const path of initialPaths) strokes.push(path.map(p => ({
+        x:p.x*next.width-next.imageX, y:p.y*next.height-next.imageY
+      })));
+    }
     layout = next;
     const {x, y, w, h} = layout.strip;
     Object.assign(strip.style, {

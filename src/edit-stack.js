@@ -24,6 +24,10 @@ function rootOf(project, object) {
   while (object) {
     if (visited.has(object.id)) return null;
     visited.add(object.id);
+    // Equal-sized expansions on opposite sides have different pixel origins.
+    if (!object.restoredFrom && (object.outpaintInputId || object.outpaintAreaId)) {
+      return object.outpaintInputId || object.id;
+    }
     const parent = object.restoredFrom || object.sourceId;
     if (!parent) return object.id;
     object = canvasVersion(project,parent);
@@ -33,7 +37,7 @@ function rootOf(project, object) {
 
 export function availableVersions(project) {
   return [...new Map([...Object.values(project.versions || {}),...project.objects.filter(o => o.kind === 'image')]
-    .map(object => [object.id,object])).values()];
+    .map(object => [object.id,object])).values()].filter(object=>!object.outpaintInput);
 }
 
 export function orderedVersions(project) {

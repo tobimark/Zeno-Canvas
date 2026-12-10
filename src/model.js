@@ -50,6 +50,13 @@ export function validateProject(p,{runtime=false,recovery=false,copy=true}={}){
    for(const job of p.jobs){
     if(typeof job?.id!=='string'||!job.id||!job.request||
        typeof job.request.operation!=='string'||typeof job.request.prompt!=='string')throw Error('项目任务记录无效');
+    const {sourceId,outpaintSourceId,outpaintSettings}=job.request;
+    if(outpaintSourceId!==undefined||outpaintSettings!==undefined){
+     if(job.request.operation!=='image.edit'||typeof sourceId!=='string'||!sourceId||
+        typeof outpaintSourceId!=='string'||!outpaintSourceId||outpaintSourceId.length>120||sourceId===outpaintSourceId||
+        !['left','right','top','bottom'].includes(outpaintSettings?.side)||![.1,.25,.5,1].includes(outpaintSettings?.amount)||
+        typeof outpaintSettings?.instruction!=='string'||outpaintSettings.instruction.length>1600)throw Error('无效扩画任务设置');
+    }
     if(jobIds.has(job.id))throw Error('项目包含重复的任务记录');
     jobIds.add(job.id);
     if(job?.status==='ready'||job?.output!==undefined){

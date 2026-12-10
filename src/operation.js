@@ -117,7 +117,7 @@ function addOutpaintGuide(request,model,source) {
 }
 
 function finishPlan(plan,model,annotations) {
-  const {canvasGuide,outpaintGuideReference,...wireRequest}=plan.request;
+  const {canvasGuide,outpaintGuideReference,outpaintSourceId,outpaintSettings,...wireRequest}=plan.request;
   const bindings=wireRequest.plan?.bindings;
   const prompt=providerPrompt({...wireRequest,bindings},model);
   if (prompt.length>7500) return {...plan,providerPrompt:prompt,error:'发送内容超过 7,500 字符，请缩短指令或引用文本'};

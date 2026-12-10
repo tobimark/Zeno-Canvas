@@ -16,12 +16,14 @@ export function insertResult(document,result,req){
  let obj;
  if(result.type==='image'){
   const w=Math.min(432,Math.max(180,result.width));
-  const title=({'image.merge':'合并版本','image.edit':'编辑版本','image.position':'主体位置校正'})[req.operation]||'生成图像';
+  const title=req.outpaintSourceId?'扩画版本':
+   ({'image.merge':'合并版本','image.edit':'编辑版本','image.position':'主体位置校正'})[req.operation]||'生成图像';
   const inherits=['image.edit','image.position'].includes(req.operation)&&editableAreas(req.annotations||[]).length>0;
   obj={id:uid('img'),kind:'image',title:(isMock?'Mock · ':'')+title,...pos,w,
    h:Math.max(1,w*result.height/result.width),src:result.src,pixelWidth:result.width,pixelHeight:result.height,
    annotations:inherits?inheritedAreas(req.annotations):[],
-   sourceId:result.sourceId,mock:isMock,requestId:req.id};
+   sourceId:result.sourceId,mock:isMock,requestId:req.id,
+   ...(req.outpaintSourceId&&{outpaintInputId:req.sourceId})};
   document.objects.push(obj);rememberVersion(document,obj);
  }else if(result.type==='text'){
   obj={id:uid('text'),kind:'text',title:result.title,text:result.text,...pos,w:355,h:225,mock:isMock,requestId:req.id};

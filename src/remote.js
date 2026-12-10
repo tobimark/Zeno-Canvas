@@ -128,7 +128,7 @@ function wait(ms) {
 
 export async function executeRemote(request, {objects, signal, onEvent, onSubmitted, assetOutput=false}, model) {
   const input = objects.find(o => o.id === request.sourceId && o.kind === 'image');
-  const {target, canvasGuide, outpaintGuideReference, ...canonical} = request;
+  const {target, canvasGuide, outpaintGuideReference, outpaintSourceId, outpaintSettings, ...canonical} = request;
   const body = {...canonical, imageAssets:[], ...(model.managed
     ? {routeRevision:model.routeRevision,grantId:model.grantId,canvasAccess:model.canvasAccess}
     : {approved:true})};

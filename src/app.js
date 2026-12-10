@@ -1,4 +1,4 @@
-import {demoProject,emptyProject,exceedsProjectLimits,MAX_OBJECTS,clone,uid,bounds,descendants,groupObjects,deleteObjects,makeHistory,clamp,safeImage} from './model.js';
+import {demoProject,emptyProject,exceedsProjectLimits,MAX_OBJECTS,MAX_VERSIONS,clone,uid,bounds,descendants,groupObjects,deleteObjects,makeHistory,clamp,safeImage} from './model.js';
 import {addAsset,readInlineAsset,retainAssetURLs,assetForURL,knownCanvasImage} from './assets.js';
 import {prepareProject} from './project-file.js';
 import {exportBundle,importBundle} from './project-bundle.js';
@@ -138,9 +138,8 @@ function documentSnapshot(document=project){
  const {view:parsedView,...editor}=current;
  return {...document,settings:{...document.settings,workspace:editor}};
 }
-function effectiveContext(){
+function effectiveContext(source=getDisplayObject(activeSource)){
  if(revisionDraft?.useHistoricalContext)return revisionDraft.request.creativeContext??'';
- const source=getDisplayObject(activeSource);
  if(source?.revisionContext!==undefined)return source.revisionContext;
  const context=project.settings.creativeContext;
  // A lesson's preselected sofa/wave instructions belong to its original image.
@@ -621,18 +620,21 @@ function renderInspector(){
 }
 function versionProvenance(version){
  const job=findEdit(project,version);
- const source=canvasVersion(project,job?.request.sourceId||version.sourceId);
+ const source=canvasVersion(project,job?.request.outpaintSourceId||job?.request.sourceId||version.sourceId);
  const donor=job?.request.operation==='image.merge'&&canvasVersion(project,job.request.referenceIds?.[0]);
  if(!source&&!version.sourceId)return '';
  const title=source?.title||'历史版本';
  return donor?`底图 ${title} · 合入 ${donor.title}`:`源自 ${title}`;
+}
+function canCompareVersion(image){
+ return image.sourceId&&(!image.outpaintAreaId||findEdit(project,image));
 }
 function inspectorContent(image){
  if(tab==='objects')return project.objects.map(o=>`<button class="object-row ${selection.has(o.id)?'active':''}" data-focus="${attr(o.id)}">
  ${o.kind==='image'?`<img src="${attr(o.src)}" alt=""/>`:icon(o.kind==='frame'?'frame':o.kind==='note'?'note':'text',16)}
  <span>${esc(o.title||o.kind)}</span>${o.mock?'<small>MOCK</small>':''}</button>`).join('')||'<p class="muted">暂无对象</p>';
  if(tab==='jobs')return project.jobs.slice().reverse().map(j=>`<div class="job-row"><div>
- <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','video.generate':'图生视频','image.merge':'合并版本','image.position':'主体位置校正','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
+ <strong>${esc(j.request.outpaintSourceId?'扩画':({ 'image.generate':'图像生成','image.edit':'局部编辑','video.generate':'图生视频','image.merge':'合并版本','image.position':'主体位置校正','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
  <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败',unknown:'状态未知',ready:'待放置','awaiting-result':'待取回'})[j.status]||'未知')}</span></div>
  <p>${esc(j.request.prompt)}</p><small>${esc(j.request.target?.upstreamModel||j.request.model)}${j.evidence==='fixture'?' · 本地测试':''}</small>
  ${j.error?`<p>${esc(j.error)}</p>`:''}
@@ -649,14 +651,14 @@ function inspectorContent(image){
  <button class="object-row ${selection.has(o.id)?'active':''}" data-version="${attr(o.id)}" ${selection.has(o.id)?'aria-current="true"':''}><img src="${attr(o.src)}" alt=""/>
  <span>${number?`<span class="version-number">V${number}</span> `:''}${esc(o.title)}${getObject(o.id)?'':' <small>归档</small>'}
  ${o.sourceId?`<small>${esc(versionProvenance(o))}</small>`:''}</span></button>
- ${o.sourceId?`<button class="text-btn" data-compare="${attr(o.id)}" title="${record?.createdAt?attr(new Date(record.createdAt).toLocaleString()):'编辑对照'}">对照</button>`:''}</div>`).join('')||'<p class="muted">暂无图像版本</p>';
+ ${canCompareVersion(o)?`<button class="text-btn" data-compare="${attr(o.id)}" title="${record?.createdAt?attr(new Date(record.createdAt).toLocaleString()):'编辑对照'}">对照</button>`:''}</div>`).join('')||'<p class="muted">暂无图像版本</p>';
  const annotations=image.annotations||[];
  const hasRegions=editableAreas(annotations).length>0;
  const preview=hasRegions&&coveragePreview?.id===image.id?coveragePreview:null;
  const counts=preview?.result;
  return `<div class="image-inspector"><strong>${esc(image.title)}</strong><small>${image.pixelWidth} × ${image.pixelHeight}</small>${btn('rename-image','edit','重命名图像')}</div>
  ${revisionDraft?'':`<div class="row-actions"><button class="secondary-btn compact" data-act="target-image">设为目标</button>
- ${image.sourceId?`<button class="secondary-btn compact" data-compare="${attr(image.id)}">编辑对照</button>`:''}
+ ${canCompareVersion(image)?`<button class="secondary-btn compact" data-compare="${attr(image.id)}">编辑对照</button>`:''}
  ${correctionButton(image)}</div>`}
  <div class="section-label">图像选区<span class="count">${annotations.length}</span></div>
  <p class="selection-guide">${hasRegions?'仅修改编辑区。保护区优先，区外像素由本机保留。':'在图片上圈出要修改的范围。点和箭头只标明位置。'}</p>
@@ -1062,12 +1064,15 @@ function requestNow(){
  const canvasObjects=revisionDraft?.source?[revisionDraft.source]:project.objects;
  return buildRequest({prompt:prompt.trim(),mode,model,objects:contexts(),canvasObjects,sourceId:activeSource,ratio,explicit:true,creativeContext:effectiveContext()});
 }
-function planNow(){
- const request=requestNow();
- const selected=MODELS.find(item=>item.id===model);
+function planRequest(request,source){
+ const selected=MODELS.find(item=>item.id===request.model);
  if(selected?.managed)request.target={channelLabel:selected.channelLabel,host:selected.host,upstreamModel:selected.upstreamModel,
   profileId:selected.profileId,revision:selected.routeRevision};
- return buildOperationPlan(request,selected,getDisplayObject(request.sourceId));
+ return buildOperationPlan(request,selected,source);
+}
+function planNow(){
+ const request=requestNow();
+ return planRequest(request,getDisplayObject(request.sourceId));
 }
 let previewReq=null;
 function requestPreview(request,billing){
@@ -1248,17 +1253,22 @@ function deleteSelected(){
  }});
 }
 function taskAssets(request) {
- const ids=new Set([request.sourceId,...(request.referenceIds||[])]);
+ const ids=new Set([request.sourceId,request.outpaintSourceId,...(request.referenceIds||[])]);
  return [...ids].map(id=>canvasVersion(project,id)).filter(Boolean);
 }
+function sameTaskSource(a,b){
+ if(!a.outpaintSourceId&&!b.outpaintSourceId)return a.sourceId===b.sourceId;
+ return a.outpaintSourceId===b.outpaintSourceId&&a.outpaintSettings?.side===b.outpaintSettings?.side&&
+  a.outpaintSettings?.amount===b.outpaintSettings?.amount&&JSON.stringify(a.canvasGuide?.paths)===JSON.stringify(b.canvasGuide?.paths);
+}
 let checkingModel=false;
-async function run(){
+async function run(outpaint){
  if(busy){busy.controller.abort();return;}
  if(switching||checkingModel)return;
  if(documentState.recovery){toast('请先另存可编辑副本');return;}
  if(revisionDraft){toast('请先应用或取消修订草稿');return;}
- if(!prompt.trim()){showComposer();toast('请输入任务指令');return;}
- const plan=planNow();
+ if(!outpaint&&!prompt.trim()){showComposer();toast('请输入任务指令');return;}
+ const plan=outpaint?planRequest(outpaint.request,outpaint.input):planNow();
  const req=plan.request;
  const clickedModel=MODELS.find(item=>item.id===req.model);
  let selected=clickedModel;
@@ -1270,6 +1280,7 @@ async function run(){
   let available;
   try{available=await updateModels();}catch{toast('本机网关暂不可用');return;}
   finally{checkingModel=false;}
+  if(outpaint&&!outpaint.current())return;
   if(documentAtClick!==documentState||projectAtClick!==project||switching||busy||revisionDraft||
    inputAtClick!==JSON.stringify([workspace(),[...selection]])){
    toast('指令或画布已变更，请核对后重新执行。');
@@ -1283,21 +1294,30 @@ async function run(){
    return;
   }
  }
- if(!selected){if(!vaultUnlocked()&&req.model.startsWith('m-'))settingsMenu();toast('原渠道不可用，请解锁或重新选择');return;}
+ if(!selected){if(!outpaint&&!vaultUnlocked()&&req.model.startsWith('m-'))settingsMenu();toast('原渠道不可用，请解锁或重新选择');return;}
  if(plan.error){toast(plan.error);return;}
  if(!selected.ready||selected.managed&&!selected.createOperations?.includes(req.operation)){
-  if(selected.managed)settingsMenu({bindingId:selected.id,page:selected.grantId?'grants':'channels'});
-  else settingsMenu();
+  if(!outpaint){
+   if(selected.managed)settingsMenu({bindingId:selected.id,page:selected.grantId?'grants':'channels'});
+   else settingsMenu();
+  }
   toast(selected.blockedReason||'请选择已启用且已授权此操作的模型');return;
  }
  if(project.objects.length>=MAX_OBJECTS&&!['layout','video.generate'].includes(req.operation)){toast('项目已达到对象上限，请先移除对象');return;}
+ if(outpaint){
+  const versions=project.versions||{};
+  const required=Object.hasOwn(versions,outpaint.source.id)?2:3;
+  if(Object.keys(versions).length+required>MAX_VERSIONS){
+   toast('项目版本空间不足，无法保存本次扩画。');return;
+  }
+ }
  if(req.model!=='mock'){
   const unfinished=project.jobs.some(job=>['unknown','ready','awaiting-result'].includes(job.status)&&job.request.model===req.model&&
-   job.request.sourceId===req.sourceId&&job.request.operation===req.operation&&job.request.prompt===req.prompt);
+   sameTaskSource(job.request,req)&&job.request.operation===req.operation&&job.request.prompt===req.prompt);
   if(unfinished){panel='open';tab='jobs';renderInspector();toast('相同指令已有待处理的任务，请先查询或放置原任务结果。');return;}
   if(selected.remaining<=0){toast('网关授权调用次数已用完');return;}
   if(req.operation==='image.edit'){
-   const target=getObject(req.sourceId);
+   const target=outpaint?.input||getObject(req.sourceId);
    const mask=selectionMask(req.annotations,target.pixelWidth,target.pixelHeight);
    const rgba=mask.getContext('2d').getImageData(0,0,mask.width,mask.height).data;
    mask.width=0;
@@ -1305,12 +1325,13 @@ async function run(){
   }
   if(!selected.managed){
    const scope=req.operation==='image.edit'
-    ?`「${getObject(req.sourceId).title||'图像'}」 · ${plan.areaCount} 个编辑区，保护其余像素。\n`:'';
+    ?`「${(outpaint?.source||getObject(req.sourceId)).title||'图像'}」 · ${plan.areaCount} 个编辑区，保护其余像素。\n`:'';
    const reserve=money(selected.reserve,selected.currency);
    if(!confirm(`${operationLabels[req.operation]}\n${scope}将向 ${selected.provider} 发送指令和 ${req.referenceIds.length+(req.sourceId?1:0)} 张图片。\n本机预留 ${reserve}，实际费用以供应商账单为准。继续？`))return;
   }
  }
- const snapshot=clone(taskAssets(req));
+ const snapshot=clone(outpaint?[outpaint.input,outpaint.source]:taskAssets(req));
+ if(outpaint)closeModal();
  await performJob({id:uid('job'),createdAt:Date.now(),request:req,status:'running'},snapshot,false,selected);
 }
 function auditResult(record,output,assets,follow){
@@ -1331,6 +1352,11 @@ function auditResult(record,output,assets,follow){
   if(!object||!follow||revisionDraft||pointer||$('.modal'))return;
   selectCreated(object,hasInheritedEdit(object));
   if(object.kind==='image')mode=hasInheritedEdit(object)?'image.edit':'auto';
+  if(record.request.outpaintSourceId){
+   model=record.request.model;ratio='auto';expanded=true;explicitRefs.clear();
+   prompt=record.request.outpaintSettings?.instruction||record.request.prompt;
+   $('#prompt').value=prompt;
+  }
   setTool('select');
   // The committed document is now selected; render again after positioning.
   focusObject(object);
@@ -1368,9 +1394,11 @@ function placeReady(job){
 }
 async function copyReady(job){
  if(busy||revisionDraft||!job?.output)return;
- const objects=taskAssets(job.request).map(object=>({...clone(object),parent:undefined}));
+ const assets=taskAssets(job.request).map(object=>({...clone(object),parent:undefined}));
+ const objects=assets.filter(object=>!object.outpaintInput);
  const snapshot={...emptyProject(),name:project.name+' · 任务结果',objects,jobs:[clone(job)],
-  settings:{...project.settings,workspace:{...workspace(),activeSource:job.request.sourceId}}};
+  settings:{...project.settings,workspace:{...workspace(),activeSource:job.request.outpaintSourceId||job.request.sourceId}}};
+ for(const asset of assets)if(asset.outpaintInput)rememberVersion(snapshot,asset);
  const current=documentState;
  await newProject(snapshot);
  if(documentState!==current)placeReady(project.jobs.find(record=>record.id===job.id));
@@ -1481,7 +1509,10 @@ async function performJob(initial,objects,recovering=false,selected,group){
   Object.assign(job,{status:error.name==='AdmissionUnknown'?'unknown':cancelled?'cancelled':'error',
     error:cancelled?(paid?'本地已停止等待，远端执行与费用未知':'已停止'):(error.message||'执行失败'),
     billing:error.billing||job.billing,durationMs:Date.now()-job.createdAt});
-  commit(candidate=>upsertJob(candidate,job),{background:true,undoable:false});
+  commit(candidate=>{
+   if(req.outpaintSourceId)for(const image of objects)rememberVersion(candidate,image);
+   upsertJob(candidate,job);
+  },{background:true,undoable:false});
   toast(job.error);
  }finally{
   if(!group){
@@ -1540,9 +1571,9 @@ function adjacentPosition(){
  const edge=bounds(project.objects);
  return {x:project.objects.length?edge.x+edge.w+65:70,y:project.objects.length?edge.y+26:50};
 }
-function expandImage(image){
+function expandImage(image,retry){
  if(image?.kind!=='image')return;
- if(busy||switching||revisionDraft||documentState.recovery){toast('请先结束当前操作，再扩画');return;}
+ if(busy||checkingModel||switching||revisionDraft||documentState.recovery){toast('请先结束当前操作，再扩画');return;}
  if(!openModal('扩画',`<form id="expand-form"><fieldset>
   <div class="expand-layout"><div class="expand-options">
    <label>扩画方向<select name="side"><option value="right">向右</option><option value="left">向左</option><option value="top">向上</option><option value="bottom">向下</option></select></label>
@@ -1566,15 +1597,22 @@ function expandImage(image){
  const side=form.elements.side, amount=form.elements.amount;
  const generate=form.querySelector('[value=generate]'), prepare=form.querySelector('[value=prepare]'), dimensions=$('#expand-dimensions');
  const picker=form.elements.editModel;
+ if(retry){
+  side.value=retry.side;
+  amount.value=[...amount.options].find(option=>Number(option.value)===retry.amount)?.value||amount.value;
+  form.elements.instruction.value=retry.instruction;
+ }
  for(const option of $('#model').options){
   const item=MODELS.find(m=>m.id===option.value);
   if(item?.ready&&item.remaining!==0&&(item.managed?item.createOperations:item.operations)?.includes('image.edit'))
    picker.add(new Option(option.text,item.id));
  }
- picker.value=[...picker.options].some(o=>o.value===model)?model:'mock';
+ const preferred=retry?.model||model;
+ picker.value=[...picker.options].some(o=>o.value===preferred)?preferred:'mock';
  picker.onchange=()=>{generate.textContent=picker.value==='mock'?'本地模拟扩画':'生成扩画';};
  picker.onchange();
- const sketch=outpaintSketch(preview.querySelector('canvas'),form.querySelector('[data-undo-sketch]'),form.querySelector('.expand-draw-tools'));
+ const sketch=outpaintSketch(preview.querySelector('canvas'),form.querySelector('[data-undo-sketch]'),
+  form.querySelector('.expand-draw-tools'),retry?.paths);
  const state=documentState;
  const update=()=>{
   const layout=expansion(image.pixelWidth,image.pixelHeight,side.value,Number(amount.value));
@@ -1598,7 +1636,7 @@ function expandImage(image){
   if(prepare.disabled||form.querySelector('fieldset').disabled)return;
   const layout=update(), direction=side.selectedOptions[0].text;
   const {width,height,strip}=layout;
-  const current=()=>form.isConnected&&state===documentState&&getObject(image.id)?.src===image.src;
+  const current=()=>form.isConnected&&state===documentState&&canvasVersion(project,image.id)?.src===image.src;
   form.querySelector('fieldset').disabled=true;
   try{
    const original=await loadImage(image.src);
@@ -1613,6 +1651,7 @@ function expandImage(image){
    const draft={
     id:uid('img'),kind:'image',title:`${(image.title||'图片').slice(0,104)} · 扩画底图`,src,
     ...adjacentPosition(),w:displayWidth,h:displayWidth*height/width,pixelWidth:width,pixelHeight:height,
+    sourceId:image.id,
     outpaintSketchPaths:strokes,
     annotations:[{id:uid('anno'),type:'rect',role:'edit',
      intent:`${direction}扩画，重绘新增的整条区域。沿接缝延续原图的背景、透视、图案与光影。${strokes.length?sketchIntent:'如要求添加主体，请将完整主体安排在新增区域内。'}`,
@@ -1620,17 +1659,28 @@ function expandImage(image){
    };
    draft.outpaintAreaId=draft.annotations[0].id;
    draft.annotations.push(...sketchEditAreas(strokes,draft.annotations[0],width,height));
+   const instruction=form.elements.instruction.value.trim();
+   const description=instruction||`${direction}延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。${strokes.length?'将草图按其位置、比例与轮廓细化为符合原画风格的内容。':'延续已有场景，避免引入新的独立主体或文字。'}`;
+   if(runNow){
+    draft.outpaintInput=true;
+    const request=buildRequest({prompt:description,mode:'image.edit',model:picker.value,objects:[draft],
+     canvasObjects:[draft],sourceId:draft.id,explicit:true,creativeContext:effectiveContext(draft)});
+    request.outpaintSourceId=image.id;
+    request.outpaintSettings={side:side.value,amount:Number(amount.value),instruction};
+    await run({request,input:draft,source:image,current});
+    return;
+   }
    if(commit(candidate=>{candidate.objects.push(draft);},{after:()=>{
     selectCreated(draft,true);
     mode='image.edit';ratio='auto';expanded=true;
     model=picker.value;
     explicitRefs.clear();
-    prompt=form.elements.instruction.value.trim()||`${direction}延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。${strokes.length?'将草图按其位置、比例与轮廓细化为符合原画风格的内容。':'延续已有场景，避免引入新的独立主体或文字。'}`;
+    prompt=description;
     $('#prompt').value=prompt;
    }})){
     closeModal();
     focusObject(draft);
-    if(runNow)void run();else $('#prompt').focus();
+    $('#prompt').focus();
    }
   }catch(error){if(current())toast(error.message);}
   finally{if(form.isConnected){form.querySelector('fieldset').disabled=false;update();}}
@@ -1680,9 +1730,9 @@ function correctPosition(id){
 }
 async function compareVersion(id){
  const result=canvasVersion(project,id);
- const source=canvasVersion(project,result?.sourceId);
- if(!source||!result){toast('该版本缺少源图');return;}
  const record=findEdit(project,result);
+ const source=canvasVersion(project,result?.outpaintInputId||result?.sourceId);
+ if(!source||!result){toast('该版本缺少源图');return;}
  const annotations=record?.request.annotations||[];
  const image=(src,label)=>`<img src="${attr(src)}" alt="${label}"/>`;
  openModal('编辑对照',`<div id="compare-view"><div class="compare-controls" aria-label="对照工具">
@@ -1693,7 +1743,7 @@ async function compareVersion(id){
  ${record&&record.request.operation!=='image.position'?`<button class="secondary-btn compact" data-compare-view="revise">修订选区</button>`:''}
  ${correctionButton(result)}
  <output aria-label="对照缩放"></output></div><div class="compare-grid">
- <figure><figcaption>源图</figcaption><div class="compare-viewport" tabindex="0"><div class="compare-stage">${image(source.src,'编辑前')}</div></div></figure>
+ <figure><figcaption>${result.outpaintInputId?'扩画底图':'源图'}</figcaption><div class="compare-viewport" tabindex="0"><div class="compare-stage">${image(source.src,'编辑前')}</div></div></figure>
  <figure><figcaption>${result.mock?'Mock 结果':'当前版本'}</figcaption><div class="compare-viewport" tabindex="0"><div class="compare-stage">${image(result.src,'编辑后')}</div></div></figure>
  <figure><figcaption>差异 <span class="compare-legend">橙色变化 · 蓝紫色保护</span></figcaption><div class="compare-viewport" tabindex="0">
  <div id="diff-preview" class="compare-stage">${image(result.src,'编辑后')}</div></div></figure>
@@ -1774,7 +1824,7 @@ app.addEventListener('click',e=>{
  const compare=e.target.closest('[data-compare]');if(compare){void compareVersion(compare.dataset.compare);return;}
  const recover=e.target.closest('[data-recover]');
  if(recover){const job=project.jobs.find(item=>item.id===recover.dataset.recover);if(job&&!busy)void performJob(job,clone(taskAssets(job.request)),true);return;}
- const retry=e.target.closest('[data-retry]');if(retry){restoreIntent(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
+ const retry=e.target.closest('[data-retry]');if(retry){retryJob(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
  const a=e.target.closest('[data-act]');if(!a)return;if(a.classList.contains('modal-backdrop')&&e.target!==a)return;switch(a.dataset.act){
   case 'examples':case 'empty-examples':showScenes({openModal,newProject,toast});break;
   case 'dismiss-example-guide':commit(p=>{delete p.settings.exampleGuide;},{undoable:false});$('#prompt').focus();break;
@@ -1936,6 +1986,14 @@ function restoreIntent(job){
   focusObject(source);
  }else setTool('select');
  render();
+}
+function retryJob(job){
+ const req=job?.request;
+ if(!req?.outpaintSettings){restoreIntent(job);return;}
+ const source=canvasVersion(project,req.outpaintSourceId);
+ if(!source){toast('原扩画源图已不可用');return;}
+ const input=canvasVersion(project,req.sourceId);
+ expandImage(source,{...req.outpaintSettings,model:req.model,paths:input?.outpaintSketchPaths});
 }
 function cancelRevision(){
  if(!revisionDraft)return;

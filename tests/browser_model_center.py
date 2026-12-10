@@ -22,6 +22,8 @@ def outpaint_inputs(page, url):
         (False, "一艘白帆船"), (True, "一艘白帆船"), (False, ""), (True, ""),
     ], start=1):
         fresh_example(page)
+        source_id = page.locator(".kind-image.selected").get_attribute("data-obj")
+        object_count = page.locator(".kind-image").count()
         click(page, "expand-image")
         form = page.locator("#expand-form")
         form.locator("[name=editModel]").select_option(binding)
@@ -59,7 +61,14 @@ def outpaint_inputs(page, url):
             else:
                 form.get_by_role("button", name="生成扩画", exact=True).click()
         request = submitted.value.post_data_json
-        expect(page.locator(".kind-image.selected")).to_contain_text("编辑版本", timeout=16000)
+        expect(page.locator(".kind-image.selected")).to_contain_text("扩画版本", timeout=16000)
+        result_image = page.locator(".kind-image.selected")
+        result_id = result_image.get_attribute("data-obj")
+        expect(page.locator(".kind-image")).to_have_count(object_count + 1)
+        expect(page.locator(f'[data-obj="{request["sourceId"]}"]')).to_have_count(0)
+        assert request["sourceId"] != source_id and not {"outpaintSourceId", "outpaintSettings"} & request.keys()
+        if sketch and instruction:
+            page.screenshot(path=str(OUT/"outpaint-sailboat-result.png"), animations="disabled")
         if sketch:
             assert len(set(request["imageAssets"])) == len(request["imageAssets"]) == 2
         else:
@@ -68,7 +77,10 @@ def outpaint_inputs(page, url):
             click(page, "export")
         project = json.loads(downloaded.value.path().read_bytes())
         job = next(item["request"] for item in project["jobs"] if item["request"]["id"] == request["id"])
-        stored = next(item for item in project["objects"] if item["id"] == request["sourceId"])
+        images = {item["id"]: item for item in project["objects"]}
+        assert source_id in images and images[result_id]["sourceId"] == job["outpaintSourceId"] == source_id
+        assert job["sourceId"] == request["sourceId"] and job["sourceId"] not in images
+        stored = project["versions"][job["sourceId"]]
         paths = stored.get("outpaintSketchPaths", [])
         assert len(paths) == (4 if sketch else 0)
         if sketch:
@@ -76,9 +88,9 @@ def outpaint_inputs(page, url):
             assert request["referenceIds"] == [job["outpaintGuideReference"]]
         else:
             assert not job.get("canvasGuide")
-        draft = page.locator('[data-obj="'+request["sourceId"]+'"] .image-body > img').first
-        result = page.locator(".kind-image.selected .image-body > img").first.get_attribute("src")
-        evidence = draft.evaluate("""async (img, {fit, result, job}) => {
+        result = result_image.locator(".image-body > img").first.get_attribute("src")
+        evidence = page.evaluate("""async ({draft, fit, result, job}) => {
+            const img = new Image(); img.src = draft;
             await img.decode();
             const canvas = document.createElement('canvas');
             canvas.width = img.naturalWidth;
@@ -127,7 +139,7 @@ def outpaint_inputs(page, url):
             return {baseOutlines, guideOutlines, digests, edgeContinues,protectedPixels,changedProtected,
                     betweenShapes:pixel(480,86),
                     rect:pixel(300,86), ellipse:pixel(900,86), extension:pixel(1160,280), originalRect, originalEllipse};
-        }""", {"fit":request["plan"]["fit"], "result":result, "job":job})
+        }""", {"draft":stored["src"], "fit":request["plan"]["fit"], "result":result, "job":job})
         fixture_color = "166,166,166,255"
         assert evidence["protectedPixels"] > 0 and evidence["changedProtected"] == 0, evidence
         assert evidence["edgeContinues"] and evidence["betweenShapes"] != fixture_color, evidence
@@ -143,11 +155,61 @@ def outpaint_inputs(page, url):
         assert ("按整幅草图" in prompt) == sketch
         assert ("图2" in prompt and "干净底图" in prompt) == sketch, prompt
         assert (instruction or ("将草图按其位置" if sketch else "避免引入新的独立主体")) in prompt
+    return binding
 
 
-def legacy_canvas_sketch(page, url):
+def failed_outpaint(page, url, binding):
+    """Reopen an archived sketch after a known failed submission without adding a canvas node."""
+    initial_calls = call_log(page, url)
+    fresh_example(page)
+    source_id = page.locator(".kind-image.selected").get_attribute("data-obj")
+    object_count = page.locator(".kind-image").count()
+    click(page, "expand-image")
+    form = page.locator("#expand-form")
+    form.locator("[name=editModel]").select_option(binding)
+    form.locator("[name=side]").select_option("left")
+    form.locator("[name=amount]").select_option(".50")
+    instruction = "在左边补一盏落地灯"
+    form.locator("[name=instruction]").fill(instruction)
+    canvas = form.locator("canvas")
+    box = canvas.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * .1, box["y"] + box["height"] * .2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * .2, box["y"] + box["height"] * .5, steps=8)
+    page.mouse.up()
+    sketch = canvas.evaluate("canvas => canvas.toDataURL()")
+    failure = "测试网关拒绝本轮扩画"
+    page.route(url + "/api/jobs", lambda route: route.fulfill(status=400, json={"error": failure}), times=1)
+    form.get_by_role("button", name="生成扩画", exact=True).click()
+    expect(page.locator("#toast")).to_have_text(failure)
+    expect(page.locator(".kind-image")).to_have_count(object_count)
+    if not page.locator("#inspector").is_visible():
+        click(page, "panel")
+    page.locator('#inspector [data-tab="jobs"]').click()
+    row = page.locator(".job-row").filter(has_text=instruction)
+    expect(row.locator(".job-status")).to_have_class("job-status error")
+    row.locator("[data-retry]").click()
+    expect(form).to_be_visible()
+    expect(form.locator("[name=side]")).to_have_value("left")
+    expect(form.locator("[name=amount]")).to_have_value(".50")
+    expect(form.locator("[name=instruction]")).to_have_value(instruction)
+    expect(form.locator("[name=editModel]")).to_have_value(binding)
+    expect(form.get_by_role("button", name="撤销一笔")).to_be_enabled()
+    assert canvas.evaluate("canvas => canvas.toDataURL()") == sketch
+    page.keyboard.press("Escape")
+    expect(form).to_have_count(0)
+    expect(page.locator(".kind-image")).to_have_count(object_count)
+    assert call_log(page, url) == initial_calls
+    with page.expect_download() as downloaded:
+        click(page, "export")
+    saved = json.loads(downloaded.value.path().read_bytes())
+    job = next(item for item in saved["jobs"] if item["request"]["prompt"] == instruction)
+    assert job["request"]["outpaintSourceId"] == source_id
+    assert saved["versions"][job["request"]["sourceId"]]["outpaintSketchPaths"]
+
+
+def legacy_canvas_sketch(page, url, binding):
     """Reopen a saved gray outpaint with separate brush objects, as in older workspaces."""
-    binding = page.locator("#model").input_value()
     src = page.evaluate("""() => {
         const c = document.createElement('canvas');
         c.width=400; c.height=200;
@@ -433,10 +495,11 @@ if __name__ == "__main__":
         browser = runtime.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_PATH"))
         with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as url:
             page=browser.new_page(viewport={"width":1280,"height":800}, reduced_motion="reduce")
-            outpaint_inputs(page,url)
-            legacy_canvas_sketch(page,url)
+            binding = outpaint_inputs(page,url)
+            failed_outpaint(page,url,binding)
+            legacy_canvas_sketch(page,url,binding)
             page.close()
-            print("Four outpaint paths and legacy canvas strokes verified through Seedream fixture prompts and image bytes")
+            print("Direct outpaint, failed-task retry and legacy canvas strokes passed with Seedream fixtures")
         with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as url:
             page=browser.new_page(viewport={"width":1280,"height":800}, reduced_motion="reduce")
             same_model_channels(page,url)

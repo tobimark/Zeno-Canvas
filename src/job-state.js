@@ -13,7 +13,7 @@ export function pendingResult(result, request) {
     type:'image',
     image:{id:'pending-'+request.id,kind:'image',title:'待放置的图像',x:0,y:0,w:1,h:1,annotations:[],
       src:result.src,pixelWidth:result.width,pixelHeight:result.height},
-    sourceId:result.sourceId??request.sourceId
+    sourceId:request.outpaintSourceId??result.sourceId??request.sourceId
   };
   const {type,title,text,nodes,labels,ids}=result;
   return structuredClone({type,title,text,nodes,labels,ids});
