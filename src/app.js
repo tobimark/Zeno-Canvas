@@ -363,11 +363,13 @@ function renderLinks(){
 }
 function drawLinksAtZoom(){
  lineageZoom=view.z;
+ lineageLinks.classList.toggle('overview',view.z<.55);
  lineageLinks.innerHTML=lineageRoutes.map(({id,active,atZoom})=>{
   const {path,x,y,angle}=atZoom(view.z);
   return `<g class="relation${active?' active':''}" data-result="${attr(id)}">
+   <path class="relation-outline" d="${path}"/>
    <path class="relation-line" d="${path}"/>
-   <g transform="translate(${x} ${y}) rotate(${angle})"><path class="relation-tip" d="M0 0 L-8 -4 L-8 4 Z"/></g></g>`;
+   <g transform="translate(${x} ${y}) rotate(${angle})"><path class="relation-tip" d="M0 0 L-10 -5.5 L-10 5.5 Z"/></g></g>`;
  }).join('');
 }
 function renderWorld(){

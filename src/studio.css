@@ -58,11 +58,14 @@ button { transition:background-color .14s,color .14s,box-shadow .14s,opacity .14
 #viewport.moving .canvas-object { cursor:grabbing; }
 #viewport.moving .resize-handle { visibility:hidden; }
 #viewport[data-tool=select] .kind-image:not(.selected):hover { outline:1px solid #ffffff99; outline-offset:2px; }
-.relations { color:#8d9da2; }
-.relation-line { fill:none; stroke:currentColor; stroke-width:calc(2px * var(--link-inverse)); stroke-linecap:round; }
-.relation-tip { fill:currentColor; transform:scale(var(--link-inverse)); transform-origin:0 0; }
-.relation.active { color:var(--accent); }
-.relation.active .relation-line { stroke-width:calc(2.5px * var(--link-inverse)); }
+.relations { color:#b7d7e5; --link-outline:#11171c; --link-width:3px; --link-rim:3px; --tip-scale:1; }
+.relations.overview { --link-width:3.5px; --tip-scale:1.15; }
+.relation.active { color:var(--accent); --link-width:4px; --link-rim:4px; --tip-scale:1.18; }
+.overview .relation.active { --link-width:4.5px; --tip-scale:1.35; }
+.relation-line,.relation-outline { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+.relation-line { stroke:currentColor; stroke-width:calc(var(--link-width) * var(--link-inverse)); }
+.relation-outline { stroke:var(--link-outline); stroke-width:calc((var(--link-width) + var(--link-rim)) * var(--link-inverse)); }
+.relation-tip { fill:currentColor; stroke:var(--link-outline); stroke-width:2px; stroke-linejoin:round; paint-order:stroke fill; transform:scale(calc(var(--link-inverse) * var(--tip-scale))); transform-origin:0 0; }
 .annotation-layer { filter:drop-shadow(0 1px 1px #0007); }
 .annotation-indicator,.result-badge { background:#111216dc; border:none; border-radius:5px; color:var(--ink); padding:5px 8px; top:12px; }
 .annotation-indicator { left:12px; gap:6px; }

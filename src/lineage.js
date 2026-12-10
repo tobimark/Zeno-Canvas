@@ -30,12 +30,12 @@ export function planLineageRoute(source, result, images){
   path:`M ${point(start,fromAcross)} C ${point(mid,fromAcross)} ${point(mid,toAcross)} ${point(end,toAcross)}`,
   x:row?end:toAcross,y:row?toAcross:end,angle:row?(sign>0?0:180):sign*90
  };
- // Zoom changes reuse the obstacle scan. Leave the arrow 8 pixels plus some visible shaft.
+ // Measure the gap on screen so a short connection still has a visible shaft beside its arrow.
  return zoom=>{
-  if(!blocked&&gap*zoom>=12)return direct;
+  if(!blocked&&gap*zoom>=34)return direct;
   // Use the shorter outside lane. Leave room for frame titles and image captions.
   const above=fromAcross+toAcross-2*top<=2*bottom-fromAcross-toAcross;
-  const clearance=Math.max(48,16/zoom);
+  const clearance=Math.max(48,26/zoom);
   const side=above?-1:1, lane=above?top-clearance:bottom+clearance;
   const from=above?source[across]:source[across]+source[depth];
   const to=above?result[across]:result[across]+result[depth];

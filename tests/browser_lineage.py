@@ -20,27 +20,47 @@ with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as 
     link = page.locator('.relation[data-result="sample_output"]')
     source = page.locator('[data-obj="source"]')
     sample = page.locator('[data-obj="sample_output"]')
-    click(page, "zoom-reset")
-    for steps, percent in [(0, 100), (6, 33), (7, 10)]:
-        for _ in range(steps):
-            click(page, "zoom-out")
-        expect(page.locator("#zoom-label")).to_have_text(f"{percent}%")
-        metrics = link.evaluate("""group => {
-            const line = group.querySelector('.relation-line'), tip = group.querySelector('.relation-tip');
-            const screen = line.getScreenCTM(), triangle = tip.getBoundingClientRect();
-            const end = line.getPointAtLength(line.getTotalLength()).matrixTransform(screen);
-            return [parseFloat(getComputedStyle(line).strokeWidth) * screen.a,
-                    triangle.width, triangle.height, end.x, end.y];
-        }""")
-        width, tip_w, tip_h, end_x, end_y = metrics
-        assert abs(width-2.5) < .01 and abs(tip_w-8) < .01 and abs(tip_h-8) < .01, metrics
-        box = sample.bounding_box()
-        if percent == 10:
-            assert abs(end_x-box["x"]-box["width"]/2) < .1 and abs(end_y-box["y"]) < .1
-            assert link.bounding_box()["y"] < box["y"]-15
-        else:
-            assert abs(end_x-box["x"]) < .1 and abs(end_y-box["y"]-box["height"]/2) < .1
-        page.screenshot(path=str(out/f"after-{percent}.png"))
+    idle = {}
+    for selected in (False, True):
+        click(page, "fit")
+        (source if selected else page.locator('[data-obj="ref1"]')).click()
+        expect(page.locator(".relation.active")).to_have_count(int(selected))
+        click(page, "zoom-reset")
+        for steps, percent in [(0, 100), (6, 33), (7, 10)]:
+            for _ in range(steps):
+                click(page, "zoom-out")
+            expect(page.locator("#zoom-label")).to_have_text(f"{percent}%")
+            metrics = link.evaluate("""group => {
+                const line = group.querySelector('.relation-line'), outline = group.querySelector('.relation-outline');
+                const tip = group.querySelector('.relation-tip').getBoundingClientRect();
+                const screen = line.getScreenCTM(), length = line.getTotalLength();
+                const point = fraction => line.getPointAtLength(fraction * length).matrixTransform(screen);
+                const width = path => {
+                    const style = getComputedStyle(path);
+                    return parseFloat(style.strokeWidth) * (style.vectorEffect === 'non-scaling-stroke' ? 1 : screen.a);
+                };
+                const mid = point(.5), hit = document.elementFromPoint(mid.x, mid.y);
+                const end = point(1);
+                return {width: width(line), outline: width(outline), tip: Math.min(tip.width, tip.height),
+                        color: getComputedStyle(line).stroke, rimColor: getComputedStyle(outline).stroke,
+                        passThrough: !!hit && !hit.closest('.relations'), x: end.x, y: end.y};
+            }""")
+            assert metrics["width"] >= 2.9 and metrics["tip"] >= 9.5, (percent, metrics)
+            assert metrics["outline"] >= metrics["width"] + 2, (percent, metrics)
+            assert metrics["color"] != metrics["rimColor"] and metrics["passThrough"], (percent, metrics)
+            if selected:
+                normal = idle[percent]
+                assert metrics["color"] != normal["color"] and metrics["width"] > normal["width"], metrics
+            else:
+                idle[percent] = metrics
+            box = sample.bounding_box()
+            if percent < 100:
+                assert abs(metrics["x"]-box["x"]-box["width"]/2) < .1 and abs(metrics["y"]-box["y"]) < .1
+                assert link.bounding_box()["y"] < box["y"]-20
+            else:
+                assert abs(metrics["x"]-box["x"]) < .1 and abs(metrics["y"]-box["y"]-box["height"]/2) < .1
+            state = "after" if selected else "unselected"
+            page.screenshot(path=str(out/f"{state}-{percent}.png"))
 
     click(page, "fit")
     page.locator('[data-obj="ref1"]').click()
@@ -78,7 +98,7 @@ with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as 
     sx, sy = b["x"]+b["width"]/2, b["y"]+b["height"]/2
     page.mouse.move(sx, sy)
     page.mouse.down()
-    page.mouse.move(a["x"]+a["width"]/2, a["y"]-b["height"], steps=8)
+    page.mouse.move(a["x"]+a["width"]/2, a["y"]-b["height"]/2-48, steps=8)
     expect(link.locator("g")).to_have_attribute("transform", re.compile(r"rotate\(-90\)"))
     page.mouse.up()
     expect(page.locator("#save-state")).to_have_text("本地保存")
