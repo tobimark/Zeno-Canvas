@@ -6,7 +6,7 @@
   "description": "Local-first visual creation workspace with non-destructive image editing.",
   "scripts": {
     "start": "node server.mjs",
-    "dev": "node server.mjs",
+    "dev": "node server.mjs --dev",
     "package:rc": "node scripts/release.mjs",
     "test:package": "python tests/release_archive.py",
     "test": "node --test tests/*.test.mjs",

@@ -2020,3 +2020,7 @@ window.addEventListener('beforeunload',event=>{
   event.returnValue='';
  }
 });
+if($('#zeno-dev-reload'))window.addEventListener('zeno:dev-reload',event=>{
+ if(!project||app.inert||switching||pointer||revisionDraft||busy||
+    documentState.saved!==documentState.changed||$('.modal,dialog[open]'))event.preventDefault();
+});
