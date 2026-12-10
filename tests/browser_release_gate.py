@@ -79,6 +79,102 @@ class ReleaseGate(unittest.TestCase):
             self.action(button)
         return json.loads(downloaded.value.path().read_bytes())
 
+    def assert_original_pixels(self, source, result, x=0, y=0):
+        changed = self.page.evaluate("""async ({source,result,x,y}) => {
+            const load = async url => {
+                const image = new Image();
+                image.src = url;
+                await image.decode();
+                return image;
+            };
+            const [before,after] = await Promise.all([load(source),load(result)]);
+            const w = before.naturalWidth, h = before.naturalHeight;
+            const read = (image, left, top) => {
+                const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+                const ctx = canvas.getContext('2d', {willReadFrequently: true});
+                ctx.drawImage(image, 0, 0);
+                return ctx.getImageData(left, top, w, h).data;
+            };
+            const original = read(before,0,0), region = read(after,x,y);
+            return region.reduce((count,value,index) => count + (value !== original[index]), 0);
+        }""", {"source": source, "result": result, "x": x, "y": y})
+        self.assertEqual(changed, 0)
+
+    def test_outpaint(self):
+        self.start()
+        p = self.page
+        fresh_example(p)
+        original = self.backup()
+        self.action("expand-image")
+        form = p.locator("#expand-form")
+        for side, size in [("left", "1200 × 660"), ("top", "960 × 825"), ("bottom", "960 × 825"), ("right", "1200 × 660")]:
+            form.locator("[name=side]").select_option(side)
+            expect(p.locator("#expand-dimensions")).to_have_text(f"960 × 660 → {size} 像素")
+        expect(p.locator("#toast")).to_be_hidden()
+        p.screenshot(path=str(OUT / "outpaint-setup.png"), animations="disabled")
+        form.get_by_role("button", name="准备扩画").click()
+        expect(form).to_have_count(0)
+        draft = p.locator(".kind-image.selected")
+        expect(draft).to_contain_text("扩画底图")
+        draft_id = draft.get_attribute("data-obj")
+        expect(p.locator("#prompt")).to_have_value(re.compile("^向右延续"))
+        expect(p.locator("#mode")).to_have_value("image.edit")
+        p.locator(".primary-chip").get_by_text("1 个编辑区").wait_for()
+        self.action("run")
+        result = p.locator(".kind-image.selected").filter(has=p.locator(".result-badge"))
+        expect(result).to_have_count(1, timeout=16000)
+        result_id = result.get_attribute("data-obj")
+        self.action("image-inspector")
+        p.locator(f'[data-compare="{result_id}"]').click()
+        expect(p.locator("#compare-stats")).to_have_text("158,400 个变化像素 · 633,600 个保护像素 · 0 个保护像素变化")
+        expect(p.locator("#toast")).to_be_hidden()
+        p.screenshot(path=str(OUT / "outpaint-compare.png"), animations="disabled")
+        p.keyboard.press("Escape")
+        expect(p.locator("#save-state")).to_have_text("本地保存")
+        p.reload()
+        expect(p.locator(f'[data-obj="{result_id}"] .result-badge')).to_be_visible()
+        saved = self.backup()
+        by_id = {obj["id"]: obj for obj in saved["objects"]}
+        self.assertEqual(by_id["source"], next(obj for obj in original["objects"] if obj["id"] == "source"))
+        self.assertEqual((by_id[result_id]["pixelWidth"], by_id[result_id]["pixelHeight"], by_id[result_id]["sourceId"]),
+                         (1200, 660, draft_id))
+        self.assert_original_pixels(by_id["source"]["src"], by_id[result_id]["src"])
+
+    def test_outpaint_directions_and_undo(self):
+        self.start()
+        p = self.page
+        fresh_example(p)
+        source = p.locator('[data-obj="source"]')
+        count = p.locator(".kind-image").count()
+        self.action("object-menu")
+        p.locator('#context-menu [data-act="expand-image"]').click()
+        form = p.locator("#expand-form")
+        form.get_by_role("button", name="取消").click()
+        expect(p.locator(".kind-image")).to_have_count(count)
+        for side, amount, dimensions, offset, strip in [
+            ("left", ".10", (1056, 660), (96, 0), (0, 0, 96, 660)),
+            ("top", ".50", (960, 990), (0, 330), (0, 0, 960, 330)),
+            ("bottom", "1", (960, 1320), (0, 0), (0, 660, 960, 660)),
+        ]:
+            with self.subTest(side=side):
+                self.action("fit")
+                source.click()
+                self.action("expand-image")
+                form.locator("[name=side]").select_option(side)
+                form.locator("[name=amount]").select_option(amount)
+                form.get_by_role("button", name="准备扩画").click()
+                expect(p.locator(".kind-image")).to_have_count(count + 1)
+                draft_id = p.locator(".kind-image.selected").get_attribute("data-obj")
+                draft = next(o for o in self.backup()["objects"] if o["id"] == draft_id)
+                w, h = dimensions
+                self.assertEqual((draft["pixelWidth"], draft["pixelHeight"]), dimensions)
+                area, = draft["annotations"]
+                self.assertEqual((area["type"], area["role"]), ("rect", "edit"))
+                self.assertEqual(tuple(round(area[k] * dim) for k, dim in zip("xywh", (w,h,w,h))), strip)
+                self.assert_original_pixels(source.locator(".image-body > img").first.get_attribute("src"), draft["src"], *offset)
+                self.action("undo")
+                expect(p.locator(".kind-image")).to_have_count(count)
+
     def test_readme(self):
         self.start()
         p = self.page

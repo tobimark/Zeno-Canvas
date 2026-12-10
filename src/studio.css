@@ -214,6 +214,11 @@ select:disabled { opacity:.5; cursor:not-allowed; }
 .modal-head,.zeno-media header,.modal:has(.mh-settings) .modal-head { padding:16px 22px; border-color:var(--edge); }
 .modal-head h2,.zeno-media h2 { font-size:18px; font-weight:580; letter-spacing:.01em; }
 .modal-body { padding:20px 24px 24px; }
+.expand-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.expand-options select { display:block; width:100%; margin-top:5px; }
+.expand-preview { position:relative; max-width:100%; margin:18px auto 12px; overflow:hidden; background:#d7d7d7; border-radius:5px; }
+.expand-preview img { position:absolute; object-fit:fill; }
+#expand-dimensions { text-align:center; font-variant-numeric:tabular-nums; }
 .modal-body label:not(.reference-row) { margin-top:10px; }
 .modal-body input:not([type=checkbox]),.modal-body textarea,.zeno-media input { background:var(--field); border-radius:8px; border-color:var(--line); transition:border-color .15s; }
 .modal-body :is(input:not([type=checkbox]),textarea,select):hover,.zeno-media :is(input,select):hover { border-color:#55565d; }

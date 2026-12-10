@@ -18,6 +18,7 @@ import {applyAreas,beginRevision,branchFromRevision,currentAreas,hasInheritedEdi
 import {proposeDocument} from './document-edits.js';
 import {arrangeObjects,availableResultSpace,insertResult} from './result-placement.js';
 import {planLineageRoute} from './lineage.js';
+import {expansion,expandedImage} from './outpaint.js';
 import {materializeResult,pendingResult,upsertJob} from './job-state.js';
 import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
 import {examples,motionScenes,sceneFrames} from './scenes.js';
@@ -452,6 +453,7 @@ function renderFloating(){
   :item.kind==='image'?`
    <button class="ai-action" data-act="edit-image" title="绘制局部编辑的范围" data-region-action="${inherited?'replace-inherited':'append'}">${icon('spark',16)} ${inherited?'重画上轮范围':'绘制选区'}</button>
    <button data-act="choose-protect" title="绘制保护区，保留原始像素">${icon('protect',16)} 保留</button>
+   <button data-act="expand-image" title="在图片边缘留出可生成的区域">${icon('fit',16)} 扩画</button>
    <button data-act="image-inspector" title="检查图像和版本">${icon('panel',16)} 检查</button>
    <i></i>${btn('add-reference','plus','引用')}${btn('animate','video','图生视频')}
    ${source?btn('go-source','link','查看原图'):''}${btn('download-image','download','下载图片')}`
@@ -679,7 +681,7 @@ function openContextMenu(object,x,y){
   ...(selected.length>1?[['group','group','分组'],['layout','align','整理']]:
    item.kind==='image'?[
     ['preview-image','search','预览图片'],['edit-image','spark','绘制选区'],['choose-protect','protect','绘制保护区'],
-    ['image-inspector','panel','检查图像'],['download-image','download','下载图片']
+    ['expand-image','fit','扩画'],['image-inspector','panel','检查图像'],['download-image','download','下载图片']
    ]:[['edit-object','edit',item.kind==='frame'?'重命名':'编辑对象']]),
   ['duplicate','copy','复制对象','Ctrl D'],['delete','trash','删除对象','Del']
  ]:[['empty-import','image','导入图片','I'],['fit','fit','适应全部对象'],['project-menu','folder','项目管理']];
@@ -1496,6 +1498,78 @@ function adjacentPosition(){
  const edge=bounds(project.objects);
  return {x:project.objects.length?edge.x+edge.w+65:70,y:project.objects.length?edge.y+26:50};
 }
+function expandImage(image){
+ if(image?.kind!=='image')return;
+ if(busy||switching||revisionDraft||documentState.recovery){toast('请先结束当前操作，再扩画');return;}
+ if(!openModal('扩画',`<form id="expand-form">
+  <div class="expand-options">
+   <label>扩画方向<select name="side"><option value="right">向右</option><option value="left">向左</option><option value="top">向上</option><option value="bottom">向下</option></select></label>
+   <label>增加幅度<select name="amount"><option value=".10">10%</option><option value=".25" selected>25%</option><option value=".50">50%</option><option value="1">100%</option></select></label>
+  </div>
+  <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"></div>
+  <p class="muted" id="expand-dimensions" role="status"></p>
+  <p class="muted">灰色部分是新增的编辑区。准备好后，在指令栏选用图像编辑模型，点击「局部编辑」生成内容。本地模拟可用来检查选区。</p>
+  <div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button>
+  <button type="submit" class="primary-btn">准备扩画</button></div>
+ </form>`))return;
+ const form=$('#expand-form'), preview=form.querySelector('.expand-preview'), photo=preview.querySelector('img');
+ const side=form.elements.side, amount=form.elements.amount;
+ const submit=form.querySelector('button[type="submit"]'), dimensions=$('#expand-dimensions');
+ const state=documentState;
+ const update=()=>{
+  const layout=expansion(image.pixelWidth,image.pixelHeight,side.value,Number(amount.value));
+  const {width,height,imageX,imageY}=layout;
+  const scale=Math.min(1,360/width,190/height);
+  preview.style.width=Math.round(width*scale)+'px';
+  preview.style.aspectRatio=width+'/'+height;
+  photo.style.left=100*imageX/width+'%';
+  photo.style.top=100*imageY/height+'%';
+  photo.style.width=100*image.pixelWidth/width+'%';
+  photo.style.height=100*image.pixelHeight/height+'%';
+  submit.disabled=width*height>40e6;
+  dimensions.textContent=submit.disabled?'扩画后超过像素上限，请减小幅度。':
+   `${image.pixelWidth} × ${image.pixelHeight} → ${width} × ${height} 像素`;
+  return layout;
+ };
+ side.onchange=amount.onchange=update;
+ update();
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(submit.disabled)return;
+  const layout=update(), direction=side.selectedOptions[0].text;
+  const {width,height,strip}=layout;
+  const current=()=>form.isConnected&&state===documentState&&getObject(image.id)?.src===image.src;
+  submit.disabled=side.disabled=amount.disabled=true;
+  try{
+   const original=await loadImage(image.src);
+   if(!current())return;
+   if(original.naturalWidth!==image.pixelWidth||original.naturalHeight!==image.pixelHeight)throw Error('原图尺寸已变更，请重新导入');
+   const blob=await expandedImage(original,layout);
+   if(!current())return;
+   const {src}=await addAsset(blob);
+   if(!current())return;
+   const displayWidth=image.w*width/image.pixelWidth;
+   const draft={
+    id:uid('img'),kind:'image',title:`${(image.title||'图片').slice(0,104)} · 扩画底图`,src,
+    ...adjacentPosition(),w:displayWidth,h:displayWidth*height/width,pixelWidth:width,pixelHeight:height,
+    annotations:[{id:uid('anno'),type:'rect',role:'edit',x:strip.x/width,y:strip.y/height,w:strip.w/width,h:strip.h/height}],
+   };
+   if(commit(candidate=>{candidate.objects.push(draft);},{after:()=>{
+    selectCreated(draft,true);
+    mode='image.edit';ratio='auto';expanded=true;
+    if(!MODELS.find(item=>item.id===model)?.operations.includes(mode))model='mock';
+    explicitRefs.clear();
+    prompt=`${direction}延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。`;
+    $('#prompt').value=prompt;
+   }})){
+    closeModal();
+    focusObject(draft);
+    $('#prompt').focus();
+   }
+  }catch(error){if(current())toast(error.message);}
+  finally{if(form.isConnected){side.disabled=amount.disabled=false;update();}}
+ };
+}
 function restoreVersion(id){
  const original=canvasVersion(project,id);
  if(!original)return;
@@ -1630,6 +1704,7 @@ app.addEventListener('click',e=>{
    break;
   }
   case 'image-inspector':panel='open';tab='image';renderInspector();focusObject(getSelected()[0]);break;
+  case 'expand-image':expandImage(getSelected()[0]);break;
   case 'rename-image':{const image=getSelected().find(o=>o.kind==='image');if(image)editObject(image);break;}
   case 'creative-context':contextDialog();break;
   case 'target-image':{const image=getSelected().find(o=>o.kind==='image');if(image){setActiveSource(image.id,true);render();save();}break;}
