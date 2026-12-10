@@ -139,7 +139,12 @@ function documentSnapshot(document=project){
 }
 function effectiveContext(){
  if(revisionDraft?.useHistoricalContext)return revisionDraft.request.creativeContext??'';
- return getDisplayObject(activeSource)?.revisionContext??project.settings.creativeContext;
+ const source=getDisplayObject(activeSource);
+ if(source?.revisionContext!==undefined)return source.revisionContext;
+ const context=project.settings.creativeContext;
+ // A lesson's preselected sofa/wave instructions belong to its original image.
+ if(source?.outpaintAreaId && examples.some(example=>example.id===project.settings.scene&&example.context===context))return '';
+ return context;
 }
 function setActiveSource(id,pinned=false){activeSource=id;targetPinned=pinned;}
 function showComposer(value=true){expanded=value;renderComposer();renderFloating();if(value)$('#prompt').focus();}
@@ -299,6 +304,12 @@ function renderHint(){
  h.innerHTML=`<button class="change-tool" data-act="choose-tool" aria-haspopup="true">${icon(annoRole==='protect'?'protect':'scan',16)} <span>${description} · ${esc(annotationTools.find(t=>t[0]===annoTool)?.[2])}</span>${icon('chevron',14)}</button><button data-act="exit-annot" title="退出标注">Esc ${icon('x',13)}</button>`;
 }
 function selectionSvg(a,image){const color=a.role==='protect'?'#9caefe':a.type==='point'||a.type==='arrow'?'#f0aa68':'#b7fa52';const st=`stroke="${color}" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"`;if(a.type==='rect')return `<rect x="${a.x*1000}" y="${a.y*1000}" width="${a.w*1000}" height="${a.h*1000}" fill="${color}" fill-opacity=".08" ${st} stroke-dasharray="6 4"/>`;if(a.type==='ellipse')return `<ellipse cx="${(a.x+a.w/2)*1000}" cy="${(a.y+a.h/2)*1000}" rx="${a.w*500}" ry="${a.h*500}" fill="${color}" fill-opacity=".04" ${st}/>`;if(a.type==='point')return `<circle cx="${a.x*1000}" cy="${a.y*1000}" r="19" fill="${color}" fill-opacity=".18" ${st}/><circle cx="${a.x*1000}" cy="${a.y*1000}" r="4" fill="${color}"/>`;const pts=(a.points||[]).map(p=>`${p[0]*1000},${p[1]*1000}`).join(' ');if(a.type==='lasso')return `<polygon points="${pts}" fill="${color}" fill-opacity=".08" ${st}/>`;if(a.type==='brush'){const {pixelWidth:w,pixelHeight:h}=image;const path=sourcePoints(a.points,w,h).map(point=>point.join(',')).join(' ');return `<svg width="1000" height="1000" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${path}" stroke="${color}" stroke-opacity=".42" stroke-width="${brushDiameter(a,w)}" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>`;}if(a.type==='arrow'){const end=a.points?.at(-1)||[0,0],start=a.points?.[0]||[0,0];const ang=Math.atan2(end[1]-start[1],end[0]-start[0]);const a1=[end[0]-.035*Math.cos(ang-.5),end[1]-.035*Math.sin(ang-.5)],a2=[end[0]-.035*Math.cos(ang+.5),end[1]-.035*Math.sin(ang+.5)];return `<polyline points="${pts}" ${st} fill="none"/><polyline points="${a1[0]*1000},${a1[1]*1000} ${end[0]*1000},${end[1]*1000} ${a2[0]*1000},${a2[1]*1000}" ${st} fill="none"/>`;}return '';}
+function annotationMarkup(areas,image){
+ return areas.map(area=>{
+  const shape=selectionSvg(area,image);
+  return area.inherited?`<g class="inherited-area">${shape}</g>`:shape;
+ }).join('');
+}
 function refreshCoverage(image){
  const preview=coveragePreview;
  if(!preview?.width||preview.id!==image.id||!selection.has(image.id))return null;
@@ -336,9 +347,17 @@ function objectHTML(o,isDraft=false,frameNumber){
  if(o.kind==='frame')return `<div ${common}><div class="frame-title"><span class="frame-index">${frameNumber?String(frameNumber).padStart(2,'0'):icon('frame',13)}</span>${esc(o.title||'分组')}</div>${handles}</div>`;
  if(o.kind==='image'){
   const drawing=draft?.annotation&&draft.targetId===o.id;
-  const anns=[...(o.annotations||[]),...(drawing?[draft.annotation]:[])];
+  const anns=currentAreas(o);
+  if(drawing)anns.push(draft.annotation);
   const coverage=drawing?null:refreshCoverage(o);
-  return `<div ${common}><div class="image-body"><img draggable="false" src="${safeImage(o.src)?attr(o.src):''}" alt="${attr(o.title||'图片')}"/>${coverage?`<img class="selection-coverage" src="${coverage.src}" alt="" aria-hidden="true"/>`:''}<svg class="annotation-layer${coverage?' with-coverage':''}" viewBox="0 0 1000 1000" preserveAspectRatio="none">${anns.map(a=>selectionSvg(a,o)).join('')}</svg>${anns.length?`<span class="annotation-indicator">${icon('scan',11)} ${anns.length} 个标注</span>`:''}${o.mock?'<span class="result-badge">MOCK</span>':''}</div><div class="object-label"><span>${esc(o.title||'图片')}</span><span class="label-meta">${o.demo?'示例素材':o.mock?'模拟结果':`${o.pixelWidth||''} × ${o.pixelHeight||''}`}</span></div>${handles}</div>`;
+  const indicator=anns.length?`<span class="annotation-indicator${anns.every(a=>a.inherited)?' inherited-only':''}">${icon('scan',11)} ${anns.length} 个标注</span>`:'';
+  const paths=o.outpaintSketchPaths;
+  const ink=Math.max(2,Math.min(o.pixelWidth,o.pixelHeight)*.008);
+  const sketch=paths?.length?`<svg class="outpaint-sketch-layer" aria-hidden="true" viewBox="0 0 ${o.pixelWidth} ${o.pixelHeight}" preserveAspectRatio="none" fill="none" stroke="#202020" stroke-width="${ink}" stroke-linecap="round" stroke-linejoin="round">${paths.map(path=>{
+   const points=path.map(p=>`${p.x*o.pixelWidth},${p.y*o.pixelHeight}`);
+   return `<polyline points="${points.length===1?points[0]+' '+points[0]:points.join(' ')}"/>`;
+  }).join('')}</svg>`:'';
+  return `<div ${common}><div class="image-body"><img draggable="false" src="${safeImage(o.src)?attr(o.src):''}" alt="${attr(o.title||'图片')}"/>${sketch}${coverage?`<img class="selection-coverage" src="${coverage.src}" alt="" aria-hidden="true"/>`:''}<svg class="annotation-layer${coverage?' with-coverage':''}" viewBox="0 0 1000 1000" preserveAspectRatio="none">${annotationMarkup(anns,o)}</svg>${indicator}${o.mock?'<span class="result-badge">MOCK</span>':''}</div><div class="object-label"><span>${esc(o.title||'图片')}</span><span class="label-meta">${o.demo?'示例素材':o.mock?'模拟结果':`${o.pixelWidth||''} × ${o.pixelHeight||''}`}</span></div>${handles}</div>`;
  }
  if(['text','note'].includes(o.kind))return `<div ${common}><div class="card-head"><span>${icon(o.kind==='note'?'note':o.mock?'spark':'text',15)}</span><strong>${esc(o.title|| (o.kind==='note'?'便签':'文本'))}</strong>${o.mock?'<span class="card-meta">MOCK</span>':''}</div><div class="card-text" data-editable="true">${esc(o.text||'双击编辑内容').replace(/\n/g,'<br>')}</div>${handles}</div>`;
  if(o.kind==='arrow'||o.kind==='stroke'){
@@ -833,7 +852,7 @@ vp.addEventListener('pointermove',e=>{
   else if(a.type==='arrow')a.points=[p.start,q];
   else if(a.type!=='point')a.points.push(q);
   const layer=objectNodes.get(o.id)?.querySelector('.annotation-layer');
-  if(layer)layer.innerHTML=[...(o.annotations||[]),a].map(annotation=>selectionSvg(annotation,o)).join('');
+  if(layer)layer.innerHTML=annotationMarkup([...currentAreas(o),a],o);
  }
  if(p.type==='draw'){
   const o=draft.object;
@@ -1037,7 +1056,10 @@ ZENO_MODEL_CALL_LIMITS</pre><p>OpenAI 模型另需设置相应预算预留。详
  <div class="modal-actions"><button class="secondary-btn" data-act="settings">返回模型</button></div>`);
 }
 function referenceMenu(){openModal('引用画布对象',`<button class="text-btn" data-act="creative-context">项目风格与约束</button><div class="reference-list">${project.objects.map(o=>`<label class="reference-row"><input type="checkbox" data-ref-check="${attr(o.id)}" ${(explicitRefs.has(o.id)||(!targetPinned&&selection.has(o.id)))?'checked':''}/>${o.kind==='image'?`<img src="${safeImage(o.src)?attr(o.src):''}" alt=""/>`:icon(o.kind==='frame'?'frame':o.kind==='note'?'note':'text',18)}<span>${esc(o.title||o.kind)}</span></label>`).join('')||'<p class="muted">画布中暂无对象</p>'}</div><div class="modal-actions"><button class="primary-btn" data-act="close-modal">完成</button></div>`);}
-function requestNow(){return buildRequest({prompt:prompt.trim(),mode,model,objects:contexts(),canvasObjects:project.objects,sourceId:activeSource,ratio,explicit:true,creativeContext:effectiveContext()});}
+function requestNow(){
+ const canvasObjects=revisionDraft?.source?[revisionDraft.source]:project.objects;
+ return buildRequest({prompt:prompt.trim(),mode,model,objects:contexts(),canvasObjects,sourceId:activeSource,ratio,explicit:true,creativeContext:effectiveContext()});
+}
 function planNow(){
  const request=requestNow();
  const selected=MODELS.find(item=>item.id===model);
@@ -1064,7 +1086,7 @@ function requestPreview(request,billing){
   <div>${images.map(image=>`<img src="${attr(image.src)}" alt="${attr(image.title)}">`).join('')}</div>
   <p>${esc(req.prompt)}</p>
   <small>${req.model==='mock'?'Canvas Mock · 在本机模拟，不会发送给外部模型':esc(req.target?.upstreamModel||req.model)}
-  · ${req.referenceIds?.length||0} 张参考图 · ${req.annotations?.filter(a=>a.role==='protect').length||0} 个保护区${req.canvasGuide?' · 已叠入 '+esc(req.canvasGuide.count)+' 项草图':''}</small>
+  · ${req.referenceIds?.length||0} 张参考图 · ${req.annotations?.filter(a=>a.role==='protect').length||0} 个保护区${req.canvasGuide?(req.outpaintGuideReference?' · 独立草图参考':' · 已叠入 '+esc(req.canvasGuide.count)+' 项草图'):''}</small>
  </section>
  <details><summary>请求数据 · JSON</summary><pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre></details>
  ${compiled?`<details><summary>发送给模型的完整文字</summary><pre class="json-view small">${esc(compiled)}</pre></details>`:''}
@@ -1079,7 +1101,14 @@ function requestPreview(request,billing){
   if(thumb)void thumb.decode().then(()=>{
    if(!thumb.isConnected)return;
    const guide=guidedImage(thumb,req);
-   if(guide!==thumb)thumb.src=guide.toDataURL('image/png');
+   if(guide!==thumb){
+    if(req.outpaintGuideReference){
+     const reference=new Image();
+     reference.alt='扩画位置草图';
+     reference.src=guide.toDataURL('image/png');
+     thumb.parentElement.append(reference);
+    }else thumb.src=guide.toDataURL('image/png');
+   }
   }).catch(()=>toast('无法显示草图预览'));
  }
 }
@@ -1518,7 +1547,7 @@ function expandImage(image){
    <label>增加幅度<select name="amount"><option value=".10">10%</option><option value=".25" selected>25%</option><option value=".50">50%</option><option value="1">100%</option></select></label>
    <label>编辑模型<select name="editModel"></select></label>
    <p class="muted" id="expand-dimensions" role="status"></p>
-   <p class="muted" id="expand-drawing-hint">整张图都可以画。斜纹表示新增画幅。</p>
+   <p class="muted" id="expand-drawing-hint">可在整张图上画草图，标出主体的位置和大小。斜纹是新增画幅。留空会自然延伸画面。</p>
   </div>
   <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"><div class="expand-strip" aria-hidden="true"></div><canvas aria-label="在整张预览图上画草图" aria-describedby="expand-drawing-hint"></canvas></div>
   </div>
@@ -1574,7 +1603,7 @@ function expandImage(image){
    if(!current())return;
    if(original.naturalWidth!==image.pixelWidth||original.naturalHeight!==image.pixelHeight)throw Error('原图尺寸已变更，请重新导入');
    const strokes=sketch.strokes;
-   const blob=await expandedImage(original,layout,strokes);
+   const blob=await expandedImage(original,layout);
    if(!current())return;
    const {src}=await addAsset(blob);
    if(!current())return;
@@ -1582,8 +1611,9 @@ function expandImage(image){
    const draft={
     id:uid('img'),kind:'image',title:`${(image.title||'图片').slice(0,104)} · 扩画底图`,src,
     ...adjacentPosition(),w:displayWidth,h:displayWidth*height/width,pixelWidth:width,pixelHeight:height,
+    outpaintSketchPaths:strokes,
     annotations:[{id:uid('anno'),type:'rect',role:'edit',
-     intent:`${direction}扩画，以扩展后的 ${width}×${height} 画幅为准，重绘整个新增区域。沿接缝延续原图的背景颜色、线条走向、纹理和光影，将指令中要求的物体融入同一画面。${strokes.length?sketchIntent:''}`,
+     intent:`${direction}扩画，重绘新增的整条区域。沿接缝延续原图的背景、透视、图案与光影。${strokes.length?sketchIntent:'如要求添加主体，请将完整主体安排在新增区域内。'}`,
      x:strip.x/width,y:strip.y/height,w:strip.w/width,h:strip.h/height}],
    };
    draft.outpaintAreaId=draft.annotations[0].id;
@@ -1862,7 +1892,8 @@ function restoreIntent(job){
   ?request.operation:source?'image.edit':'auto',
   model:typeof request.model==='string'?request.model:'mock',ratio:request.output?.ratio||'auto',
   activeSource:source?.id||null,targetPinned:!!source,expanded:true,
-  explicitRefs:(request.context||[]).map(object=>object.id).filter(id=>id!==request.sourceId)});
+  explicitRefs:(request.context||[]).map(object=>object.id).filter(id=>id!==request.sourceId&&
+   (getObject(id)||canvasVersion(project,id)))});
  selection=new Set(source?[source.id]:[]);
  if(source){
   panel='open';tab='image';

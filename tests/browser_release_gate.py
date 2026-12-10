@@ -167,8 +167,54 @@ class ReleaseGate(unittest.TestCase):
             return {stroke:[1200,1550,1650].map(x=>inkAt(x,144)),
                     untouched:[pixel(500,500),pixel(1500,20),pixel(1700,20)]};
         }""")
-        self.assertEqual(samples["stroke"],[True,True,True])
+        self.assertEqual(samples["stroke"],[False,False,False])
         self.assertEqual(samples["untouched"],[[21,52,190],[215,215,215],[215,215,215]])
+        draft = p.locator(".kind-image.selected")
+        draft_id = draft.get_attribute("data-obj")
+        expect(draft.locator(".outpaint-sketch-layer")).to_be_visible()
+        expect(p.locator("#save-state")).to_have_text("本地保存")
+        saved = self.backup()
+        stored = next(item for item in saved["objects"] if item["id"] == draft_id)
+        paths = stored["outpaintSketchPaths"]
+        self.assertEqual(len(paths), 1)
+        self.assert_original_pixels(src, stored["src"])
+        p.reload()
+        restored = p.locator(f'[data-obj="{draft_id}"]')
+        expect(restored.locator(".outpaint-sketch-layer")).to_be_visible()
+        stored_again = next(item for item in self.backup()["objects"] if item["id"] == draft_id)
+        self.assertEqual(stored_again["outpaintSketchPaths"], paths)
+        saved["name"] = "导入的跨边界草图"
+        # A regular canvas brush object added on top of the prepared draft.
+        saved["objects"].append(dict(id="canvas-mark",kind="stroke",points=[[0,0],[1,1]],
+                                     x=stored["x"]+.12*stored["w"],y=stored["y"]+.1*stored["h"],
+                                     w=.1*stored["w"],h=.08*stored["h"]))
+        p.locator("#project-input").set_input_files(dict(name="sketch.canvas.json",mimeType="application/json",
+                                                         buffer=json.dumps(saved).encode()))
+        expect(p.locator("#project-name")).to_have_text(saved["name"])
+        expect(restored.locator(".outpaint-sketch-layer")).to_be_visible()
+        restored.click(position={"x":30,"y":30})
+        if not p.locator("#composer").is_visible():
+            self.action("composer")
+        self.action("request-preview")
+        p.locator(".request-brief + details summary").click()
+        request = json.loads(p.locator(".json-view").first.inner_text())
+        combined = request["canvasGuide"]["paths"]
+        self.assertEqual(combined[:-1], paths)
+        self.assertEqual(len(combined[-1]), 2)
+        for actual,(x,y) in zip(combined[-1],[(.12,.1),(.22,.18)]):
+            self.assertAlmostEqual(actual["x"], x)
+            self.assertAlmostEqual(actual["y"], y)
+        self.assertTrue(request["canvasGuide"]["separate"])
+        strokes = p.evaluate("""async ({src,request})=>{
+            const image = new Image(); image.src=src; await image.decode();
+            const {guidedImage} = await import('/src/outpaint.js');
+            const ctx=guidedImage(image,request).getContext('2d');
+            return [1200,1550,1650].map(x=>{
+                const bytes=ctx.getImageData(x-3,141,7,7).data;
+                return bytes.some((v,i)=>i%4===0 && v===32 && bytes[i+1]===32 && bytes[i+2]===32);
+            });
+        }""", {"src":stored["src"], "request":request})
+        self.assertEqual(strokes,[True,True,True])
 
     def test_outpaint(self):
         self.start()
@@ -201,7 +247,23 @@ class ReleaseGate(unittest.TestCase):
         result = p.locator(".kind-image.selected").filter(has=p.locator(".result-badge"))
         expect(result).to_have_count(1, timeout=16000)
         result_id = result.get_attribute("data-obj")
+        # A generated image retains its edit regions for the next operation.
+        # They must not be painted over the result during ordinary viewing.
+        stored_region = result.locator(".annotation-layer rect")
+        expect(stored_region).to_have_count(1)
+        expect(stored_region).to_be_hidden()
+        expect(result.locator(".annotation-indicator")).to_be_hidden()
+        p.screenshot(path=str(OUT / "outpaint-result-clean.png"), animations="disabled")
+        self.action("edit-image")
+        expect(stored_region).to_be_visible()
+        p.keyboard.press("Escape")
+        expect(stored_region).to_be_hidden()
         self.action("image-inspector")
+        self.action("selection-coverage")
+        expect(result.locator(".selection-coverage")).to_be_visible()
+        self.action("selection-coverage")
+        expect(result.locator(".selection-coverage")).to_have_count(0)
+        expect(stored_region).to_be_hidden()
         p.locator(f'[data-compare="{result_id}"]').click()
         expect(p.locator("#compare-stats")).to_have_text("158,400 个变化像素 · 633,600 个保护像素 · 0 个保护像素变化")
         expect(p.locator("#toast")).to_be_hidden()

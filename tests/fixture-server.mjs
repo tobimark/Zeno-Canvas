@@ -59,10 +59,11 @@ async function upstream(url,{body,signal,method,headers}) {
     return Response.json({data:['gpt-image-2.6-flare','gpt-5.4-mini-2026-03-17','unverified-custom-model'].map(id=>({id}))});
   }
   const args = body instanceof FormData ? Object.fromEntries(body) : JSON.parse(body);
+  const images = Array.isArray(args.image) ? args.image : [args.image];
+  const pngInput = images.every(image => typeof image === 'string' && image.startsWith('data:image/png;base64,'));
   calls.push({type:'execution',host:new URL(url).hostname, model:args.model,
-    ...(typeof args.image === 'string' && args.image.startsWith('data:image/png;base64,') &&
-      {imageDigest:createHash('sha256').update(Buffer.from(args.image.split(',')[1],'base64')).digest('hex'),
-        prompt:args.prompt}),
+    ...(pngInput && {imageDigests:images.map(image => createHash('sha256')
+      .update(Buffer.from(image.split(',')[1],'base64')).digest('hex')),prompt:args.prompt}),
     account:fixtureAccounts.findIndex(tag=>'Bearer '+tag===headers.authorization)});
   await wait(responseDelay,undefined,{signal});
   if (url.endsWith('responses')) return Response.json({status:'completed',output:[

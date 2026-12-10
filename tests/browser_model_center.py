@@ -60,10 +60,25 @@ def outpaint_inputs(page, url):
                 form.get_by_role("button", name="生成扩画", exact=True).click()
         request = submitted.value.post_data_json
         expect(page.locator(".kind-image.selected")).to_contain_text("编辑版本", timeout=16000)
-        assert len(request["imageAssets"]) == 1 and not request["referenceIds"]
+        if sketch:
+            assert len(set(request["imageAssets"])) == len(request["imageAssets"]) == 2
+        else:
+            assert len(request["imageAssets"]) == 1 and not request["referenceIds"]
+        with page.expect_download() as downloaded:
+            click(page, "export")
+        project = json.loads(downloaded.value.path().read_bytes())
+        job = next(item["request"] for item in project["jobs"] if item["request"]["id"] == request["id"])
+        stored = next(item for item in project["objects"] if item["id"] == request["sourceId"])
+        paths = stored.get("outpaintSketchPaths", [])
+        assert len(paths) == (4 if sketch else 0)
+        if sketch:
+            assert job["canvasGuide"]["paths"] == paths and job["canvasGuide"]["separate"]
+            assert request["referenceIds"] == [job["outpaintGuideReference"]]
+        else:
+            assert not job.get("canvasGuide")
         draft = page.locator('[data-obj="'+request["sourceId"]+'"] .image-body > img').first
         result = page.locator(".kind-image.selected .image-body > img").first.get_attribute("src")
-        evidence = draft.evaluate("""async (img, {fit, result}) => {
+        evidence = draft.evaluate("""async (img, {fit, result, job}) => {
             await img.decode();
             const canvas = document.createElement('canvas');
             canvas.width = img.naturalWidth;
@@ -72,37 +87,61 @@ def outpaint_inputs(page, url):
             ctx.drawImage(img, 0, 0);
             const pixel = (x,y) => [...ctx.getImageData(x,y,1,1).data].join(',');
             const {transportAsset} = await import('/src/remote.js');
-            const transport = transportAsset(img, fit);
-            const png = await new Promise(resolve => transport.toBlob(resolve));
-            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await png.arrayBuffer()));
+            const {guidedImage} = await import('/src/outpaint.js');
+            const {selectionMask} = await import('/src/precision.js');
+            const digest = async source => {
+                const png = await new Promise(resolve => source.toBlob(resolve));
+                const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await png.arrayBuffer()));
+                return [...hash].map(n=>n.toString(16).padStart(2,'0')).join('');
+            };
+            const digests = [await digest(transportAsset(img, fit))];
             const outlineAt = (x,y) => {
                 const bytes=ctx.getImageData(x-2,y-2,5,5).data;
                 return bytes.some((v,i)=>i%4===0 && v===32 && bytes[i+1]===32 && bytes[i+2]===32);
             };
             // Samples lie on a source-only shape, each side of the ellipse, and the mast.
-            const outlines = [[300,53],[780,86],[1140,86],[600,330]].map(([x,y])=>outlineAt(x,y));
-            const unchanged = [[100,330],[480,86]]; // Untouched pixel between two distinct shapes.
-            const before = unchanged.map(([x,y])=>pixel(x,y));
+            const outlines = () => [[300,53],[780,86],[1140,86],[600,330]].map(([x,y])=>outlineAt(x,y));
+            const baseOutlines = outlines();
+            const {width,height} = canvas;
+            const before = ctx.getImageData(0,0,width,height).data;
+            const mask = selectionMask(job.annotations,width,height).getContext('2d').getImageData(0,0,width,height).data;
             const originalRect = pixel(300,86), originalEllipse = pixel(900,86);
             const edgeContinues = pixel(1180,330)===pixel(959,330);
+            let guideOutlines = [];
+            if (job.canvasGuide) {
+                const guide = guidedImage(img, job);
+                ctx.drawImage(guide,0,0);
+                guideOutlines = outlines();
+                digests.push(await digest(transportAsset(guide,fit)));
+            }
             const generated = new Image(); generated.src=result; await generated.decode();
             ctx.drawImage(generated,0,0);
-            return {outlines, edgeContinues, protectedPixels:unchanged.every(([x,y],i)=>before[i]===pixel(x,y)),
-                    rect:pixel(300,86), ellipse:pixel(900,86), extension:pixel(1160,280), originalRect, originalEllipse,
-                    digest:[...digest].map(n=>n.toString(16).padStart(2,'0')).join('')};
-        }""", {"fit":request["plan"]["fit"], "result":result})
+            const after = ctx.getImageData(0,0,width,height).data;
+            let protectedPixels=0, changedProtected=0;
+            for(let i=0;i<mask.length;i+=4){
+                if(mask[i+3])continue;
+                protectedPixels++;
+                if(before[i]!==after[i] || before[i+1]!==after[i+1] ||
+                   before[i+2]!==after[i+2] || before[i+3]!==after[i+3])changedProtected++;
+            }
+            return {baseOutlines, guideOutlines, digests, edgeContinues,protectedPixels,changedProtected,
+                    betweenShapes:pixel(480,86),
+                    rect:pixel(300,86), ellipse:pixel(900,86), extension:pixel(1160,280), originalRect, originalEllipse};
+        }""", {"fit":request["plan"]["fit"], "result":result, "job":job})
         fixture_color = "166,166,166,255"
-        assert evidence["protectedPixels"] and evidence["edgeContinues"], evidence
+        assert evidence["protectedPixels"] > 0 and evidence["changedProtected"] == 0, evidence
+        assert evidence["edgeContinues"] and evidence["betweenShapes"] != fixture_color, evidence
         assert evidence["extension"] == fixture_color
         assert evidence["rect"] == (fixture_color if sketch else evidence["originalRect"]), evidence
         assert evidence["ellipse"] == (fixture_color if sketch else evidence["originalEllipse"]), evidence
-        if sketch:
-            assert all(evidence["outlines"]), evidence
+        assert not any(evidence["baseOutlines"]), evidence
+        assert evidence["guideOutlines"] == ([True]*4 if sketch else []), evidence
         calls = call_log(page, url)
-        assert len(calls) == index and calls[-1]["imageDigest"] == evidence["digest"]
+        assert len(calls) == index and calls[-1]["imageDigests"] == evidence["digests"]
         prompt = calls[-1]["prompt"]
         assert "沿接缝延续原图" in prompt
         assert ("按整幅草图" in prompt) == sketch
+        assert ("图2" in prompt and "干净底图" in prompt) == sketch, prompt
         assert (instruction or ("将草图按其位置" if sketch else "避免引入新的独立主体")) in prompt
 
 
@@ -115,17 +154,27 @@ def legacy_canvas_sketch(page, url):
         const ctx=c.getContext('2d');
         ctx.fillStyle='#192ec4'; ctx.fillRect(0,0,320,200);
         ctx.fillStyle='#d7d7d7'; ctx.fillRect(320,0,80,200);
+        // A stroke baked into the original image by a previous version.
+        ctx.fillStyle='#202020'; ctx.fillRect(270,110,24,3);
         return c.toDataURL();
     }""")
     historical = page.evaluate("""async src => {
-        const {guidedImage} = await import('/src/outpaint.js');
+        const {guidedImage,canvasOutpaintGuide} = await import('/src/outpaint.js');
+        const {beginRevision,branchFromRevision} = await import('/src/edit-session.js');
         const image = new Image(); image.src=src; await image.decode();
-        const guide={regionId:'strip',paths:[[{x:.5,y:.1},{x:.5,y:.9}]]};
-        const request={annotations:[{id:'strip',type:'rect',x:.8,y:0,w:.2,h:1}],canvasGuide:guide};
+        const guide={regionId:'strip',paths:[[{x:0,y:.1},{x:0,y:.9}],[{x:.5,y:.1},{x:.5,y:.9}]]};
+        const request={sourceId:'old',annotations:[{id:'strip',type:'rect',role:'edit',x:.8,y:0,w:.2,h:1}],canvasGuide:guide};
         const ctx=guidedImage(image,request).getContext('2d');
-        return [200,360].map(x=>[...ctx.getImageData(x,100,1,1).data].slice(0,3));
+        const source={id:'old',kind:'image',src,pixelWidth:400,pixelHeight:200,x:10,y:15,w:400,h:200};
+        const draft=beginRevision({id:'archived',objects:[source]},request,{});
+        const branch=branchFromRevision(draft,{x:2000,y:2000});
+        const restored=guidedImage(image,{annotations:branch.annotations,canvasGuide:canvasOutpaintGuide(branch,[branch])});
+        const pixels=ctx.getImageData(0,0,400,200).data;
+        const after=restored.getContext('2d').getImageData(0,0,400,200).data;
+        return {identical:pixels.every((v,i)=>v===after[i]),samples:[319,320,360]
+            .map(x=>[...ctx.getImageData(x,100,1,1).data].slice(0,3))};
     }""",src)
-    assert historical == [[25,46,196], [32,32,32]], historical
+    assert historical == {"identical":True,"samples":[[25,46,196],[32,32,32],[32,32,32]]}, historical
     image = dict(id="old", kind="image", title="晚风市集 · 横屏海报 · 扩画底图", src=src,
                  x=60,y=20,w=400,h=200,pixelWidth=400,pixelHeight=200,
                  annotations=[dict(id="strip",type="rect",role="edit",x=.8,y=0,w=.2,h=1)])
@@ -170,20 +219,50 @@ def legacy_canvas_sketch(page, url):
         const c=transportAsset(img,fit);
         const png=await new Promise(r=>c.toBlob(r));
         const hash=await crypto.subtle.digest('SHA-256',await png.arrayBuffer());
-        return [[pixel(360,80),pixel(340,20),pixel(370,20),pixel(315,140),pixel(85,95),pixel(398,8)],
+        return [[pixel(360,80),pixel(340,20),pixel(370,20),pixel(315,140),pixel(85,95),pixel(398,8),pixel(282,111)],
                 [...new Uint8Array(hash)].map(v=>v.toString(16).padStart(2,'0')).join('')];
     }""",[preview_src,wire["plan"]["fit"]])
     assert pixels[:2] == [[32,32,32]]*2 and all(max(p)<50 for p in pixels[2:5]) and pixels[5]==[25,46,196], pixels
+    assert pixels[6] == [32,32,32]
     result = page.locator(".kind-image.selected .image-body > img").first
     samples = result.evaluate("""async img => {
         await img.decode();
         const ctx=new OffscreenCanvas(400,200).getContext('2d'); ctx.drawImage(img,0,0);
         const pixel=(x,y)=>[...ctx.getImageData(x,y,1,1).data].slice(0,3);
-        return [pixel(85,95),pixel(160,40),pixel(398,8)];
+        return [pixel(85,95),pixel(160,40),pixel(398,8),pixel(282,111)];
     }""")
-    assert samples == [[166]*3,[25,46,196],[166]*3], samples
+    assert samples == [[166]*3,[25,46,196],[166]*3,[32]*3], samples
+    with page.expect_download() as downloaded:
+        click(page,"export")
+    saved = json.loads(downloaded.value.path().read_bytes())
+    old = next(item for item in saved["objects"] if item["id"] == "old")
+    assert old["src"] == src and not old.get("outpaintSketchPaths")
     actual=call_log(page,url)[-1]
-    assert actual["imageDigest"]==digest and "白色的帆船" in actual["prompt"] and "草图的位置" in actual["prompt"]
+    assert actual["imageDigests"]==[digest] and "白色的帆船" in actual["prompt"] and "草图的位置" in actual["prompt"]
+    # Revise the historical input while its original, independently movable
+    # strokes are still on the canvas. They must be collected exactly once.
+    historical_job=next(job for job in saved["jobs"] if job["request"]["id"]==wire["id"])
+    snapshot=historical_job["request"]
+    click(page,"image-inspector")
+    page.locator('[data-tab="versions"]').click()
+    page.locator(f'[data-compare="{historical_job["resultId"]}"]').click()
+    page.locator('[data-compare-view="revise"]').click()
+    click(page,"request-preview")
+    page.locator(".request-brief + details summary").click()
+    preview=json.loads(page.locator(".json-view").first.inner_text())
+    assert preview["canvasGuide"]["paths"]==snapshot["canvasGuide"]["paths"]
+    assert preview["canvasGuide"]["count"]==snapshot["canvasGuide"]["count"]
+    assert [a["id"] for a in preview["annotations"]]==[a["id"] for a in snapshot["annotations"]]
+    page.keyboard.press("Escape")
+    page.locator('[data-remove-region="0"]').click()
+    click(page,"apply-revision")
+    click(page,"request-preview")
+    page.locator(".request-brief + details summary").click()
+    revised=json.loads(page.locator(".json-view").first.inner_text())
+    assert revised["sourceId"]!="old" and revised["canvasGuide"]["paths"]==snapshot["canvasGuide"]["paths"]
+    assert [a["id"] for a in revised["annotations"]]==[a["id"] for a in snapshot["annotations"][1:]]
+    page.wait_for_function("src => document.querySelector('.request-brief img')?.src===src",arg=preview_src)
+    page.keyboard.press("Escape")
 
 
 def direct_canvas(page, url, directory, width):

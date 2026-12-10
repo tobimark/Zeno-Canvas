@@ -92,6 +92,42 @@ export function providerPrompt(request, profile = request.model) {
     :prompt;
 }
 
+function addOutpaintGuide(request,model,source) {
+  const guide=request.canvasGuide;
+  if (request.outpaintGuideReference || guide?.separate!==true || !guide.paths?.length ||
+      request.operation!=='image.edit' || !['seedream-4','seedream'].includes(profileOf(model)) ||
+      request.referenceIds.length>=model.references || request.context.length+2>30) return request;
+  const occupied=new Set([...request.referenceIds,...request.context.map(item=>item.id)]);
+  const prefix='outpaint-guide-'+request.id;
+  let id=prefix, suffix=0;
+  while (occupied.has(id) || occupied.has(id+'-note')) id=prefix+'-'+(++suffix);
+  const slot=request.referenceIds.length+2;
+  const {fit}=request.plan;
+  let left=1, top=1, right=0, bottom=0;
+  for (const path of guide.paths) for (const point of path) {
+    left=Math.min(left,point.x); right=Math.max(right,point.x);
+    top=Math.min(top,point.y); bottom=Math.max(bottom,point.y);
+  }
+  const horizontal=x=>Math.round(100*(fit.x+x*fit.width)/fit.canvasWidth);
+  const vertical=y=>Math.round(100*(fit.y+y*fit.height)/fit.canvasHeight);
+  const text=`以图1的干净底图为成品底稿，保留构图、文字和画幅。图${slot}与图1同尺寸，叠加的手绘线仅用于定位主体和标明大小。草图从左往右位于画幅的${horizontal(left)}%至${horizontal(right)}%，从上往下位于${vertical(top)}%至${vertical(bottom)}%。结合用户要求识别主体，在该位置按草图比例重新绘制完整剪影。按照图1的画风给主体各部分铺出其应有的颜色或材质，画出内部细节，用户指定的主体颜色应覆盖相应的面。若用户明确要求线稿，则遵循其要求。不要描摹草稿线或留下草稿痕迹。`;
+  return {...request,outpaintGuideReference:id,referenceIds:[...request.referenceIds,id],context:[...request.context,
+    {id,kind:'image',title:'扩画位置草图',assetId:id,pixelWidth:source.pixelWidth,pixelHeight:source.pixelHeight},
+    {id:id+'-note',kind:'note',title:'扩画草图说明',text}]};
+}
+
+function finishPlan(plan,model,annotations) {
+  const {canvasGuide,outpaintGuideReference,...wireRequest}=plan.request;
+  const bindings=wireRequest.plan?.bindings;
+  const prompt=providerPrompt({...wireRequest,bindings},model);
+  if (prompt.length>7500) return {...plan,providerPrompt:prompt,error:'发送内容超过 7,500 字符，请缩短指令或引用文本'};
+  const packed={...wireRequest,annotations,bindings};
+  if (new TextEncoder().encode(JSON.stringify(packed)).length>MAX_GATEWAY_JOB_BYTES-uploadEnvelopeBytes) {
+    return {...plan,providerPrompt:prompt,error:'选区路径或上下文过长，请简化本轮请求'};
+  }
+  return {...plan,providerPrompt:prompt};
+}
+
 export function buildOperationPlan(request,model,source) {
   const areas = request.annotations.filter(isArea);
   const plan = {request:{...request,planVersion:1},areaCount:areas.length,error:null};
@@ -123,12 +159,10 @@ export function buildOperationPlan(request,model,source) {
     const fit=fitTransport(width,height,...transportSize);
     plan.request.plan={transportSize,fit,bindings:modernBindings(bindings,request.referenceIds,fit,width,height)};
   }
-  plan.providerPrompt=providerPrompt({...plan.request,bindings:plan.request.plan?.bindings},model);
-  if (plan.providerPrompt.length>7500) return reject('发送内容超过 7,500 字符，请缩短指令或引用文本');
-  const {canvasGuide,...wireRequest}=plan.request;
-  const packed={...wireRequest,annotations:transmittedAnnotations,bindings:plan.request.plan?.bindings};
-  if (new TextEncoder().encode(JSON.stringify(packed)).length>MAX_GATEWAY_JOB_BYTES-uploadEnvelopeBytes) {
-    return reject('选区路径或上下文过长，请简化本轮请求');
+  const withGuide=addOutpaintGuide(plan.request,model,source);
+  if (withGuide!==plan.request) {
+    const guidedPlan=finishPlan({...plan,request:withGuide},model,transmittedAnnotations);
+    if (!guidedPlan.error) return guidedPlan;
   }
-  return plan;
+  return finishPlan(plan,model,transmittedAnnotations);
 }

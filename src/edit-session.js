@@ -1,5 +1,6 @@
 import {canvasVersion} from './edit-stack.js';
 import {MAX_ANNOTATIONS, uid} from './model.js';
+import {outpaintGuideRegion} from './outpaint.js';
 
 export function reviseAreas(areas, {operation, id, area}) {
   const regions = structuredClone(areas || []);
@@ -45,16 +46,47 @@ export function applyAreas(image, operation) {
   delete image.inheritedEdit;
 }
 
+function restoreOutpaintSketch(image, guide) {
+  const region=outpaintGuideRegion(guide,image.annotations);
+  image.outpaintAreaId=guide.regionId;
+  const clipCount=guide.coordinateSpace===undefined?guide.paths.length:guide.clipCount;
+  image.outpaintGuideHistory={
+    region:{id:guide.regionId,type:'rect',x:region.x,y:region.y,w:region.w,h:region.h},
+    count:Number.isInteger(guide.count)&&guide.count>0&&guide.count<=guide.paths.length?guide.count:guide.paths.length,
+    separate:guide.separate===true,legacyFill:guide.legacyFill===true,
+    ...(clipCount&&{clipCount})
+  };
+  // The recorded paths already include every contributing canvas object. Carry
+  // that snapshot onto the branch, independent of where those objects are now.
+  image.outpaintSketchPaths=structuredClone(guide.paths);
+  if(guide.coordinateSpace===undefined){
+    const {pixelWidth:w,pixelHeight:h}=image;
+    for(const path of image.outpaintSketchPaths)for(const p of path){
+      p.x=Math.min(1,(Math.round(region.x*w)+p.x*Math.round(region.w*w))/w);
+      p.y=Math.min(1,(Math.round(region.y*h)+p.y*Math.round(region.h*h))/h);
+    }
+  }
+}
+
 export function beginRevision(project, request, session) {
   const source=canvasVersion(project,request.sourceId);
   if(request.sourceId&&!source) throw Error('历史源图已不可用');
   const annotations=structuredClone(request.annotations||[]).map((region,index)=>({
     ...region,id:region.id||`history-region-${index}`,inherited:false
   }));
+  const image=source?{...structuredClone(source),annotations,inheritedEdit:false}:null;
+  if(image && request.canvasGuide)restoreOutpaintSketch(image,request.canvasGuide);
+  const restored=structuredClone(request);
+  const virtual=restored.outpaintGuideReference;
+  if(virtual){
+    restored.context=(restored.context||[]).filter(object=>object.id!==virtual&&object.id!==virtual+'-note');
+    restored.referenceIds=(restored.referenceIds||[]).filter(id=>id!==virtual);
+    delete restored.outpaintGuideReference;
+  }
   return {
     projectId:project.id,
-    source:source?{...structuredClone(source),annotations,inheritedEdit:false}:null,
-    request:structuredClone(request),session:structuredClone(session),useHistoricalContext:false
+    source:image,
+    request:restored,session:structuredClone(session),useHistoricalContext:false
   };
 }
 

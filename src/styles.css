@@ -308,6 +308,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .composer-head { min-height: 22px; }
 .annotation-indicator { background: #101210dd; color: #eab49f; border-color: transparent; }
 .annotation-layer { overflow: hidden; }
+.outpaint-sketch-layer { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .mini-map { width: 130px; }
 .mini-map svg { width: 116px; height: auto; }
 .modal { border-radius: 10px; box-shadow: var(--shadow); }
@@ -448,6 +449,10 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 }
 .compare-legend { margin-left: 7px; color: var(--muted); font-size: 12px; }
 .selection-coverage { position: absolute; inset: 0; }
+.annotation-layer .inherited-area,.annotation-indicator.inherited-only { display:none; }
+#viewport[data-tool=annotate] .kind-image.selected .inherited-area,.annotation-layer.with-coverage .inherited-area { display:inline; }
+#viewport[data-tool=annotate] .kind-image.selected .annotation-indicator.inherited-only,
+.annotation-layer.with-coverage + .annotation-indicator.inherited-only { display:flex; }
 .annotation-layer.with-coverage :is(rect, ellipse, polygon, polyline[stroke-opacity]) { visibility: hidden; }
 .coverage-stats { display: grid; gap: 4px; color: var(--muted); font-size: 11px; margin: 8px 0 10px; }
 .coverage-stats i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 7px; background: var(--accent); }

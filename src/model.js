@@ -12,6 +12,11 @@ export const clamp = (n,min,max) => Math.min(max,Math.max(min,n));
 export const safeImage = (src, runtime = true) => typeof src==='string' && (
   (runtime && isAssetURL(src)) || /^assets\/[a-z\d._-]+\.(svg|png|jpe?g|webp)$/i.test(src) ||
   /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(src));
+const unit=n=>Number.isFinite(n)&&n>=0&&n<=1;
+export const validOutpaintPaths=paths=>Array.isArray(paths)&&paths.every(path=>Array.isArray(path)&&
+  path.length>0&&path.length<=100000&&path.every(p=>p&&unit(p.x)&&unit(p.y)));
+export const validOutpaintRegion=region=>region?.type==='rect'&&[region.x,region.y,region.w,region.h].every(unit)&&
+  region.w>0&&region.h>0&&region.x+region.w<=1.000001&&region.y+region.h<=1.000001;
 export const demoProject = () => ({
   version:VERSION,id:'studio-demo',name:'空间改造实验', updatedAt:Date.now(),
   objects:[
@@ -65,10 +70,19 @@ export function validateProject(p,{runtime=false,recovery=false,copy=true}={}){
       !Number.isInteger(o.pixelHeight) || o.pixelWidth < 1 || o.pixelHeight < 1 ||
       o.pixelWidth * o.pixelHeight > 40e6)) throw Error('无效图片或不支持的图片来源');
     if(o.kind==='image')imageSources.add(o.src);
+    if(o.outpaintSketchPaths!==undefined&&(o.kind!=='image'||!validOutpaintPaths(o.outpaintSketchPaths)))throw Error('无效扩画草图');
+    if(o.outpaintGuideHistory!==undefined){
+      const history=o.outpaintGuideHistory;
+      const count=o.outpaintSketchPaths?.length||0;
+      const validCount=n=>Number.isInteger(n)&&n>0&&n<=count;
+      if(!history||!validOutpaintRegion(history.region)||typeof o.outpaintAreaId!=='string'||
+        !o.outpaintAreaId||o.outpaintAreaId.length>120||history.region.id!==o.outpaintAreaId||
+        typeof history.separate!=='boolean'||typeof history.legacyFill!=='boolean'||!validCount(history.count)||
+        (history.clipCount!==undefined&&!validCount(history.clipCount)))throw Error('无效历史扩画草图');
+    }
     if(o.kind==='image'&&o.annotations){
       if(!Array.isArray(o.annotations))throw Error('无效标注');
       const validTypes=new Set(['rect','ellipse','brush','lasso','point','arrow']);
-      const unit=n=>Number.isFinite(n)&&n>=0&&n<=1;
       const regionIds=new Set();
       for(const a of o.annotations){
         if(!a||!validTypes.has(a.type))throw Error('无效标注类型');

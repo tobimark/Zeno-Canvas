@@ -1,5 +1,7 @@
 import {loadImage, rasterizeAnnotations} from './visual.js';
 import {addAsset} from './assets.js';
+import {harmonizeOutpaintSeam} from './outpaint-seam.js';
+import {fitOutpaintSubject} from './outpaint-placement.js';
 
 export function pngBlob(canvas) {
   return new Promise((resolve,reject)=>canvas.toBlob(
@@ -148,7 +150,23 @@ export async function inspectImages(source, resultSrc, annotations) {
   return {...metrics, diffSrc: overlay.toDataURL('image/png')};
 }
 
-export async function composeSelection(source, resultSrc, annotations, mapping, {assetOutput=false}={}) {
+function finishOutpaint(source,request,annotations,original,candidate,width,height) {
+  if ((request?.target?.profileId || request?.model)!=='seedream-4' || !source.outpaintAreaId ||
+      !Array.isArray(source.outpaintSketchPaths) || source.outpaintGuideHistory || annotations.length!==1) return;
+  const [area]=annotations;
+  if (area.id!==source.outpaintAreaId || area.role!=='edit' || area.type!=='rect') return;
+  const strip={x:Math.round(area.x*width),y:Math.round(area.y*height),
+    w:Math.round(area.w*width),h:Math.round(area.h*height)};
+  const {canvasGuide,outpaintGuideReference,referenceIds}=request;
+  if (!canvasGuide && !referenceIds.length && !source.outpaintSketchPaths.length) {
+    harmonizeOutpaintSeam(original,candidate,width,height,strip);
+  } else if (canvasGuide?.separate && outpaintGuideReference && referenceIds.length===1 &&
+      referenceIds[0]===outpaintGuideReference && canvasGuide.regionId===area.id) {
+    fitOutpaintSubject(original,candidate,width,height,strip,canvasGuide.paths);
+  }
+}
+
+export async function composeSelection(source, resultSrc, annotations, mapping, {assetOutput=false,request}={}) {
   const {base, candidate, width, height} = await pair(source, resultSrc, mapping);
   let temporary,maskCanvas;
   try{
@@ -158,6 +176,7 @@ export async function composeSelection(source, resultSrc, annotations, mapping, 
     maskCanvas.width=0;
     if(!mask.some((value,index)=>index%4===3&&value))throw Error('编辑区已被完全保护');
     let proposed = candidate.getImageData(0, 0, width, height);
+    finishOutpaint(source,request,annotations,original.data,proposed.data,width,height);
     compositeInto(original.data,proposed.data,mask);
     base.putImageData(proposed,0,0);
     proposed=null;

@@ -13,8 +13,8 @@ export function buildRequest({prompt,mode,model,objects,sourceId,ratio='auto',ex
  const editSource=operation==='image.edit'||model==='mock'?source:null;
  const annotations=clone(editSource?.annotations||[]);
  const guide=operation==='image.edit'&&canvasOutpaintGuide(editSource,canvasObjects);
- if(guide){
-  const area=annotations.find(a=>a.id===guide.regionId);
+ const area=guide && annotations.find(a=>a.id===guide.regionId && a.type==='rect' && a.role==='edit');
+ if(area){
   area.intent=(area.intent||'沿接缝延续原图的背景、线条与光线，填满整个新增区域。')
    .replace('按新增区域草图的位置、比例和轮廓绘制物体，并消除草稿线。',sketchIntent);
   const base=area.intent;
@@ -22,7 +22,10 @@ export function buildRequest({prompt,mode,model,objects,sourceId,ratio='auto',ex
    if(base.length+sketchIntent.length<=160)area.intent=base+sketchIntent;
    else prompt+='\n'+sketchIntent;
   }
-  annotations.push(...sketchEditAreas(guide.paths,area,editSource.pixelWidth,editSource.pixelHeight));
+  // Dialog strokes already have stored, editable masks. Only canvas objects
+  // drawn over the draft need additional masks for this request.
+  const canvasPaths=guide.paths.slice(editSource.outpaintSketchPaths?.length||0);
+  annotations.push(...sketchEditAreas(canvasPaths,area,editSource.pixelWidth,editSource.pixelHeight));
  }
  return {version:1,id:uid('req'),operation,model,prompt,context:objects.map(o=>({id:o.id,kind:o.kind,title:o.title||'',...(o.text?{text:o.text}:{}),...(o.kind==='image'?{assetId:o.assetId || o.id,pixelWidth:o.pixelWidth,pixelHeight:o.pixelHeight}:{}),...(o.kind==='frame'?{members:objects.filter(c=>c.parent===o.id).map(c=>c.id)}:{})})),sourceId:editSource?.id||null,annotations,...(guide&&{canvasGuide:guide}),referenceIds:objects.filter(o=>o.kind==='image'&&o.id!==editSource?.id).map(o=>o.id),...(creativeContext&&{creativeContext}),constraints:{preserveOutsideSelection:true},output:{ratio,count:1},createdAt:Date.now()};
 }

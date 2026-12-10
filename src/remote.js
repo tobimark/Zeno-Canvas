@@ -121,11 +121,13 @@ function wait(ms) {
 
 export async function executeRemote(request, {objects, signal, onEvent, onSubmitted, assetOutput=false}, model) {
   const input = objects.find(o => o.id === request.sourceId && o.kind === 'image');
-  const {target, canvasGuide, ...canonical} = request;
+  const {target, canvasGuide, outpaintGuideReference, ...canonical} = request;
   const body = {...canonical, imageAssets:[], ...(model.managed
     ? {routeRevision:model.routeRevision,grantId:model.grantId,canvasAccess:model.canvasAccess}
     : {approved:true})};
-  let fit;
+  let fit, guideSource;
+  if (outpaintGuideReference && (canvasGuide?.separate!==true || request.operation!=='image.edit' ||
+      outpaintGuideReference!==request.referenceIds.at(-1))) throw Error('扩画位置草图记录无效');
   onEvent?.('准备上传已确认的素材');
   if (request.operation === 'image.edit') {
     const image = await loadImage(input.src);
@@ -138,7 +140,9 @@ export async function executeRemote(request, {objects, signal, onEvent, onSubmit
     body.transportSize = request.plan?.transportSize || imageSize(model,request.output.ratio,image.naturalWidth,image.naturalHeight);
     fit = request.plan?.fit || fitTransport(image.naturalWidth,image.naturalHeight,...body.transportSize);
     body.annotations=providerAnnotations(request.annotations,image.naturalWidth,image.naturalHeight);
-    body.imageAssets.push(await upload(transportAsset(guidedImage(image,request),fit),signal,model.managed));
+    if (outpaintGuideReference) guideSource=image;
+    const first=guideSource || guidedImage(image,request);
+    body.imageAssets.push(await upload(transportAsset(first,fit),signal,model.managed));
     if (model.mask === 'native') body.maskAsset = await upload(providerMask(mask,fit),signal,model.managed);
     body.bindings = request.plan?.bindings || bindingsFor(body.annotations.map(annotation => ({
       ...annotation,
@@ -146,6 +150,10 @@ export async function executeRemote(request, {objects, signal, onEvent, onSubmit
     })), fit, request.prompt);
   }
   for (const id of request.referenceIds) {
+    if (id===outpaintGuideReference) {
+      body.imageAssets.push(await upload(transportAsset(guidedImage(guideSource,request),fit),signal,model.managed));
+      continue;
+    }
     const object = objects.find(item => item.id === id);
     if (object?.kind !== 'image') throw Error('引用素材已失效');
     const image = await loadImage(object.src);
@@ -211,7 +219,7 @@ export async function recoverRemote(request,{objects,fit,signal,onEvent,job,asse
       const source = objects.find(o => o.id === request.sourceId);
       if (request.operation === 'image.edit') {
         if (!source || !fit) throw Error('缺少原始编辑坐标，无法回写结果');
-        imageResult = await composeSelection(source,url,request.annotations,fit,{assetOutput});
+        imageResult = await composeSelection(source,url,request.annotations,fit,{assetOutput,request});
       } else {
         const image = await loadImage(url);
         const canvas = pixelCanvas(image.naturalWidth,image.naturalHeight);

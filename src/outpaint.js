@@ -1,5 +1,5 @@
 import {pixelCanvas, pngBlob} from './precision.js';
-import {uid} from './model.js';
+import {uid,validOutpaintPaths,validOutpaintRegion} from './model.js';
 
 export function expansion(width, height, side, fraction) {
   const horizontal = side === 'left' || side === 'right';
@@ -37,6 +37,27 @@ function paintStroke(ctx, points, w, h, lineWidth) {
 
 const brushWidth = layout => Math.max(2, Math.min(layout.width, layout.height) * 0.008);
 
+function enclosesSketchArea(path, width, height, ink) {
+  if (path.length < 4) return false;
+  const first = path[0], last = path.at(-1);
+  const gap = Math.hypot((last.x-first.x)*width, (last.y-first.y)*height);
+  if (gap <= ink) return true;
+  if (gap > 6*ink) return false;
+  let left=first.x, right=first.x, top=first.y, bottom=first.y;
+  let twiceArea=0, previous=last;
+  for (const p of path) {
+    left=Math.min(left,p.x); right=Math.max(right,p.x);
+    top=Math.min(top,p.y); bottom=Math.max(bottom,p.y);
+    twiceArea+=previous.x*p.y - p.x*previous.y;
+    previous=p;
+  }
+  const spanX=(right-left)*width, spanY=(bottom-top)*height;
+  // A small gap is common in hand-drawn outlines. Compare it to both the
+  // overall size and the narrow dimension so an open hairpin stays open.
+  return gap <= .08*Math.hypot(spanX,spanY) && gap <= .22*Math.min(spanX,spanY)
+    && Math.abs(twiceArea) >= .3*(right-left)*(bottom-top);
+}
+
 // The added strip is already editable. Include the ink and the inside of closed
 // outlines that reach onto the source, without unlocking the rest of the photo.
 export function sketchEditAreas(paths, strip, width, height) {
@@ -51,10 +72,9 @@ export function sketchEditAreas(paths, strip, width, height) {
       Math.max(0,y-padY) >= strip.y && Math.min(1,y+padY) <= strip.y+strip.h+1e-8);
     if (insideStrip) continue;
     const points = path.map(p => [p.x,p.y]);
-    const first = path[0], last = path.at(-1);
     if (points.length === 1) points.push([...points[0]]);
     areas.push({id:uid('anno'),type:'brush',role:'edit',points,width:Math.min(1,diameter/width),outpaintSketchMask:true});
-    if (points.length > 3 && Math.hypot((last.x-first.x)*width,(last.y-first.y)*height) <= ink) {
+    if (enclosesSketchArea(path,width,height,ink)) {
       areas.push({id:uid('anno'),type:'lasso',role:'edit',points,outpaintSketchMask:true});
     }
   }
@@ -114,15 +134,19 @@ export function canvasOutpaintGuide(image, objects) {
   if (!image) return;
   const index = objects.findIndex(object => object.id === image.id);
   if (index < 0) return;
-  const region = image.annotations?.find(a => a.type === 'rect' && a.role === 'edit' &&
+  const editableStrip = image.annotations?.find(a => a.type === 'rect' && a.role === 'edit' &&
     (image.outpaintAreaId ? a.id === image.outpaintAreaId :
       image.title?.endsWith(' · 扩画底图') && !a.inherited &&
       ((a.h === 1 && a.y === 0 && a.w < 1 && (a.x === 0 || Math.abs(a.x+a.w-1)<1e-6)) ||
        (a.w === 1 && a.x === 0 && a.h < 1 && (a.y === 0 || Math.abs(a.y+a.h-1)<1e-6)))));
+  // A revision can keep the historical guide even after the user removes
+  // the strip from the mask. Its original bounds only locate the drawing.
+  const history = image.outpaintGuideHistory;
+  const region = editableStrip || history?.region;
   if (!region || !region.w || !region.h) return;
   const {x,y,w,h} = image;
-  const paths = [];
-  let count = 0;
+  const paths = [...(image.outpaintSketchPaths || [])];
+  let count = history?.count ?? paths.length;
   for (const mark of objects.slice(index + 1)) {
     if (mark.x > x+w || mark.y > y+h || mark.x+mark.w < x || mark.y+mark.h < y) continue;
     const position = (u,v) => ({x:(mark.x+u*mark.w-x)/w, y:(mark.y+v*mark.h-y)/h});
@@ -134,19 +158,28 @@ export function canvasOutpaintGuide(image, objects) {
     appendClippedPath(paths,points);
     if (paths.length > before) count++;
   }
-  if (count) return {regionId:region.id, coordinateSpace:'image', paths, count, ...(!image.outpaintAreaId && {legacyFill:true})};
+  if (count) return {regionId:region.id, coordinateSpace:'image', paths, count,
+    ...(history && (!editableStrip || history.clipCount || history.legacyFill) && {region:history.region}),
+    ...(history?.clipCount && {clipCount:history.clipCount}),
+    ...(image.outpaintSketchPaths && (!history || history.separate) && {separate:true}),
+    ...((!image.outpaintAreaId || history?.legacyFill) && {legacyFill:true})};
+}
+
+export function outpaintGuideRegion(guide, annotations) {
+  const region = guide.region || annotations?.find(a => a.id===guide.regionId);
+  if (!validOutpaintRegion(region) || region.id!==guide.regionId ||
+      typeof guide.regionId!=='string' || !guide.regionId || guide.regionId.length>120 ||
+      !validOutpaintPaths(guide.paths) || !guide.paths.length ||
+      (guide.coordinateSpace!==undefined && guide.coordinateSpace!=='image') ||
+      (guide.clipCount!==undefined && (!Number.isInteger(guide.clipCount) ||
+        guide.clipCount<1 || guide.clipCount>guide.paths.length))) throw Error('扩画草图记录无效');
+  return region;
 }
 
 export function guidedImage(image, request) {
   const guide = request.canvasGuide;
   if (!guide) return image;
-  const area = request.annotations?.find(a => a.id === guide.regionId);
-  const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
-  if ((guide.coordinateSpace !== undefined && guide.coordinateSpace !== 'image') ||
-      area?.type !== 'rect' || ![area.x,area.y,area.w,area.h].every(unit) ||
-      area.x+area.w > 1.000001 || area.y+area.h > 1.000001 ||
-      !Array.isArray(guide.paths) || !guide.paths.every(path => Array.isArray(path) &&
-        path.length && path.every(p => p && unit(p.x) && unit(p.y)))) throw Error('扩画草图记录无效');
+  const area = outpaintGuideRegion(guide,request.annotations);
   const width = image.naturalWidth, height = image.naturalHeight;
   const canvas = pixelCanvas(width,height);
   const ctx = canvas.getContext('2d');
@@ -169,7 +202,16 @@ export function guidedImage(image, request) {
     ctx.rect(0,0,w,h);
     ctx.clip();
   }
-  for (const path of guide.paths) paintStroke(ctx,path,stripRelative?w:width,stripRelative?h:height,brushWidth({width,height}));
+  // Early requests clipped strip-relative ink at the seam. A branch stores
+  // these points in full-image coordinates alongside any newer canvas marks.
+  const clipCount = stripRelative ? 0 : (guide.clipCount || 0);
+  const ink = brushWidth({width,height});
+  if(clipCount){
+    ctx.save(); ctx.beginPath(); ctx.rect(x,y,w,h); ctx.clip();
+    for (const path of guide.paths.slice(0,clipCount)) paintStroke(ctx,path,width,height,ink);
+    ctx.restore();
+  }
+  for (const path of guide.paths.slice(clipCount)) paintStroke(ctx,path,stripRelative?w:width,stripRelative?h:height,ink);
   return canvas;
 }
 
@@ -252,7 +294,7 @@ export function outpaintSketch(canvas, undo, tools) {
   }};
 }
 
-export async function expandedImage(image, layout, strokes = []) {
+export async function expandedImage(image, layout) {
   const {width, height, imageX, imageY, strip} = layout;
   const canvas = pixelCanvas(width, height);
   try {
@@ -267,7 +309,6 @@ export async function expandedImage(image, layout, strokes = []) {
       horizontal ? 1 : image.naturalWidth, horizontal ? image.naturalHeight : 1,
       strip.x, strip.y, strip.w, strip.h);
     ctx.drawImage(image, imageX, imageY);
-    for (const stroke of strokes) paintStroke(ctx, stroke, width, height, brushWidth(layout));
     return await pngBlob(canvas);
   } finally {
     canvas.width = 0;
