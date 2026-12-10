@@ -2,6 +2,7 @@ import {loadImage, rasterizeAnnotations} from './visual.js';
 import {addAsset} from './assets.js';
 import {harmonizeOutpaintSeam} from './outpaint-seam.js';
 import {fitOutpaintSubject} from './outpaint-placement.js';
+import {drawRegisteredOutpaint} from './outpaint-registration.js';
 
 export function pngBlob(canvas) {
   return new Promise((resolve,reject)=>canvas.toBlob(
@@ -118,24 +119,28 @@ function compositeInto(before, output, mask) {
   }
 }
 
-async function pair(source, resultSrc, mapping) {
+async function pair(source, resultSrc, mapping, request, annotations) {
   const [before, after] = await Promise.all([loadImage(source.src), loadImage(resultSrc)]);
   const width = before.naturalWidth;
   const height = before.naturalHeight;
   const base = pixelCanvas(width, height).getContext('2d', {willReadFrequently: true});
   const candidate = pixelCanvas(width, height).getContext('2d', {willReadFrequently: true});
   base.drawImage(before, 0, 0);
+  const outpaint=outpaintRegion(source,request,annotations,width,height);
   if (mapping) {
     if (after.naturalWidth !== mapping.canvasWidth || after.naturalHeight !== mapping.canvasHeight) {
       throw Error('返回尺寸偏离编辑坐标，无法可靠合成');
     }
-    candidate.drawImage(after, mapping.x, mapping.y, mapping.width, mapping.height, 0, 0, width, height);
+    if (!outpaint?.plain || !drawRegisteredOutpaint(candidate,base.canvas,after,outpaint.strip,mapping)) {
+      candidate.drawImage(after, mapping.x, mapping.y, mapping.width, mapping.height, 0, 0, width, height);
+    }
   } else {
     if (after.naturalWidth !== width || after.naturalHeight !== height) throw Error('两张图片的像素尺寸不同');
     candidate.drawImage(after, 0, 0);
   }
-  return {base, candidate, width, height};
+  return {base, candidate, width, height, outpaint};
 }
+export {pair as editImagePair};
 
 export async function inspectImages(source, resultSrc, annotations) {
   const {base, candidate, width, height} = await pair(source, resultSrc);
@@ -150,7 +155,7 @@ export async function inspectImages(source, resultSrc, annotations) {
   return {...metrics, diffSrc: overlay.toDataURL('image/png')};
 }
 
-function finishOutpaint(source,request,annotations,original,candidate,width,height) {
+function outpaintRegion(source,request,annotations,width,height) {
   if ((request?.target?.profileId || request?.model)!=='seedream-4' || !source.outpaintAreaId ||
       !Array.isArray(source.outpaintSketchPaths) || source.outpaintGuideHistory || annotations.length!==1) return;
   const [area]=annotations;
@@ -159,15 +164,15 @@ function finishOutpaint(source,request,annotations,original,candidate,width,heig
     w:Math.round(area.w*width),h:Math.round(area.h*height)};
   const {canvasGuide,outpaintGuideReference,referenceIds}=request;
   if (!canvasGuide && !referenceIds.length && !source.outpaintSketchPaths.length) {
-    harmonizeOutpaintSeam(original,candidate,width,height,strip);
+    return {strip,plain:true};
   } else if (canvasGuide?.separate && outpaintGuideReference && referenceIds.length===1 &&
       referenceIds[0]===outpaintGuideReference && canvasGuide.regionId===area.id) {
-    fitOutpaintSubject(original,candidate,width,height,strip,canvasGuide.paths);
+    return {strip,paths:canvasGuide.paths};
   }
 }
 
 export async function composeSelection(source, resultSrc, annotations, mapping, {assetOutput=false,request}={}) {
-  const {base, candidate, width, height} = await pair(source, resultSrc, mapping);
+  const {base, candidate, width, height, outpaint} = await pair(source, resultSrc, mapping, request, annotations);
   let temporary,maskCanvas;
   try{
     const original = base.getImageData(0, 0, width, height);
@@ -176,7 +181,8 @@ export async function composeSelection(source, resultSrc, annotations, mapping, 
     maskCanvas.width=0;
     if(!mask.some((value,index)=>index%4===3&&value))throw Error('编辑区已被完全保护');
     let proposed = candidate.getImageData(0, 0, width, height);
-    finishOutpaint(source,request,annotations,original.data,proposed.data,width,height);
+    if (outpaint?.plain) harmonizeOutpaintSeam(original.data,proposed.data,width,height,outpaint.strip);
+    else if (outpaint?.paths) fitOutpaintSubject(original.data,proposed.data,width,height,outpaint.strip,outpaint.paths);
     compositeInto(original.data,proposed.data,mask);
     base.putImageData(proposed,0,0);
     proposed=null;

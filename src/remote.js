@@ -30,6 +30,13 @@ async function api(path, options) {
   }
   return response;
 }
+export async function savedModelImage(id) {
+  if (!/^req_[a-z0-9-]{8,64}$/i.test(id)) throw Error('此任务没有可读取的模型原图');
+  const response=await api('jobs/'+encodeURIComponent(id)+'/result');
+  const blob=await response.blob();
+  if (!['image/png','image/jpeg','image/webp'].includes(blob.type) || !blob.size) throw Error('模型原图已不可用');
+  return blob;
+}
 let providerSession;
 let refreshSequence = 0;
 export let localDefaultModel = 'mock';

@@ -9,6 +9,7 @@ import {listDrafts,recoverDraft,loadProjectEntry,saveProject,listProjects,activa
 import {icon} from './icons.js';
 import {installTooltips} from './tooltips.js';
 import {composeSelection,editableAreas,inspectImages,selectionMask,selectionPreview} from './precision.js';
+import {correctionGuide,correctionForm,mountCorrection} from './outpaint-correction.js';
 import {refreshModels,recoverRemote,localDefaultModel,vaultUnlocked,gatewayEvidence} from './remote.js';
 import {mountProviderSettings} from './provider-settings.js';
 import {availableVersions,canvasVersion,findEdit,mergeOptions,rememberVersion,orderedVersions} from './edit-stack.js';
@@ -631,7 +632,7 @@ function inspectorContent(image){
  ${o.kind==='image'?`<img src="${attr(o.src)}" alt=""/>`:icon(o.kind==='frame'?'frame':o.kind==='note'?'note':'text',16)}
  <span>${esc(o.title||o.kind)}</span>${o.mock?'<small>MOCK</small>':''}</button>`).join('')||'<p class="muted">暂无对象</p>';
  if(tab==='jobs')return project.jobs.slice().reverse().map(j=>`<div class="job-row"><div>
- <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','video.generate':'图生视频','image.merge':'合并版本','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
+ <strong>${esc(({ 'image.generate':'图像生成','image.edit':'局部编辑','video.generate':'图生视频','image.merge':'合并版本','image.position':'主体位置校正','text.generate':'文本卡片',diagram:'结构图',layout:'整理布局'})[j.request.operation]||j.request.operation)}</strong>
  <span class="job-status ${attr(j.status)}">${esc(({success:'已完成',cancelled:'已停止',running:'进行中',error:'失败',unknown:'状态未知',ready:'待放置','awaiting-result':'待取回'})[j.status]||'未知')}</span></div>
  <p>${esc(j.request.prompt)}</p><small>${esc(j.request.target?.upstreamModel||j.request.model)}${j.evidence==='fixture'?' · 本地测试':''}</small>
  ${j.error?`<p>${esc(j.error)}</p>`:''}
@@ -655,7 +656,8 @@ function inspectorContent(image){
  const counts=preview?.result;
  return `<div class="image-inspector"><strong>${esc(image.title)}</strong><small>${image.pixelWidth} × ${image.pixelHeight}</small>${btn('rename-image','edit','重命名图像')}</div>
  ${revisionDraft?'':`<div class="row-actions"><button class="secondary-btn compact" data-act="target-image">设为目标</button>
- ${image.sourceId?`<button class="secondary-btn compact" data-compare="${attr(image.id)}">编辑对照</button>`:''}</div>`}
+ ${image.sourceId?`<button class="secondary-btn compact" data-compare="${attr(image.id)}">编辑对照</button>`:''}
+ ${correctionButton(image)}</div>`}
  <div class="section-label">图像选区<span class="count">${annotations.length}</span></div>
  <p class="selection-guide">${hasRegions?'仅修改编辑区。保护区优先，区外像素由本机保留。':'在图片上圈出要修改的范围。点和箭头只标明位置。'}</p>
  <div class="row-actions"><button class="secondary-btn compact" data-act="edit-image" data-region-action="append">添加编辑区</button>
@@ -1645,6 +1647,37 @@ function restoreVersion(id){
   closeModal();focusObject(branch);save();
  }
 }
+function correctionFor(image){
+ if(!image)return;
+ let record=findEdit(project,image);
+ if(record?.request.operation==='image.position'){
+  const original=record.request.outpaintPlacement?.sourceRequestId;
+  record=project.jobs.find(job=>job.status==='success'&&job.request.id===original);
+ }
+ const request=record?.request,source=canvasVersion(project,request?.sourceId);
+ const guide=correctionGuide(source,request);
+ if(guide&&source.pixelWidth===image.pixelWidth&&source.pixelHeight===image.pixelHeight)return {source,request,...guide};
+}
+function correctionButton(image){
+ return correctionFor(image)?`<button class="secondary-btn compact" data-correct-position="${attr(image.id)}">校正主体位置</button>`:'';
+}
+function correctPosition(id){
+ if(documentState.recovery||revisionDraft||busy){toast('请先结束当前操作或另存可编辑副本');return;}
+ const result=canvasVersion(project,id),setup=correctionFor(result);
+ if(!setup){toast('此结果缺少单个矩形或椭圆扩画草图');return;}
+ const state=documentState;
+ if(!openModal('校正主体位置',correctionForm,true))return;
+ void mountCorrection($('#placement-form'),{...setup,result,onSave:(output,crop)=>{
+  if(documentState!==state||canvasVersion(project,id)?.src!==result.src)throw Error('当前版本已改变，请重新打开');
+  const record={id:uid('job'),createdAt:Date.now(),request:{
+   version:1,id:uid('req'),operation:'image.position',model:'本地校正',sourceId:id,referenceIds:[],
+   annotations:clone(setup.request.annotations),prompt:'将手动框选的主体放回扩画草图位置',
+   outpaintPlacement:{sourceRequestId:setup.request.id,crop:{...crop},target:{...setup.target}}
+  }};
+  closeModal();
+  acceptResult(record,{type:'image',...output,sourceId:id,note:'已保存主体位置校正版本'},[result,setup.source],true);
+ }});
+}
 async function compareVersion(id){
  const result=canvasVersion(project,id);
  const source=canvasVersion(project,result?.sourceId);
@@ -1657,7 +1690,8 @@ async function compareVersion(id){
  <button class="secondary-btn compact" data-compare-view="actual">1:1</button>
  <button class="secondary-btn compact" data-compare-view="region">定位编辑区</button>
  <button class="secondary-btn compact" data-compare-view="overlay" aria-pressed="true">差异叠加</button>
- ${record?`<button class="secondary-btn compact" data-compare-view="revise">修订选区</button>`:''}
+ ${record&&record.request.operation!=='image.position'?`<button class="secondary-btn compact" data-compare-view="revise">修订选区</button>`:''}
+ ${correctionButton(result)}
  <output aria-label="对照缩放"></output></div><div class="compare-grid">
  <figure><figcaption>源图</figcaption><div class="compare-viewport" tabindex="0"><div class="compare-stage">${image(source.src,'编辑前')}</div></div></figure>
  <figure><figcaption>${result.mock?'Mock 结果':'当前版本'}</figcaption><div class="compare-viewport" tabindex="0"><div class="compare-stage">${image(result.src,'编辑后')}</div></div></figure>
@@ -1712,6 +1746,7 @@ async function mergeVersion(baseId,donorId){
 
 function centerZoom(f){zoomAt(f,vp.clientWidth/2,vp.clientHeight/2);save();}
 app.addEventListener('click',e=>{
+ const correction=e.target.closest('[data-correct-position]');if(correction){correctPosition(correction.dataset.correctPosition);return;}
  const t=e.target.closest('button[data-tool]');if(t){if(t.dataset.tool==='image')$('#image-input').click();else if(t.dataset.tool==='annotate'&&tool==='annotate'){showAnnotMenu=!showAnnotMenu;renderTools();}else if(t.dataset.tool==='annotate')beginAnnotation('edit');else setTool(t.dataset.tool);return;}
  const an=e.target.closest('[data-anno]');if(an){annoTool=an.dataset.anno;tool='annotate';showAnnotMenu=false;renderTools();renderHint();vp.dataset.tool=tool;return;}
  const ref=e.target.closest('[data-remove-ref]');if(ref){selection.delete(ref.dataset.removeRef);explicitRefs.delete(ref.dataset.removeRef);if(activeSource===ref.dataset.removeRef)setActiveSource(null);render();save();return;}

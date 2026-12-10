@@ -1,6 +1,6 @@
 // Conservative placement for an isolated, flat-color subject on a solid poster
 // extension. Coordinates below are in the clean expanded image, after letterboxing.
-function geometry(path,width,height) {
+export function outpaintShapeBox(path,width,height) {
   if (!Array.isArray(path) || ![5,129].includes(path.length)) return;
   const first=path[0], last=path.at(-1);
   if (!first || !last || Math.abs(first.x-last.x)+Math.abs(first.y-last.y)>1e-6) return;
@@ -266,7 +266,7 @@ export function fitOutpaintSubject(original,candidate,width,height,strip,paths) 
   if (![x,y,w,h].every(Number.isInteger) || x<0 || y<0 || w<=0 || h<=0 || x+w>width || y+h>height ||
       !((w===width && h<height && (y===0 || y+h===height)) ||
         (h===height && w<width && (x===0 || x+w===width)))) return false;
-  const box=geometry(paths[0],width,height);
+  const box=outpaintShapeBox(paths[0],width,height);
   const margin=Math.max(4,Math.min(w,h)*.04);
   if (!box || box.x<x+margin || box.y<y+margin || box.x+box.w>x+w-margin || box.y+box.h>y+h-margin) return false;
   const background=posterBackground(original,width,height,strip);

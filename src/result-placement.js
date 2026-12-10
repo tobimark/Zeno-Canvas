@@ -16,8 +16,8 @@ export function insertResult(document,result,req){
  let obj;
  if(result.type==='image'){
   const w=Math.min(432,Math.max(180,result.width));
-  const title=req.operation==='image.merge'?'合并版本':req.operation==='image.edit'?'编辑版本':'生成图像';
-  const inherits=req.operation==='image.edit'&&editableAreas(req.annotations||[]).length>0;
+  const title=({'image.merge':'合并版本','image.edit':'编辑版本','image.position':'主体位置校正'})[req.operation]||'生成图像';
+  const inherits=['image.edit','image.position'].includes(req.operation)&&editableAreas(req.annotations||[]).length>0;
   obj={id:uid('img'),kind:'image',title:(isMock?'Mock · ':'')+title,...pos,w,
    h:Math.max(1,w*result.height/result.width),src:result.src,pixelWidth:result.width,pixelHeight:result.height,
    annotations:inherits?inheritedAreas(req.annotations):[],

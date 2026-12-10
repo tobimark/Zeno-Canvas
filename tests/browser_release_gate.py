@@ -290,6 +290,86 @@ class ReleaseGate(unittest.TestCase):
         }""", by_id[draft_id]["src"])
         self.assertTrue(edge_matches)
 
+    def test_manual_outpaint_position(self):
+        self.start()
+        p=self.page
+        assets=p.evaluate("""()=>{
+            const make=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+            const base=make(240,180),b=base.getContext('2d');
+            b.fillStyle='#192ec4';b.fillRect(0,0,240,180);
+            b.fillStyle='#fefefe';b.fillRect(0,132,180,4);
+            const raw=make(320,180),r=raw.getContext('2d');
+            r.fillStyle='#808080';r.fillRect(0,0,320,180);r.drawImage(base,40,0);
+            r.fillStyle='#888888';r.fillRect(110,15,80,40);
+            r.fillStyle='#ece519';r.fillRect(40,66,160,52);
+            r.fillStyle='#e24017';r.fillRect(68,78,40,24);
+            const result=make(240,180),ctx=result.getContext('2d');
+            ctx.drawImage(base,0,0);ctx.drawImage(raw,40,0,240,90,0,0,240,90);
+            return [base.toDataURL(),raw.toDataURL(),result.toDataURL()];
+        }""")
+        base,raw,previous=assets
+        area=dict(id="strip",role="edit",type="rect",x=0,y=0,w=1,h=.5)
+        path=[dict(x=x/240,y=y/180) for x,y in [(70,15),(150,15),(150,55),(70,55),(70,15)]]
+        source=dict(id="base",kind="image",title="扩画底图",src=base,x=10,y=30,w=240,h=180,pixelWidth=240,pixelHeight=180,
+                    annotations=[area],outpaintAreaId="strip",outpaintSketchPaths=[path])
+        result={**source,"id":"result","sourceId":"base","x":285,"src":previous,"title":"编辑版本"}
+        request=dict(id="req_manual-12345",operation="image.edit",model="seedream-4",prompt="画一张票",sourceId="base",
+                     annotations=[area],canvasGuide=dict(regionId="strip",coordinateSpace="image",paths=[path],count=1),
+                     plan=dict(fit=dict(x=40,y=0,width=240,height=180,canvasWidth=320,canvasHeight=180)))
+        job=dict(id="job-local",status="success",request=request,resultId="result")
+        project=dict(version=1,id="manual-crop",name="校正测试",objects=[source,result],relations=[],jobs=[job],settings={})
+        p.locator("#project-input").set_input_files(dict(name="crop.canvas.json",mimeType="application/json",
+                                                         buffer=json.dumps(project).encode()))
+        p.locator('[data-obj="result"]').click()
+        self.action("image-inspector")
+        edit=p.get_by_role("button",name="校正主体位置")
+        calls=[]
+        p.on("request", lambda r: calls.append((r.method,r.url)) if "/api/jobs" in r.url else None)
+        edit.click()
+        expect(p.locator("#placement-status")).to_contain_text("本机没有这次任务的模型原图")
+        p.keyboard.press("Escape")
+        p.route('**/api/jobs/req_manual-12345/result',lambda route:route.fulfill(content_type="image/png",
+                body=base64.b64decode(raw.split(",")[1])))
+        edit.click()
+        cv=p.locator("#placement-raw")
+        expect(cv).to_be_visible()
+        box=cv.bounding_box()
+        p.mouse.move(box["x"]+.1,box["y"]+box["height"]*66/180)
+        p.mouse.down()
+        p.mouse.move(box["x"]+box["width"]*160/240,box["y"]+box["height"]*118/180,steps=6)
+        p.mouse.up()
+        save=p.get_by_role("button",name="保存为新版本")
+        expect(save).to_be_enabled()
+        p.get_by_role("dialog").get_by_role("button",name="取消").click()
+        expect(p.locator(".kind-image")).to_have_count(2)
+        edit.click()
+        p.locator("#placement-coordinates summary").click()
+        for field,value in zip("xywh",[0,66,160,52]):
+            p.locator(f'#placement-coordinates [name="{field}"]').fill(str(value))
+        expect(p.locator("#placement-status")).to_contain_text("80 × 26")
+        expected=p.locator("#placement-preview").evaluate("c=>c.toDataURL()")
+        p.screenshot(path=str(OUT/"manual-outpaint-position.png"),animations="disabled")
+        save.click()
+        expect(p.locator(".kind-image.selected")).to_contain_text("主体位置校正")
+        snapshot=self.backup()
+        new=next(item for item in snapshot["objects"] if item.get("title")=="主体位置校正")
+        self.assertEqual(new["sourceId"],"result")
+        self.assert_original_pixels(expected,new["src"])
+        audit=next(item for item in snapshot["jobs"] if item.get("resultId")==new["id"])
+        self.assertEqual(audit["precision"]["protectedChanges"],0)
+        self.assertEqual(audit["precision"]["protectedPixels"],240*90)
+        self.assertEqual(audit["request"]["outpaintPlacement"]["crop"],dict(x=0,y=66,w=160,h=52))
+        samples=p.evaluate("""async src=>{
+            const im=new Image();im.src=src;await im.decode();
+            const c=new OffscreenCanvas(240,180).getContext('2d');c.drawImage(im,0,0);
+            return [[72,35],[90,35],[15,78],[15,133]].map(([x,y])=>[...c.getImageData(x,y,1,1).data].slice(0,3));
+        }""",new["src"])
+        self.assertEqual(samples,[[236,229,25],[226,64,23],[25,46,196],[254,254,254]])
+        p.locator("#viewport").focus()
+        p.keyboard.press("Control+z")
+        expect(p.locator(".kind-image")).to_have_count(2)
+        self.assertEqual(calls,[("GET",self.url+"/api/jobs/req_manual-12345/result")]*3)
+
     def test_outpaint_directions_and_undo(self):
         self.start()
         p = self.page
