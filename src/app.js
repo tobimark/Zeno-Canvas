@@ -18,7 +18,7 @@ import {applyAreas,beginRevision,branchFromRevision,currentAreas,hasInheritedEdi
 import {proposeDocument} from './document-edits.js';
 import {arrangeObjects,availableResultSpace,insertResult} from './result-placement.js';
 import {planLineageRoute} from './lineage.js';
-import {expansion,expandedImage} from './outpaint.js';
+import {expansion,expandedImage,outpaintSketch} from './outpaint.js';
 import {materializeResult,pendingResult,upsertJob} from './job-state.js';
 import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
 import {examples,motionScenes,sceneFrames} from './scenes.js';
@@ -1504,33 +1504,48 @@ function adjacentPosition(){
 function expandImage(image){
  if(image?.kind!=='image')return;
  if(busy||switching||revisionDraft||documentState.recovery){toast('请先结束当前操作，再扩画');return;}
- if(!openModal('扩画',`<form id="expand-form">
-  <div class="expand-options">
+ if(!openModal('扩画',`<form id="expand-form"><fieldset>
+  <div class="expand-layout"><div class="expand-options">
    <label>扩画方向<select name="side"><option value="right">向右</option><option value="left">向左</option><option value="top">向上</option><option value="bottom">向下</option></select></label>
    <label>增加幅度<select name="amount"><option value=".10">10%</option><option value=".25" selected>25%</option><option value=".50">50%</option><option value="1">100%</option></select></label>
+   <label>编辑模型<select name="editModel"></select></label>
+   <p class="muted" id="expand-dimensions" role="status"></p>
   </div>
-  <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"></div>
-  <p class="muted" id="expand-dimensions" role="status"></p>
-  <p class="muted">灰色标出扩展范围。准备时会用原图边缘的颜色打底。选用图像编辑模型，点击「局部编辑」生成延伸内容，也可以在指令中描述想添加的物体。</p>
+  <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"><canvas aria-label="在新增区域画草图"></canvas></div>
+  </div>
+  <div class="expand-tools"><span>可以在灰色区域画草图，也可以只写要求。都留空时，沿原图自然延伸。</span><button type="button" class="secondary-btn compact" data-undo-sketch>撤销一笔</button></div>
+  <label>扩画要求（可选）<input name="instruction" maxlength="1600" placeholder="例如：沿着草图画一艘白帆船"></label>
   <div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button>
-  <button type="submit" class="primary-btn">准备扩画</button></div>
- </form>`))return;
+  <button type="submit" class="secondary-btn" value="prepare">准备扩画</button>
+  <button type="submit" class="primary-btn" value="generate">生成扩画</button></div>
+ </fieldset></form>`,true))return;
  const form=$('#expand-form'), preview=form.querySelector('.expand-preview'), photo=preview.querySelector('img');
  const side=form.elements.side, amount=form.elements.amount;
- const submit=form.querySelector('button[type="submit"]'), dimensions=$('#expand-dimensions');
+ const generate=form.querySelector('[value=generate]'), prepare=form.querySelector('[value=prepare]'), dimensions=$('#expand-dimensions');
+ const picker=form.elements.editModel;
+ for(const option of $('#model').options){
+  const item=MODELS.find(m=>m.id===option.value);
+  if(item?.ready&&item.remaining!==0&&(item.managed?item.createOperations:item.operations)?.includes('image.edit'))
+   picker.add(new Option(option.text,item.id));
+ }
+ picker.value=[...picker.options].some(o=>o.value===model)?model:'mock';
+ picker.onchange=()=>{generate.textContent=picker.value==='mock'?'本地模拟扩画':'生成扩画';};
+ picker.onchange();
+ const sketch=outpaintSketch(preview.querySelector('canvas'),form.querySelector('[data-undo-sketch]'));
  const state=documentState;
  const update=()=>{
   const layout=expansion(image.pixelWidth,image.pixelHeight,side.value,Number(amount.value));
   const {width,height,imageX,imageY}=layout;
-  const scale=Math.min(1,360/width,190/height);
+  const scale=Math.min(1,800/width,Math.max(180,Math.min(390,innerHeight*.45))/height);
   preview.style.width=Math.round(width*scale)+'px';
   preview.style.aspectRatio=width+'/'+height;
   photo.style.left=100*imageX/width+'%';
   photo.style.top=100*imageY/height+'%';
   photo.style.width=100*image.pixelWidth/width+'%';
   photo.style.height=100*image.pixelHeight/height+'%';
-  submit.disabled=width*height>40e6;
-  dimensions.textContent=submit.disabled?'扩画后超过像素上限，请减小幅度。':
+  sketch.update(layout);
+  prepare.disabled=generate.disabled=width*height>40e6;
+  dimensions.textContent=prepare.disabled?'扩画后超过像素上限，请减小幅度。':
    `${image.pixelWidth} × ${image.pixelHeight} → ${width} × ${height} 像素`;
   return layout;
  };
@@ -1538,16 +1553,17 @@ function expandImage(image){
  update();
  form.onsubmit=async event=>{
   event.preventDefault();
-  if(submit.disabled)return;
+  if(prepare.disabled||form.querySelector('fieldset').disabled)return;
+  const runNow=event.submitter!==prepare;
   const layout=update(), direction=side.selectedOptions[0].text;
   const {width,height,strip}=layout;
   const current=()=>form.isConnected&&state===documentState&&getObject(image.id)?.src===image.src;
-  submit.disabled=side.disabled=amount.disabled=true;
+  form.querySelector('fieldset').disabled=true;
   try{
    const original=await loadImage(image.src);
    if(!current())return;
    if(original.naturalWidth!==image.pixelWidth||original.naturalHeight!==image.pixelHeight)throw Error('原图尺寸已变更，请重新导入');
-   const blob=await expandedImage(original,layout);
+   const blob=await expandedImage(original,layout,sketch.strokes);
    if(!current())return;
    const {src}=await addAsset(blob);
    if(!current())return;
@@ -1556,23 +1572,23 @@ function expandImage(image){
     id:uid('img'),kind:'image',title:`${(image.title||'图片').slice(0,104)} · 扩画底图`,src,
     ...adjacentPosition(),w:displayWidth,h:displayWidth*height/width,pixelWidth:width,pixelHeight:height,
     annotations:[{id:uid('anno'),type:'rect',role:'edit',
-     intent:`${direction}扩画，以扩展后的 ${width}×${height} 画幅为准，重绘整个新增区域。沿接缝延续原图的背景颜色、线条走向、纹理和光影，将指令中要求的物体融入同一画面。`,
+     intent:`${direction}扩画，以扩展后的 ${width}×${height} 画幅为准，重绘整个新增区域。沿接缝延续原图的背景颜色、线条走向、纹理和光影，将指令中要求的物体融入同一画面。${sketch.strokes.length?'按新增区域草图的位置、比例和轮廓绘制物体，并消除草稿线。':''}`,
      x:strip.x/width,y:strip.y/height,w:strip.w/width,h:strip.h/height}],
    };
    if(commit(candidate=>{candidate.objects.push(draft);},{after:()=>{
     selectCreated(draft,true);
     mode='image.edit';ratio='auto';expanded=true;
-    if(!MODELS.find(item=>item.id===model)?.operations.includes(mode))model='mock';
+    model=picker.value;
     explicitRefs.clear();
-    prompt=`${direction}延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。`;
+    prompt=form.elements.instruction.value.trim()||`${direction}延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。${sketch.strokes.length?'将草图按其位置、比例与轮廓细化为符合原画风格的内容。':'延续已有场景，避免引入新的独立主体或文字。'}`;
     $('#prompt').value=prompt;
    }})){
     closeModal();
     focusObject(draft);
-    $('#prompt').focus();
+    if(runNow)void run();else $('#prompt').focus();
    }
   }catch(error){if(current())toast(error.message);}
-  finally{if(form.isConnected){side.disabled=amount.disabled=false;update();}}
+  finally{if(form.isConnected){form.querySelector('fieldset').disabled=false;update();}}
  };
 }
 function restoreVersion(id){

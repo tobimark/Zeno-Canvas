@@ -9,6 +9,71 @@ from browser_provider_admin import (OUT, FIXTURE_KEYS, gateway, open_models, unl
                                     add_channel, call_log, click, mh, prepare_grant, confirm)
 
 
+def outpaint_inputs(page, url):
+    page.goto(url)
+    open_models(page)
+    unlock(page, create=True)
+    add_channel(page, "ark", "扩画测试", FIXTURE_KEYS[0], ["seedream-4"])
+    choose = page.get_by_role("button", name="启用并选用", exact=True)
+    binding = choose.get_attribute("data-id")
+    page.once("dialog", lambda dialog: dialog.accept())
+    choose.click()
+    for index, (sketch, instruction) in enumerate([
+        (False, "一艘白帆船"), (True, "一艘白帆船"), (False, ""), (True, ""),
+    ], start=1):
+        fresh_example(page)
+        click(page, "expand-image")
+        form = page.locator("#expand-form")
+        form.locator("[name=editModel]").select_option(binding)
+        box = form.locator("canvas").bounding_box()
+        def point(x, y):
+            return (box["x"] + x * box["width"], box["y"] + y * box["height"])
+        page.mouse.click(*point(.1, .1))
+        form.get_by_role("button", name="撤销一笔").click()
+        if sketch:
+            page.mouse.move(*point(.5, .25))
+            page.mouse.down()
+            for x, y in [(.5,.75), (.85,.6), (.5,.25)]:
+                page.mouse.move(*point(x,y), steps=6)
+            page.mouse.up()
+            page.mouse.move(*point(.1,.75))
+            page.mouse.down()
+            for x, y in [(.85,.75), (.72,.82), (.2,.82), (.1,.75)]:
+                page.mouse.move(*point(x,y), steps=4)
+            page.mouse.up()
+        form.locator("[name=instruction]").fill(instruction)
+        if sketch and instruction:
+            page.screenshot(path=str(OUT/"outpaint-sailboat.png"), animations="disabled")
+        with page.expect_request(lambda r: r.url == url+"/api/jobs" and r.method == "POST") as submitted:
+            form.get_by_role("button", name="生成扩画", exact=True).click()
+        request = submitted.value.post_data_json
+        expect(page.locator(".kind-image.selected")).to_contain_text("编辑版本", timeout=16000)
+        assert len(request["imageAssets"]) == 1 and not request["referenceIds"]
+        draft = page.locator('[data-obj="'+request["sourceId"]+'"] .image-body > img').first
+        evidence = draft.evaluate("""async (img, fit) => {
+            await img.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d', {willReadFrequently:true});
+            ctx.drawImage(img, 0, 0);
+            const pixel = x => [...ctx.getImageData(x, 330, 1, 1).data].join(',');
+            const {transportAsset} = await import('/src/remote.js');
+            const transport = transportAsset(img, fit);
+            const png = await new Promise(resolve => transport.toBlob(resolve));
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await png.arrayBuffer()));
+            return {center:pixel(1080), edge:pixel(959),
+                    digest:[...digest].map(n=>n.toString(16).padStart(2,'0')).join('')};
+        }""", request["plan"]["fit"])
+        assert evidence["center"] == ("32,32,32,255" if sketch else evidence["edge"]), evidence
+        calls = call_log(page, url)
+        assert len(calls) == index and calls[-1]["imageDigest"] == evidence["digest"]
+        prompt = calls[-1]["prompt"]
+        assert "沿接缝延续原图" in prompt
+        assert ("按新增区域草图" in prompt) == sketch
+        assert (instruction or ("将草图按其位置" if sketch else "避免引入新的独立主体")) in prompt
+
+
 def direct_canvas(page, url, directory, width):
     outside = []
     page.on("request", lambda request: outside.append(request.url)
@@ -175,6 +240,11 @@ if __name__ == "__main__":
     Path("test-results").mkdir(exist_ok=True)
     with sync_playwright() as runtime:
         browser = runtime.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_PATH"))
+        with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as url:
+            page=browser.new_page(viewport={"width":1280,"height":800}, reduced_motion="reduce")
+            outpaint_inputs(page,url)
+            page.close()
+            print("Four outpaint paths verified through Seedream fixture prompts and image bytes")
         with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as url:
             page=browser.new_page(viewport={"width":1280,"height":800}, reduced_motion="reduce")
             same_model_channels(page,url)

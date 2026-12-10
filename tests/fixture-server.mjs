@@ -1,4 +1,5 @@
 import {deflateSync} from 'node:zlib';
+import {createHash} from 'node:crypto';
 import {mkdir, mkdtemp, readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
@@ -59,6 +60,9 @@ async function upstream(url,{body,signal,method,headers}) {
   }
   const args = body instanceof FormData ? Object.fromEntries(body) : JSON.parse(body);
   calls.push({type:'execution',host:new URL(url).hostname, model:args.model,
+    ...(typeof args.image === 'string' && args.image.startsWith('data:image/png;base64,') &&
+      {imageDigest:createHash('sha256').update(Buffer.from(args.image.split(',')[1],'base64')).digest('hex'),
+        prompt:args.prompt}),
     account:fixtureAccounts.findIndex(tag=>'Bearer '+tag===headers.authorization)});
   await wait(responseDelay,undefined,{signal});
   if (url.endsWith('responses')) return Response.json({status:'completed',output:[
