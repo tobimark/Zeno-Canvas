@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const directories = ['src/','backend/','scripts/','tests/'];
-const files = ['server.mjs', ...directories.flatMap(directory =>
+const files = ['server.mjs', 'vercel.mjs', ...directories.flatMap(directory =>
   readdirSync(new URL(directory,root)).filter(name=>/\.m?js$/.test(name)).map(name=>directory+name))];
 for (const file of files) {
   const result = spawnSync(process.execPath,['--check',fileURLToPath(new URL(file,root))],{stdio:'inherit'});
