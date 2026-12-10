@@ -20,7 +20,7 @@ import {arrangeObjects,availableResultSpace,insertResult} from './result-placeme
 import {planLineageRoute} from './lineage.js';
 import {materializeResult,pendingResult,upsertJob} from './job-state.js';
 import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
-import {scenes,sceneFrames} from './scenes.js';
+import {examples,motionScenes,sceneFrames} from './scenes.js';
 import {openMedia,saveGeneratedVideo} from './media.js';
 import {chooseCandidates,eligible,dispatchCandidates,candidateBudgetError} from './candidates.js';
 const $=s=>document.querySelector(s);
@@ -53,6 +53,7 @@ app.innerHTML=`
   <div class="empty-heading"><img src="assets/zeno-symbol.svg" alt=""><strong>从一张画布开始</strong>${btn('dismiss-empty','x','关闭提示')}</div>
   <div><button class="quiet-btn" data-act="empty-prompt">${icon('spark',18)} 描述画面</button>
   <button class="quiet-btn" data-act="empty-import">${icon('image',18)} 导入图片</button></div>
+  <button class="text-btn empty-example-link" data-act="empty-examples">从创作示例开始 ${icon('chevron',13)}</button>
   <span>也可以直接拖入图片，或按 Ctrl + V 粘贴</span>
  </div><div id="marquee" hidden></div></main>
 <aside id="tools" class="toolbar" aria-label="画布工具"></aside>
@@ -63,6 +64,11 @@ app.innerHTML=`
 <div id="context-menu" class="popover" role="menu" aria-label="画布快捷操作" hidden></div>
 <div class="hint-bar" id="hint-bar" hidden></div>
 <section class="composer" id="composer" aria-label="AI 指令面板">
+ <div id="example-guide" class="example-guide" hidden>
+  <div><strong id="guide-task"></strong><p id="guide-instruction"></p></div>
+  <button type="button" class="secondary-btn compact" data-act="example-compare" hidden>对照原图</button>
+  ${btn('dismiss-example-guide','x','关闭示例引导')}
+ </div>
  <div class="composer-head">
   <div id="context-chips" class="chips"></div>
   <button class="text-btn" data-act="request-preview" title="预览发送内容" aria-label="请求预览">${icon('file',16)}<span>请求预览</span></button>
@@ -514,6 +520,18 @@ function renderModelPicker(selected){
  picker.replaceChildren(...options);
  picker.value=model;
 }
+function renderExampleGuide(source,operation){
+ const guide=$('#example-guide');
+ const example=project.settings.exampleGuide===true&&examples.find(item=>item.id===project.settings.scene);
+ const original=source?.id==='scene_art';
+ const result=source?.sourceId==='scene_art';
+ guide.hidden=!example||(!original&&!result)||operation!=='image.edit'||!!(busy||revisionDraft||documentState.recovery);
+ if(guide.hidden)return;
+ $('#guide-task').textContent=example.lesson;
+ $('#guide-instruction').textContent=result?'打开对照，查看橙色差异和保护区的像素变化。':
+  model==='mock'?'点击「局部编辑」，本地模拟会在选区叠加暖色。':'核对指令和模型后，点击「局部编辑」。';
+ $('[data-act="example-compare"]').hidden=!result;
+}
 function renderComposer(){
  renderChips();
  $('#composer').hidden=!expanded&&!busy;
@@ -525,6 +543,7 @@ function renderComposer(){
  for(const option of $('#mode').options)option.disabled=option.value!=='auto'&&!selected.operations.includes(option.value);
  const source=getDisplayObject(activeSource);
  const operation=resolveOperation(mode,selected,source);
+ renderExampleGuide(source,operation);
  let explore=$('#explore-candidates');
  if(!explore){
   explore=document.createElement('button');explore.id='explore-candidates';
@@ -1582,7 +1601,9 @@ app.addEventListener('click',e=>{
  if(recover){const job=project.jobs.find(item=>item.id===recover.dataset.recover);if(job&&!busy)void performJob(job,clone(taskAssets(job.request)),true);return;}
  const retry=e.target.closest('[data-retry]');if(retry){restoreIntent(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
  const a=e.target.closest('[data-act]');if(!a)return;if(a.classList.contains('modal-backdrop')&&e.target!==a)return;switch(a.dataset.act){
-  case 'examples':showScenes({openModal,newProject,toast});break;
+  case 'examples':case 'empty-examples':showScenes({openModal,newProject,toast});break;
+  case 'dismiss-example-guide':commit(p=>{delete p.settings.exampleGuide;},{undoable:false});$('#prompt').focus();break;
+  case 'example-compare':void compareVersion(activeSource);break;
   case 'retry-save':void persist().catch(()=>{});break;
   case 'gallery':libraryMenu();break;
   case 'media':void mediaMenu().catch(error=>toast(error.message));break;
@@ -1678,7 +1699,7 @@ function libraryMenu(){
 async function mediaMenu(){
  if(documentState.recovery||revisionDraft){toast('请先另存可编辑副本或退出修订');return;}
  if(busy?.video){toast('请等待视频保存或先停止任务');return;}
- const scene=scenes.find(item=>item.id===project.settings.scene&&item.count>1);
+ const scene=motionScenes.find(item=>item.id===project.settings.scene);
  const state=documentState;
  await openMedia({projectId:project.id,images:project.objects.filter(o=>o.kind==='image'),
   seedFrames:scene?()=>sceneFrames(scene):undefined,

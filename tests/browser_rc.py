@@ -1,6 +1,6 @@
 """Release scenarios, isolated temporary gateway and real Chrome. No outside traffic."""
 from pathlib import Path
-import json, os, zipfile
+import json, os, re, zipfile
 from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
 from browser_provider_admin import gateway, click
@@ -50,27 +50,53 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
     assert len(req['referenceIds'])==1 and req['sourceId'] is None
     page.keyboard.press('Escape')
     print('draft, removal on reload and explicit sketch passed')
-    for scene,frames in [('poster',1),('exit',16),('display',24)]:
+    click(page,'project-menu')
+    click(page,'new-project')
+    page.set_viewport_size({'width':390,'height':844})
+    click(page,'empty-examples')
+    expect(page.locator('[data-scene=room]')).to_be_visible()
+    expect(page.locator('#toast')).to_be_hidden()
+    assert page.locator('.scene-grid span').evaluate_all('(hints) => hints.every(el => el.scrollWidth <= el.clientWidth + 1)')
+    shot('examples-390')
+    page.keyboard.press('Escape')
+    page.set_viewport_size({'width':1440,'height':900})
+    for scene in ['room','market','poster']:
         click(page,'examples')
         expect(page.locator('#toast')).to_be_hidden()
-        if scene=='poster':shot('examples')
+        expect(page.locator('[data-scene]')).to_have_count(3)
+        if scene=='room':shot('examples')
         page.locator('[data-scene='+scene+']').click()
+        expect(page.locator('#model')).to_have_value('mock')
+        expect(page.locator('#example-guide')).to_contain_text('点击「局部编辑」')
         expect(page.locator('[data-obj=scene_art]')).to_be_visible()
         expect(page.locator('#save-state')).to_contain_text('本地保存')
         path=dl(scene+'.canvas.json',lambda:click(page,'export'))
         project=json.loads(path.read_text(encoding='utf-8'))
-        assert project['settings']['scene']==scene and project['objects'][0]['src'].startswith('data:image/png;')
+        assert project['settings']['scene']==scene
+        assert project['objects'][0]['src'].startswith(('data:image/png;', 'assets/'))
         page.locator('#project-input').set_input_files(str(path))
         expect(page.locator('#project-name')).to_contain_text(project['name'])
         page.wait_for_function("id => sessionStorage.getItem('zeno:active-project')!==id",arg=project['id'])
         page.reload()
         expect(page.locator('[data-obj=scene_art]')).to_be_visible()
         shot(scene)
+        click(page,'run')
+        expect(page.locator('.result-badge')).to_have_count(1)
+        page.get_by_role('button',name='对照原图',exact=True).click()
+        expect(page.locator('#compare-stats')).to_have_text(re.compile(r'^[1-9][\d,]* 个变化像素 · [1-9][\d,]* 个保护像素 · 0 个保护像素变化$'))
+        stats=page.locator('#compare-stats').inner_text()
+        print(scene,stats,flush=True)
+        page.keyboard.press('Escape')
+        click(page,'dismiss-example-guide')
+        expect(page.locator('#example-guide')).to_be_hidden()
+        expect(page.locator('#save-state')).to_contain_text('本地保存')
+        page.reload()
+        expect(page.locator('.result-badge')).to_have_count(1)
+        expect(page.locator('#example-guide')).to_be_hidden()
         if scene=='poster':
-            for n in (1,2):
-                click(page,'run')
-                expect(page.locator('.result-badge')).to_have_count(n)
-                expect(page.locator('#save-state')).to_contain_text('本地保存')
+            click(page,'run')
+            expect(page.locator('.result-badge')).to_have_count(2)
+            expect(page.locator('#save-state')).to_contain_text('本地保存')
             click(page,'image-inspector')
             page.locator('[data-tab=versions]').click()
             page.locator('[data-compare]').first.click()
@@ -90,7 +116,11 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
             shot('gallery')
             page.keyboard.press('Escape')
             print('poster revisions, export, compare, favorites and reload passed')
-            continue
+    for scene,frames in [('exit',16),('display',24)]:
+        archive=Path('docs/release/1.0/examples')/(scene+'.canvas.json')
+        page.locator('#project-input').set_input_files(str(archive))
+        expect(page.locator('#project-name')).to_have_text(json.loads(archive.read_text(encoding='utf-8'))['name'])
+        expect(page.locator('#example-guide')).to_be_hidden()
         click(page,'media')
         strip=page.locator('dialog [data-id=strip] button')
         expect(strip).to_have_count(frames,timeout=20000)

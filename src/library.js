@@ -1,19 +1,21 @@
-import {scenes,sceneCanvas,makeScene} from './scenes.js';
+import {examples,sceneCanvas,makeScene} from './scenes.js';
 import {orderedVersions} from './edit-stack.js';
 import {bounds} from './model.js';
 import {pngBlob} from './precision.js';
 
 export function showScenes({openModal,newProject,toast}){
-  if(!openModal('创作示例','<div class="scene-grid"></div><p class="muted">打开示例会创建独立副本。海报与动画均在本地绘制，编辑默认使用本地模拟。</p>',true))return;
+  if(!openModal('创作示例','<p class="scene-intro">选一个想试的任务。每次打开都会创建独立副本，已备好选区和指令。默认用免费的本地模拟练习。</p><div class="scene-grid"></div>',true))return;
   const grid=document.querySelector('.scene-grid');
-  for(const scene of scenes){
+  for(const scene of examples){
     const button=document.createElement('button');
     button.type='button';button.dataset.scene=scene.id;
-    button.innerHTML='<strong>'+scene.name+'</strong><span>'+scene.size.join(' × ')+'  ·  '+
-      (scene.count>1?scene.count+' 帧循环':'静态海报')+'</span>';
+    button.innerHTML='<strong>'+scene.name+'</strong><span>'+scene.hint+'</span><b class="scene-open">'+scene.lesson+' →</b>';
     const art=document.createElement('div');
     art.className='scene-art';
-    art.append(sceneCanvas(scene,0,.5));
+    if(scene.image){
+      const photo=new Image();photo.src=scene.image;photo.alt='';
+      art.append(photo);
+    }else art.append(sceneCanvas(scene,0,.5));
     button.prepend(art);
     button.onclick=async()=>{
       if(grid.inert)return;
@@ -36,7 +38,7 @@ export function showLibrary({project,openModal,esc,closeModal,toggle,pick,refer,
     <select aria-label="筛选素材"><option value="all">全部图像</option><option value="star">收藏</option><option value="result">创作结果</option></select>
     ${sketch?'<button class="secondary-btn" data-sketch>将所选草图转为参考图</button>':''}
     </div><div class="library-grid"></div><details class="library-prompts"><summary>指令模板</summary>
-    ${scenes.map(scene=>`<button class="menu-row" data-preset="${scene.id}">${scene.prompt}</button>`).join('')}</details>`,true))return;
+    ${examples.map(scene=>`<button class="menu-row" data-preset="${scene.id}">${scene.prompt}</button>`).join('')}</details>`,true))return;
   const tools=document.querySelector('.library-tools');
   const grid=document.querySelector('.library-grid');
   const input=tools.querySelector('input'),filter=tools.querySelector('select');
@@ -75,7 +77,7 @@ export function showLibrary({project,openModal,esc,closeModal,toggle,pick,refer,
   input.oninput=filter.onchange=()=>{limit=36;refresh();};
   tools.querySelector('[data-sketch]')?.addEventListener('click',()=>{closeModal();sketch();});
   document.querySelector('.library-prompts').onclick=event=>{
-    const scene=scenes.find(item=>item.id===event.target.dataset.preset);
+    const scene=examples.find(item=>item.id===event.target.dataset.preset);
     if(scene){closeModal();applyPrompt(scene.prompt);}
   };
   refresh();input.focus();

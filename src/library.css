@@ -36,9 +36,17 @@
 .scene-grid button:hover:not(:disabled),.library-grid article>button:hover:not(:disabled) { background:none; }
 .scene-grid button:hover strong,.library-grid article>button:hover strong { color:var(--accent); }
 .scene-art { display:grid; place-items:center; background:var(--field); border-radius:8px; overflow:hidden; margin-bottom:8px; }
-.scene-art canvas { height:230px; background:none; border-radius:0; transition:transform .24s; }
+.scene-art canvas,.scene-art img { display:block; width:100%; height:clamp(112px,23vh,230px); object-fit:contain; background:none; border-radius:0; transition:transform .24s; }
 .scene-grid strong,.library-grid strong { font-weight:550; }
-.scene-grid+.muted { margin:22px 0 0; padding-top:16px; border-top:1px solid var(--edge); }
+.scene-intro { margin:0 0 18px; color:var(--muted); line-height:1.55; }
+.scene-grid span { line-height:1.5; white-space:normal; overflow-wrap:anywhere; }
+.scene-open { margin-top:auto; padding-top:6px; color:var(--accent); font-size:12px; font-weight:550; }
+.example-guide { display:flex; align-items:center; gap:9px; margin-bottom:8px; padding:6px 0 10px; border-bottom:1px solid var(--edge); }
+.example-guide>div { flex:1; min-width:0; }
+.example-guide strong { font-size:12px; color:var(--accent); }
+.example-guide p { margin:3px 0 0; font-size:12px; color:var(--muted); line-height:1.45; }
+.example-guide button { flex-shrink:0; }
+.empty-example-link { justify-self:center; color:var(--accent); }
 .library-grid { grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr)); gap:24px 18px; }
 .library-grid article { position:relative; }
 .library-grid article div { gap:5px; }

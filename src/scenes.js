@@ -91,20 +91,26 @@ function display(c,t){
   lettering(c,'RIVERSIDE     /     滨江公园  2 号草坪',62,659,28,paper,600);
 }
 
-export const scenes=[
-  {id:'poster',name:'形态之间 · 展览海报',size:[960,1280],paint:poster,count:1,
-    prompt:'只将选区中的蓝色改为暖紫，保留线条节奏与纸张质感。',context:'保留标题、日期、展馆信息和版式。',area:[.08,.29,.84,.56],lock:[.05,.17,.9,.09]},
-  {id:'exit',name:'安全出口 · 循环示意',size:[960,540],paint:exit,count:16,
-    prompt:'让人物保持向右奔跑，背景和箭头位置固定，首尾动作衔接。',context:'绿底白色符号。动画创作示例，不作为合规标牌。',area:[.14,.18,.33,.56],lock:[.52,.18,.44,.55]},
-  {id:'display',name:'晚风市集 · 横屏海报',size:[1280,720],paint:display,count:24,
-    prompt:'保留文字和太阳，让水面波纹缓慢流动。',context:'保持 16:9 横屏构图，远距离可读。',area:[.45,.57,.55,.43],lock:[.46,.2,.48,.39]},
+export const examples=[
+  {id:'room',name:'空间改造 · 沙发布料',lesson:'体验局部编辑',hint:'沙发已圈好。运行一次，对照沙发和窗外的光线。',size:[960,660],image:'assets/sunlit-room.jpg',
+    prompt:'把圈选的沙发布料调成暖色，保留木墙和窗外光线。',context:'留意沙发选区的边缘，以及窗外未选中的背景。',area:[.19,.54,.74,.30],areaType:'ellipse',lock:[.01,.04,.16,.68]},
+  {id:'poster',name:'形态之间 · 展览海报',lesson:'试改海报配色',hint:'试改中间图形的色调，检查上方展览标题是否保留。',size:[960,1280],paint:poster,
+    prompt:'给中间的图形叠一层暖色，保留线条、标题和日期。',context:'绿色框标出编辑范围，蓝紫色框保护展览标题。',area:[.08,.29,.84,.56],lock:[.03,.03,.94,.22]},
+  {id:'market',name:'晚风市集 · 横屏海报',lesson:'练习保护区',hint:'水纹与太阳有重叠。试改水纹，对照太阳边缘有没有变化。',size:[1280,720],paint:display,
+    prompt:'给右下角水纹加一点暖色，保留太阳和左侧文字。',context:'水纹是编辑区。与太阳重叠的部分优先保护。',area:[.45,.57,.55,.43],lock:[694/1280,165/720,468/1280,468/720],lockType:'ellipse'},
+];
+
+// Older project files use these scene IDs to reconstruct their original timeline.
+export const motionScenes=[
+  {id:'exit',size:[960,540],paint:exit,count:16},
+  {id:'display',size:[1280,720],paint:display,count:24},
 ];
 
 export function sceneCanvas(scene,index=0,scale=1){
   const canvas=document.createElement('canvas');
   canvas.width=scene.size[0]*scale;canvas.height=scene.size[1]*scale;
   const c=canvas.getContext('2d');
-  c.scale(scale,scale);scene.paint(c,tau*index/scene.count);
+  c.scale(scale,scale);scene.paint(c,tau*index/(scene.count||1));
   return canvas;
 }
 
@@ -112,16 +118,13 @@ export async function makeScene(scene){
   const p=emptyProject();
   p.name=scene.name;
   const [pixelWidth,pixelHeight]=scene.size;
-  const width=scene.count===1?334:620;
+  const width=pixelHeight>pixelWidth?334:620;
   const height=width*pixelHeight/pixelWidth;
-  const region=(role,[x,y,w,h])=>({id:'scene_'+role,type:'rect',role,x,y,w,h});
-  const {src}=await addAsset(await pngBlob(sceneCanvas(scene)));
+  const region=(role,[x,y,w,h],type='rect')=>({id:'scene_'+role,type,role,x,y,w,h});
+  const src=scene.image||(await addAsset(await pngBlob(sceneCanvas(scene)))).src;
   p.objects.push({id:'scene_art',title:scene.name,kind:'image',src,pixelWidth,pixelHeight,
-    x:0,y:0,w:width,h:height,demo:true,annotations:[region('edit',scene.area),region('protect',scene.lock)]});
-  p.objects.push({id:'brief',kind:'note',title:scene.count>1?'动态设计 · '+scene.count+' 帧':'海报修订',
-    text:scene.context+'\n\n'+(scene.count>1?'打开「动画与视频」预览循环或导出帧序列。':'用下方指令试改，再从检查面板对照两个版本。'),
-    x:width+30,y:0,w:250,h:175});
-  p.settings={...p.settings,scene:scene.id,creativeContext:scene.context,
+    x:0,y:0,w:width,h:height,demo:true,annotations:[region('edit',scene.area,scene.areaType),region('protect',scene.lock,scene.lockType)]});
+  p.settings={...p.settings,scene:scene.id,exampleGuide:true,creativeContext:scene.context,
     workspace:{activeSource:'scene_art',expanded:true,mode:'auto',prompt:scene.prompt,model:'mock'}};
   return p;
 }
