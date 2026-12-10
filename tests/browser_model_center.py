@@ -24,7 +24,7 @@ def direct_canvas(page, url, directory, width):
     unlock(page, create=True)
     add_channel(page, "openai", "Studio · 日常", FIXTURE_KEYS[2], ["openai-text"])
     row = page.locator(".mh-binding").filter(has_text="GPT-5.4 mini")
-    choose = row.get_by_role("button", name="在画布使用", exact=True)
+    choose = row.get_by_role("button", name="启用并选用", exact=True)
     binding = choose.get_attribute("data-id")
     assert not call_log(page, url)
     page.once("dialog", lambda dialog: dialog.dismiss())
@@ -89,9 +89,10 @@ def same_model_channels(page, url):
     unlock(page, create=True)
     bindings = []
     for label, key in zip(["方舟1", "方舟2"], FIXTURE_KEYS):
-        add_channel(page, "ark", label, key, ["seedream-4"])
+        profiles = ["seedream-4", "seedream"] if not bindings else ["seedream-4"]
+        add_channel(page, "ark", label, key, profiles)
         choose = page.locator(".mh-binding").filter(has_text="Seedream 4.0").get_by_role(
-            "button", name="在画布使用", exact=True)
+            "button", name="启用并选用", exact=True)
         bindings.append(choose.get_attribute("data-id"))
         page.once("dialog", lambda dialog: dialog.accept())
         choose.click()
@@ -106,6 +107,19 @@ def same_model_channels(page, url):
         page.screenshot(path=str(OUT/f"seedream-picker-{len(bindings)}.png"), animations="disabled")
         page.keyboard.press("Escape")
         if len(bindings) == 1:
+            open_models(page)
+            rows = page.locator(".mh-binding")
+            available = rows.filter(has_text="Seedream 4.0").get_by_role("button", name="在画布选用", exact=True)
+            inactive = rows.filter(has_text="Seedream 5.0 Flash").get_by_role("button", name="启用并选用", exact=True)
+            expect(available).to_have_class("secondary-btn")
+            expect(inactive).to_have_class("primary-btn")
+            expect(inactive.locator("..")).to_contain_text("尚未启用")
+            inactive.scroll_into_view_if_needed()
+            page.screenshot(path=str(OUT/"seedream-action-states.png"), animations="disabled")
+            available.click()
+            expect(page.get_by_role("dialog", name="模型")).to_have_count(0)
+            expect(page.locator("#model")).to_have_value(bindings[0])
+            assert not call_log(page, url)
             open_models(page)
     page.select_option("#model", bindings[0])
     expect(page.locator("#mock-label")).to_contain_text("方舟1")
