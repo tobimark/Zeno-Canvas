@@ -1064,7 +1064,7 @@ function requestPreview(request,billing){
   <div>${images.map(image=>`<img src="${attr(image.src)}" alt="${attr(image.title)}">`).join('')}</div>
   <p>${esc(req.prompt)}</p>
   <small>${req.model==='mock'?'Canvas Mock · 在本机模拟，不会发送给外部模型':esc(req.target?.upstreamModel||req.model)}
-  · ${req.referenceIds?.length||0} 张参考图 · ${req.annotations?.filter(a=>a.role==='protect').length||0} 个保护区${req.canvasGuide?' · 已叠入 '+esc(req.canvasGuide.count)+' 笔画布草图':''}</small>
+  · ${req.referenceIds?.length||0} 张参考图 · ${req.annotations?.filter(a=>a.role==='protect').length||0} 个保护区${req.canvasGuide?' · 已叠入 '+esc(req.canvasGuide.count)+' 项草图':''}</small>
  </section>
  <details><summary>请求数据 · JSON</summary><pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre></details>
  ${compiled?`<details><summary>发送给模型的完整文字</summary><pre class="json-view small">${esc(compiled)}</pre></details>`:''}
@@ -1521,10 +1521,13 @@ function expandImage(image){
   </div>
   <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"><canvas aria-label="在新增区域画草图"></canvas></div>
   </div>
-  <div class="expand-tools"><span>可以在灰色区域画草图，也可以只写要求。都留空时，沿原图自然延伸。</span><button type="button" class="secondary-btn compact" data-undo-sketch>撤销一笔</button></div>
-  <label>扩画要求（可选）<input name="instruction" maxlength="1600" placeholder="例如：沿着草图画一艘白帆船"></label>
+  <div class="expand-tools"><div class="expand-draw-tools" role="group" aria-label="扩画绘图工具">
+   ${[['stroke','pen','画笔'],['ellipse','circle','椭圆'],['rect','square','矩形']].map(([id,symbol,label])=>
+    `<button type="button" class="secondary-btn compact" data-sketch-tool="${id}" aria-pressed="${id==='stroke'}">${icon(symbol,15)} ${label}</button>`).join('')}
+  </div><button type="button" class="secondary-btn compact" data-undo-sketch>撤销一笔</button></div>
+  <label>扩画要求（可选）<input name="instruction" maxlength="1600" placeholder="可在灰色区域画草图，也可只写要求，例如「一艘白帆船」"></label>
   <div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button>
-  <button type="submit" class="secondary-btn" value="prepare">准备扩画</button>
+  <button type="button" class="text-btn" value="prepare">仅创建底图</button>
   <button type="submit" class="primary-btn" value="generate">生成扩画</button></div>
  </fieldset></form>`,true))return;
  const form=$('#expand-form'), preview=form.querySelector('.expand-preview'), photo=preview.querySelector('img');
@@ -1539,7 +1542,7 @@ function expandImage(image){
  picker.value=[...picker.options].some(o=>o.value===model)?model:'mock';
  picker.onchange=()=>{generate.textContent=picker.value==='mock'?'本地模拟扩画':'生成扩画';};
  picker.onchange();
- const sketch=outpaintSketch(preview.querySelector('canvas'),form.querySelector('[data-undo-sketch]'));
+ const sketch=outpaintSketch(preview.querySelector('canvas'),form.querySelector('[data-undo-sketch]'),form.querySelector('.expand-draw-tools'));
  const state=documentState;
  const update=()=>{
   const layout=expansion(image.pixelWidth,image.pixelHeight,side.value,Number(amount.value));
@@ -1559,10 +1562,8 @@ function expandImage(image){
  };
  side.onchange=amount.onchange=update;
  update();
- form.onsubmit=async event=>{
-  event.preventDefault();
+ async function finish(runNow){
   if(prepare.disabled||form.querySelector('fieldset').disabled)return;
-  const runNow=event.submitter!==prepare;
   const layout=update(), direction=side.selectedOptions[0].text;
   const {width,height,strip}=layout;
   const current=()=>form.isConnected&&state===documentState&&getObject(image.id)?.src===image.src;
@@ -1598,7 +1599,9 @@ function expandImage(image){
    }
   }catch(error){if(current())toast(error.message);}
   finally{if(form.isConnected){form.querySelector('fieldset').disabled=false;update();}}
- };
+ }
+ prepare.onclick=()=>void finish(false);
+ form.onsubmit=event=>{event.preventDefault();void finish(true);};
 }
 function restoreVersion(id){
  const original=canvasVersion(project,id);

@@ -36,6 +36,15 @@ def outpaint_inputs(page, url):
             for x, y in [(.5,.75), (.85,.6), (.5,.25)]:
                 page.mouse.move(*point(x,y), steps=6)
             page.mouse.up()
+            for name, left, right in [("矩形",.15,.35), ("椭圆",.65,.85)]:
+                button = form.get_by_role("button", name=name, exact=True)
+                button.click()
+                expect(button).to_have_attribute("aria-pressed","true")
+                page.mouse.move(*point(left,.08))
+                page.mouse.down()
+                page.mouse.move(*point(right,.18), steps=5)
+                page.mouse.up()
+            form.get_by_role("button", name="画笔", exact=True).click()
             page.mouse.move(*point(.1,.75))
             page.mouse.down()
             for x, y in [(.85,.75), (.72,.82), (.2,.82), (.1,.75)]:
@@ -45,7 +54,10 @@ def outpaint_inputs(page, url):
         if sketch and instruction:
             page.screenshot(path=str(OUT/"outpaint-sailboat.png"), animations="disabled")
         with page.expect_request(lambda r: r.url == url+"/api/jobs" and r.method == "POST") as submitted:
-            form.get_by_role("button", name="生成扩画", exact=True).click()
+            if index == 1:
+                form.locator("[name=instruction]").press("Enter")
+            else:
+                form.get_by_role("button", name="生成扩画", exact=True).click()
         request = submitted.value.post_data_json
         expect(page.locator(".kind-image.selected")).to_contain_text("编辑版本", timeout=16000)
         assert len(request["imageAssets"]) == 1 and not request["referenceIds"]
@@ -62,10 +74,16 @@ def outpaint_inputs(page, url):
             const transport = transportAsset(img, fit);
             const png = await new Promise(resolve => transport.toBlob(resolve));
             const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await png.arrayBuffer()));
-            return {center:pixel(1080), edge:pixel(959),
+            const outlineAt = (x,y) => {
+                const bytes=ctx.getImageData(x-2,y-2,5,5).data;
+                return bytes.some((v,i)=>i%4===0 && v===32 && bytes[i+1]===32 && bytes[i+2]===32);
+            };
+            return {center:pixel(1080), edge:pixel(959), rect:outlineAt(1020,53), ellipse:outlineAt(1140,53),
                     digest:[...digest].map(n=>n.toString(16).padStart(2,'0')).join('')};
         }""", request["plan"]["fit"])
         assert evidence["center"] == ("32,32,32,255" if sketch else evidence["edge"]), evidence
+        if sketch:
+            assert evidence["rect"] and evidence["ellipse"], evidence
         calls = call_log(page, url)
         assert len(calls) == index and calls[-1]["imageDigest"] == evidence["digest"]
         prompt = calls[-1]["prompt"]
@@ -91,7 +109,9 @@ def legacy_canvas_sketch(page, url):
     strokes = [dict(id="mast",kind="stroke",x=420,y=60,w=1,h=100,points=[[0,0],[0,1]]),
                dict(id="sail",kind="stroke",x=420,y=60,w=30,h=100,points=[[0,0],[1,.85],[0,1]]),
                dict(id="hull",kind="stroke",x=370,y=160,w=85,h=20,points=[[0,0],[1,0],[.8,1],[.2,1],[0,0]]),
-               dict(id="outside",kind="stroke",x=100,y=100,w=90,h=30,points=[[0,0],[1,1]])]
+               dict(id="outside",kind="stroke",x=100,y=100,w=90,h=30,points=[[0,0],[1,1]]),
+               dict(id="rect",kind="rect",x=390,y=40,w=20,h=10),
+               dict(id="ellipse",kind="ellipse",x=420,y=40,w=20,h=10)]
     legacy = dict(version=1,id="old-canvas",name="旧版帆船扩画",updatedAt=1,objects=[image,*strokes],
                   jobs=[],relations=[],settings=dict(defaultModel="mock"))
     page.locator("#project-input").set_input_files(dict(name="old.canvas.json",mimeType="application/json",
@@ -103,7 +123,7 @@ def legacy_canvas_sketch(page, url):
     page.locator("#model").select_option(binding)
     page.locator("#prompt").fill("白色的帆船")
     click(page,"request-preview")
-    expect(page.locator(".request-brief")).to_contain_text("已叠入 3 笔画布草图")
+    expect(page.locator(".request-brief")).to_contain_text("已叠入 5 项草图")
     thumb = page.locator(".request-brief img").first
     page.wait_for_function("""original => {
         const img=document.querySelector('.request-brief img');
@@ -126,10 +146,10 @@ def legacy_canvas_sketch(page, url):
         const c=transportAsset(img,fit);
         const png=await new Promise(r=>c.toBlob(r));
         const hash=await crypto.subtle.digest('SHA-256',await png.arrayBuffer());
-        return [[pixel(360,80),pixel(398,8),pixel(315,140),pixel(40,80)],
+        return [[pixel(360,80),pixel(340,20),pixel(370,20),pixel(398,8),pixel(315,140),pixel(40,80)],
                 [...new Uint8Array(hash)].map(v=>v.toString(16).padStart(2,'0')).join('')];
     }""",[preview_src,wire["plan"]["fit"]])
-    assert pixels == [[32,32,32]] + [[25,46,196]]*3, pixels
+    assert pixels[:2] == [[32,32,32]]*2 and max(pixels[2]) < 50 and pixels[3:] == [[25,46,196]]*3, pixels
     actual=call_log(page,url)[-1]
     assert actual["imageDigest"]==digest and "白色的帆船" in actual["prompt"] and "草图的位置" in actual["prompt"]
 

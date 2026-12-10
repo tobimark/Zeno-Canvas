@@ -38,6 +38,16 @@ const brushWidth = layout => Math.max(2, Math.min(layout.width, layout.height) *
 
 export const sketchIntent = '按新增区域草图的位置、比例和轮廓绘制物体，并消除草稿线。';
 
+function shapeOutline(kind, a, b) {
+  if (kind === 'rect') return [a, {x:b.x,y:a.y}, b, {x:a.x,y:b.y}, a];
+  const rx = (b.x-a.x)/2, ry = (b.y-a.y)/2;
+  const points = Array.from({length:128}, (_,i) => {
+    const angle = i*Math.PI/64;
+    return {x:a.x+rx+rx*Math.cos(angle), y:a.y+ry+ry*Math.sin(angle)};
+  });
+  return [...points, points[0]];
+}
+
 // Keep only the part of a segment inside the strip, including strokes that
 // enter and exit without a sampled point landing inside.
 function clipSegment(a, b) {
@@ -72,11 +82,14 @@ export function canvasOutpaintGuide(image, objects) {
   const w = region.w*image.w, h = region.h*image.h;
   const paths = [];
   let count = 0;
-  for (const stroke of objects.slice(index + 1)) {
-    if (stroke.kind !== 'stroke' || !stroke.points?.length ||
-        stroke.x > x+w || stroke.y > y+h || stroke.x+stroke.w < x || stroke.y+stroke.h < y) continue;
+  for (const mark of objects.slice(index + 1)) {
+    if (mark.x > x+w || mark.y > y+h || mark.x+mark.w < x || mark.y+mark.h < y) continue;
+    const position = (u,v) => ({x:(mark.x+u*mark.w-x)/w, y:(mark.y+v*mark.h-y)/h});
+    let points;
+    if (mark.kind === 'stroke' && mark.points?.length) points = mark.points.map(([u,v]) => position(u,v));
+    else if (mark.kind === 'ellipse' || mark.kind === 'rect') points = shapeOutline(mark.kind, position(0,0), position(1,1));
+    else continue;
     const before = paths.length;
-    const points = stroke.points.map(([u,v]) => ({x:(stroke.x+u*stroke.w-x)/w, y:(stroke.y+v*stroke.h-y)/h}));
     let path;
     for (let i=0; i<points.length; i++) {
       const segment = clipSegment(points[Math.max(0,i-1)], points[i]);
@@ -123,9 +136,15 @@ export function guidedImage(image, request) {
   return canvas;
 }
 
-export function outpaintSketch(canvas, undo) {
+export function outpaintSketch(canvas, undo, tools) {
   const strokes = [];
-  let layout, active;
+  let layout, active, anchor, last, tool='stroke';
+  tools.onclick = event => {
+    const button = event.target.closest('[data-sketch-tool]');
+    if (!button || active != null) return;
+    tool = button.dataset.sketchTool;
+    for (const item of tools.querySelectorAll('button')) item.setAttribute('aria-pressed',String(item===button));
+  };
   const redraw = () => {
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -144,14 +163,17 @@ export function outpaintSketch(canvas, undo) {
     if (event.button !== 0 || active != null || canvas.closest('fieldset:disabled')) return;
     active = event.pointerId;
     canvas.setPointerCapture(active);
-    strokes.push([point(event)]);
+    anchor = last = point(event);
+    strokes.push([anchor]);
     redraw();
   };
   const move = event => {
     if (event.pointerId !== active) return;
-    const p = point(event), stroke = strokes.at(-1), last = stroke.at(-1);
+    const p = point(event);
     if (p.x === last.x && p.y === last.y) return;
-    stroke.push(p);
+    last = p;
+    if (tool === 'stroke') strokes.at(-1).push(p);
+    else strokes[strokes.length-1] = shapeOutline(tool,anchor,p);
     redraw();
   };
   canvas.onpointermove = move;

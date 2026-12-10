@@ -224,6 +224,8 @@ select:disabled { opacity:.5; cursor:not-allowed; }
 .expand-preview canvas { position:absolute; touch-action:none; cursor:crosshair; }
 .expand-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:10px 0; font-size:13px; color:var(--muted); }
 .expand-tools button { flex:none; }
+.expand-draw-tools { display:flex; flex-wrap:wrap; gap:4px; }
+.expand-draw-tools button[aria-pressed=true] { color:var(--accent); border-color:currentColor; }
 @media(max-width:640px) {
  .expand-layout { display:block; }
  .expand-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 10px; align-items:end; }
