@@ -40,6 +40,24 @@ export function modernBindings(annotations,refs,fit,width,height) {
   });
 }
 
+// The provider gets one placement hint for the drawing. Local compositing and
+// the native alpha mask keep the full brush paths, including closed interiors.
+export function providerAnnotations(annotations,width,height) {
+  const isSketch = a => a.outpaintSketchMask === true && a.role === 'edit' &&
+    (a.type === 'brush' || a.type === 'lasso') && !a.intent && !a.referenceIds?.length;
+  const strokes = annotations.filter(isSketch);
+  if (!strokes.length) return annotations;
+  let left=1, top=1, right=0, bottom=0;
+  for (const stroke of strokes) {
+    const b=selectionBounds(stroke,width,height);
+    left=Math.min(left,b.x); top=Math.min(top,b.y);
+    right=Math.max(right,b.x+b.w); bottom=Math.max(bottom,b.y+b.h);
+  }
+  return [...annotations.filter(a=>!isSketch(a)),{
+    type:'rect',role:'edit',x:left,y:top,w:right-left,h:bottom-top
+  }];
+}
+
 function areaConflict(annotations,width,height) {
   const intended = annotations.filter(a=>isArea(a)&&(a.intent||a.referenceIds?.length)).map(a=>({
     box:selectionBounds(a,width,height),
@@ -91,13 +109,15 @@ export function buildOperationPlan(request,model,source) {
   if (request.context.length>30 || request.context.some(o=>o.title.length>120 || o.text?.length>2000)) {
     return reject('请减少引用对象或缩短引用文本');
   }
+  let transmittedAnnotations=request.annotations;
   if (request.operation==='image.edit') {
-    const bindings= request.annotations.filter(item=>item.role!=='protect');
+    const width=source.pixelWidth,height=source.pixelHeight;
+    transmittedAnnotations=providerAnnotations(request.annotations,width,height);
+    const bindings=transmittedAnnotations.filter(item=>item.role!=='protect');
     if (bindings.length>20) return reject('外部模型最多接收 20 条区域绑定，请减少本轮区域');
     if (bindings.some(item=>(item.referenceIds||[]).some(id=>!request.referenceIds.includes(id)))) {
       return reject('区域引用缺失或不是图片，请修订区域绑定');
     }
-    const width=source.pixelWidth,height=source.pixelHeight;
     if (areaConflict(bindings,width,height)) return reject('区域指令或参考不同，且范围可能重叠。请分开选区或分轮执行');
     const transportSize=imageSize(model,request.output.ratio,width,height);
     const fit=fitTransport(width,height,...transportSize);
@@ -106,7 +126,7 @@ export function buildOperationPlan(request,model,source) {
   plan.providerPrompt=providerPrompt({...plan.request,bindings:plan.request.plan?.bindings},model);
   if (plan.providerPrompt.length>7500) return reject('发送内容超过 7,500 字符，请缩短指令或引用文本');
   const {canvasGuide,...wireRequest}=plan.request;
-  const packed={...wireRequest,bindings:plan.request.plan?.bindings};
+  const packed={...wireRequest,annotations:transmittedAnnotations,bindings:plan.request.plan?.bindings};
   if (new TextEncoder().encode(JSON.stringify(packed)).length>MAX_GATEWAY_JOB_BYTES-uploadEnvelopeBytes) {
     return reject('选区路径或上下文过长，请简化本轮请求');
   }

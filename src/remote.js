@@ -2,7 +2,7 @@ import {imageSize} from './registry.js';
 import {composeSelection, pixelCanvas, pngBlob, selectionMask} from './precision.js';
 import {addAsset} from './assets.js';
 import {loadImage, selectionBounds} from './visual.js';
-import {fitTransport} from './operation.js';
+import {fitTransport,providerAnnotations} from './operation.js';
 import {guidedImage} from './outpaint.js';
 export {fitTransport};
 
@@ -137,9 +137,10 @@ export async function executeRemote(request, {objects, signal, onEvent, onSubmit
     if (!alpha.some((value, index) => index % 4 === 3 && value)) throw Error('编辑区已被完全保护');
     body.transportSize = request.plan?.transportSize || imageSize(model,request.output.ratio,image.naturalWidth,image.naturalHeight);
     fit = request.plan?.fit || fitTransport(image.naturalWidth,image.naturalHeight,...body.transportSize);
+    body.annotations=providerAnnotations(request.annotations,image.naturalWidth,image.naturalHeight);
     body.imageAssets.push(await upload(transportAsset(guidedImage(image,request),fit),signal,model.managed));
     if (model.mask === 'native') body.maskAsset = await upload(providerMask(mask,fit),signal,model.managed);
-    body.bindings = request.plan?.bindings || bindingsFor(request.annotations.map(annotation => ({
+    body.bindings = request.plan?.bindings || bindingsFor(body.annotations.map(annotation => ({
       ...annotation,
       referenceIds:annotation.referenceIds?.map(id => request.referenceIds.indexOf(id) + 2).filter(number => number > 1),
     })), fit, request.prompt);

@@ -18,7 +18,7 @@ import {applyAreas,beginRevision,branchFromRevision,currentAreas,hasInheritedEdi
 import {proposeDocument} from './document-edits.js';
 import {arrangeObjects,availableResultSpace,insertResult} from './result-placement.js';
 import {planLineageRoute} from './lineage.js';
-import {expansion,expandedImage,outpaintSketch,guidedImage,sketchIntent} from './outpaint.js';
+import {expansion,expandedImage,outpaintSketch,guidedImage,sketchIntent,sketchEditAreas} from './outpaint.js';
 import {materializeResult,pendingResult,upsertJob} from './job-state.js';
 import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
 import {examples,motionScenes,sceneFrames} from './scenes.js';
@@ -1518,9 +1518,9 @@ function expandImage(image){
    <label>增加幅度<select name="amount"><option value=".10">10%</option><option value=".25" selected>25%</option><option value=".50">50%</option><option value="1">100%</option></select></label>
    <label>编辑模型<select name="editModel"></select></label>
    <p class="muted" id="expand-dimensions" role="status"></p>
-   <p class="muted" id="expand-drawing-hint">斜纹标出本次可绘制的区域。</p>
+   <p class="muted" id="expand-drawing-hint">整张图都可以画。斜纹表示新增画幅。</p>
   </div>
-  <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"><canvas aria-label="在新增区域画草图" aria-describedby="expand-drawing-hint"></canvas></div>
+  <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"><div class="expand-strip" aria-hidden="true"></div><canvas aria-label="在整张预览图上画草图" aria-describedby="expand-drawing-hint"></canvas></div>
   </div>
   <div class="expand-tools"><div class="expand-draw-tools" role="group" aria-label="扩画绘图工具">
    ${[['stroke','pen','画笔'],['ellipse','circle','椭圆'],['rect','square','矩形']].map(([id,symbol,label])=>
@@ -1573,7 +1573,8 @@ function expandImage(image){
    const original=await loadImage(image.src);
    if(!current())return;
    if(original.naturalWidth!==image.pixelWidth||original.naturalHeight!==image.pixelHeight)throw Error('原图尺寸已变更，请重新导入');
-   const blob=await expandedImage(original,layout,sketch.strokes);
+   const strokes=sketch.strokes;
+   const blob=await expandedImage(original,layout,strokes);
    if(!current())return;
    const {src}=await addAsset(blob);
    if(!current())return;
@@ -1582,16 +1583,17 @@ function expandImage(image){
     id:uid('img'),kind:'image',title:`${(image.title||'图片').slice(0,104)} · 扩画底图`,src,
     ...adjacentPosition(),w:displayWidth,h:displayWidth*height/width,pixelWidth:width,pixelHeight:height,
     annotations:[{id:uid('anno'),type:'rect',role:'edit',
-     intent:`${direction}扩画，以扩展后的 ${width}×${height} 画幅为准，重绘整个新增区域。沿接缝延续原图的背景颜色、线条走向、纹理和光影，将指令中要求的物体融入同一画面。${sketch.strokes.length?sketchIntent:''}`,
+     intent:`${direction}扩画，以扩展后的 ${width}×${height} 画幅为准，重绘整个新增区域。沿接缝延续原图的背景颜色、线条走向、纹理和光影，将指令中要求的物体融入同一画面。${strokes.length?sketchIntent:''}`,
      x:strip.x/width,y:strip.y/height,w:strip.w/width,h:strip.h/height}],
    };
    draft.outpaintAreaId=draft.annotations[0].id;
+   draft.annotations.push(...sketchEditAreas(strokes,draft.annotations[0],width,height));
    if(commit(candidate=>{candidate.objects.push(draft);},{after:()=>{
     selectCreated(draft,true);
     mode='image.edit';ratio='auto';expanded=true;
     model=picker.value;
     explicitRefs.clear();
-    prompt=form.elements.instruction.value.trim()||`${direction}延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。${sketch.strokes.length?'将草图按其位置、比例与轮廓细化为符合原画风格的内容。':'延续已有场景，避免引入新的独立主体或文字。'}`;
+    prompt=form.elements.instruction.value.trim()||`${direction}延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。${strokes.length?'将草图按其位置、比例与轮廓细化为符合原画风格的内容。':'延续已有场景，避免引入新的独立主体或文字。'}`;
     $('#prompt').value=prompt;
    }})){
     closeModal();

@@ -1,4 +1,5 @@
 import {pixelCanvas, pngBlob} from './precision.js';
+import {uid} from './model.js';
 
 export function expansion(width, height, side, fraction) {
   const horizontal = side === 'left' || side === 'right';
@@ -36,7 +37,31 @@ function paintStroke(ctx, points, w, h, lineWidth) {
 
 const brushWidth = layout => Math.max(2, Math.min(layout.width, layout.height) * 0.008);
 
-export const sketchIntent = '按新增区域草图的位置、比例和轮廓绘制物体，并消除草稿线。';
+// The added strip is already editable. Include the ink and the inside of closed
+// outlines that reach onto the source, without unlocking the rest of the photo.
+export function sketchEditAreas(paths, strip, width, height) {
+  const areas = [];
+  const ink = brushWidth({width,height});
+  const diameter = Math.max(4, ink*2 + 2);
+  const padX = diameter/(2*width), padY = diameter/(2*height);
+  for (const path of paths) {
+    if (!path.length) continue;
+    const insideStrip = path.every(({x,y}) =>
+      Math.max(0,x-padX) >= strip.x && Math.min(1,x+padX) <= strip.x+strip.w+1e-8 &&
+      Math.max(0,y-padY) >= strip.y && Math.min(1,y+padY) <= strip.y+strip.h+1e-8);
+    if (insideStrip) continue;
+    const points = path.map(p => [p.x,p.y]);
+    const first = path[0], last = path.at(-1);
+    if (points.length === 1) points.push([...points[0]]);
+    areas.push({id:uid('anno'),type:'brush',role:'edit',points,width:Math.min(1,diameter/width),outpaintSketchMask:true});
+    if (points.length > 3 && Math.hypot((last.x-first.x)*width,(last.y-first.y)*height) <= ink) {
+      areas.push({id:uid('anno'),type:'lasso',role:'edit',points,outpaintSketchMask:true});
+    }
+  }
+  return areas;
+}
+
+export const sketchIntent = '按整幅草图的位置、比例和轮廓绘制物体，并消除草稿线。';
 
 function shapeOutline(kind, a, b) {
   if (kind === 'rect') return [a, {x:b.x,y:a.y}, b, {x:a.x,y:b.y}, a];
@@ -48,7 +73,7 @@ function shapeOutline(kind, a, b) {
   return [...points, points[0]];
 }
 
-// Keep only the part of a segment inside the strip, including strokes that
+// Keep only the part of a segment inside the full frame, including strokes that
 // enter and exit without a sampled point landing inside.
 function clipSegment(a, b) {
   let start = 0, end = 1;
@@ -68,6 +93,23 @@ function clipSegment(a, b) {
   }));
 }
 
+function appendClippedPath(paths, points) {
+  if (!points.length) return;
+  if (points.every(p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)) {
+    paths.push(points);
+    return;
+  }
+  let path;
+  for (let i=0; i<points.length; i++) {
+    const segment = clipSegment(points[Math.max(0,i-1)], points[i]);
+    if (!segment) { path = null; continue; }
+    const [a,b] = segment;
+    const previous = path?.at(-1);
+    if (!previous || previous.x !== a.x || previous.y !== a.y) { path = [a]; paths.push(path); }
+    if (a.x !== b.x || a.y !== b.y) path.push(b);
+  }
+}
+
 export function canvasOutpaintGuide(image, objects) {
   if (!image) return;
   const index = objects.findIndex(object => object.id === image.id);
@@ -78,8 +120,7 @@ export function canvasOutpaintGuide(image, objects) {
       ((a.h === 1 && a.y === 0 && a.w < 1 && (a.x === 0 || Math.abs(a.x+a.w-1)<1e-6)) ||
        (a.w === 1 && a.x === 0 && a.h < 1 && (a.y === 0 || Math.abs(a.y+a.h-1)<1e-6)))));
   if (!region || !region.w || !region.h) return;
-  const x = image.x + region.x*image.w, y = image.y + region.y*image.h;
-  const w = region.w*image.w, h = region.h*image.h;
+  const {x,y,w,h} = image;
   const paths = [];
   let count = 0;
   for (const mark of objects.slice(index + 1)) {
@@ -90,18 +131,10 @@ export function canvasOutpaintGuide(image, objects) {
     else if (mark.kind === 'ellipse' || mark.kind === 'rect') points = shapeOutline(mark.kind, position(0,0), position(1,1));
     else continue;
     const before = paths.length;
-    let path;
-    for (let i=0; i<points.length; i++) {
-      const segment = clipSegment(points[Math.max(0,i-1)], points[i]);
-      if (!segment) { path = null; continue; }
-      const [a,b] = segment;
-      const previous = path?.at(-1);
-      if (!previous || previous.x !== a.x || previous.y !== a.y) { path = [a]; paths.push(path); }
-      if (a.x !== b.x || a.y !== b.y) path.push(b);
-    }
+    appendClippedPath(paths,points);
     if (paths.length > before) count++;
   }
-  if (count) return {regionId:region.id, paths, count, ...(!image.outpaintAreaId && {legacyFill:true})};
+  if (count) return {regionId:region.id, coordinateSpace:'image', paths, count, ...(!image.outpaintAreaId && {legacyFill:true})};
 }
 
 export function guidedImage(image, request) {
@@ -109,7 +142,8 @@ export function guidedImage(image, request) {
   if (!guide) return image;
   const area = request.annotations?.find(a => a.id === guide.regionId);
   const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
-  if (area?.type !== 'rect' || ![area.x,area.y,area.w,area.h].every(unit) ||
+  if ((guide.coordinateSpace !== undefined && guide.coordinateSpace !== 'image') ||
+      area?.type !== 'rect' || ![area.x,area.y,area.w,area.h].every(unit) ||
       area.x+area.w > 1.000001 || area.y+area.h > 1.000001 ||
       !Array.isArray(guide.paths) || !guide.paths.every(path => Array.isArray(path) &&
         path.length && path.every(p => p && unit(p.x) && unit(p.y)))) throw Error('扩画草图记录无效');
@@ -128,16 +162,23 @@ export function guidedImage(image, request) {
       else if (w === width && h < height) ctx.drawImage(image,0,y ? y-1 : h,w,1,x,y,w,h);
     }
   }
-  ctx.translate(x,y);
-  ctx.beginPath();
-  ctx.rect(0,0,w,h);
-  ctx.clip();
-  for (const path of guide.paths) paintStroke(ctx,path,w,h,brushWidth({width,height}));
+  const stripRelative = guide.coordinateSpace === undefined;
+  if (stripRelative) {
+    ctx.translate(x,y);
+    ctx.beginPath();
+    ctx.rect(0,0,w,h);
+    ctx.clip();
+  }
+  for (const path of guide.paths) paintStroke(ctx,path,stripRelative?w:width,stripRelative?h:height,brushWidth({width,height}));
   return canvas;
 }
 
 export function outpaintSketch(canvas, undo, tools) {
+  // Store points relative to the source image so changing the extension keeps
+  // the guide attached to the same features, including across the seam.
   const strokes = [];
+  const strip = canvas.parentElement.querySelector('.expand-strip');
+  let visiblePaths = [];
   let layout, active, anchor, last, tool='stroke';
   tools.onclick = event => {
     const button = event.target.closest('[data-sketch-tool]');
@@ -149,20 +190,28 @@ export function outpaintSketch(canvas, undo, tools) {
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
-    const {w, h} = layout.strip;
-    ctx.scale(canvas.width / w, canvas.height / h);
-    for (const stroke of strokes) paintStroke(ctx, stroke, w, h, brushWidth(layout));
+    const {width,height,imageX,imageY} = layout;
+    ctx.scale(canvas.width / width, canvas.height / height);
+    visiblePaths = [];
+    for (const stroke of strokes) {
+      const points = stroke.map(p => ({x:(p.x+imageX)/width, y:(p.y+imageY)/height}));
+      appendClippedPath(visiblePaths, points);
+    }
+    for (const path of visiblePaths) paintStroke(ctx, path, width, height, brushWidth(layout));
     ctx.restore();
     undo.disabled = !strokes.length;
   };
   const point = event => {
     const box = canvas.getBoundingClientRect();
-    const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
-    if (tool === 'stroke') return {x,y};
-    // Keep the entire shape outline inside the strip when the captured pointer leaves it.
-    const radius = brushWidth(layout)/2;
-    const insetX = Math.min(.5,radius/layout.strip.w), insetY = Math.min(.5,radius/layout.strip.h);
-    return {x:Math.max(insetX,Math.min(1-insetX,x)), y:Math.max(insetY,Math.min(1-insetY,y))};
+    let x = (event.clientX - box.left) / box.width * layout.width;
+    let y = (event.clientY - box.top) / box.height * layout.height;
+    if (tool !== 'stroke') {
+      const radius = brushWidth(layout)/2;
+      const insetX = Math.min(radius,layout.width/2), insetY = Math.min(radius,layout.height/2);
+      x = Math.max(insetX,Math.min(layout.width-insetX,x));
+      y = Math.max(insetY,Math.min(layout.height-insetY,y));
+    }
+    return {x:x-layout.imageX, y:y-layout.imageY};
   };
   canvas.onpointerdown = event => {
     if (event.button !== 0 || active != null || canvas.closest('fieldset:disabled')) return;
@@ -189,16 +238,16 @@ export function outpaintSketch(canvas, undo, tools) {
     if (active != null) { strokes.pop(); active = null; redraw(); }
   };
   undo.onclick = () => { if (active == null) { strokes.pop(); redraw(); } };
-  return {strokes, update(next) {
+  return {get strokes() { return visiblePaths; }, update(next) {
     layout = next;
     const {x, y, w, h} = layout.strip;
-    Object.assign(canvas.style, {
+    Object.assign(strip.style, {
       left: 100*x/layout.width+'%', top: 100*y/layout.height+'%',
       width: 100*w/layout.width+'%', height: 100*h/layout.height+'%',
     });
-    const scale = Math.min(1, 1200 / Math.max(w, h));
-    canvas.width = Math.max(1, Math.round(w * scale));
-    canvas.height = Math.max(1, Math.round(h * scale));
+    const scale = Math.min(1, 1200 / Math.max(layout.width, layout.height));
+    canvas.width = Math.max(1, Math.round(layout.width * scale));
+    canvas.height = Math.max(1, Math.round(layout.height * scale));
     redraw();
   }};
 }
@@ -218,11 +267,7 @@ export async function expandedImage(image, layout, strokes = []) {
       horizontal ? 1 : image.naturalWidth, horizontal ? image.naturalHeight : 1,
       strip.x, strip.y, strip.w, strip.h);
     ctx.drawImage(image, imageX, imageY);
-    ctx.translate(strip.x, strip.y);
-    ctx.beginPath();
-    ctx.rect(0, 0, strip.w, strip.h);
-    ctx.clip();
-    for (const stroke of strokes) paintStroke(ctx, stroke, strip.w, strip.h, brushWidth(layout));
+    for (const stroke of strokes) paintStroke(ctx, stroke, width, height, brushWidth(layout));
     return await pngBlob(canvas);
   } finally {
     canvas.width = 0;

@@ -36,7 +36,7 @@ def outpaint_inputs(page, url):
             for x, y in [(.5,.75), (.85,.6), (.5,.25)]:
                 page.mouse.move(*point(x,y), steps=6)
             page.mouse.up()
-            for name, left, right in [("矩形",.15,.35), ("椭圆",.65,.85)]:
+            for name, left, right in [("矩形",.15,.35), ("椭圆",.65,.95)]:
                 button = form.get_by_role("button", name=name, exact=True)
                 button.click()
                 expect(button).to_have_attribute("aria-pressed","true")
@@ -62,14 +62,15 @@ def outpaint_inputs(page, url):
         expect(page.locator(".kind-image.selected")).to_contain_text("编辑版本", timeout=16000)
         assert len(request["imageAssets"]) == 1 and not request["referenceIds"]
         draft = page.locator('[data-obj="'+request["sourceId"]+'"] .image-body > img').first
-        evidence = draft.evaluate("""async (img, fit) => {
+        result = page.locator(".kind-image.selected .image-body > img").first.get_attribute("src")
+        evidence = draft.evaluate("""async (img, {fit, result}) => {
             await img.decode();
             const canvas = document.createElement('canvas');
             canvas.width = img.naturalWidth;
             canvas.height = img.naturalHeight;
             const ctx = canvas.getContext('2d', {willReadFrequently:true});
             ctx.drawImage(img, 0, 0);
-            const pixel = x => [...ctx.getImageData(x, 330, 1, 1).data].join(',');
+            const pixel = (x,y) => [...ctx.getImageData(x,y,1,1).data].join(',');
             const {transportAsset} = await import('/src/remote.js');
             const transport = transportAsset(img, fit);
             const png = await new Promise(resolve => transport.toBlob(resolve));
@@ -78,17 +79,30 @@ def outpaint_inputs(page, url):
                 const bytes=ctx.getImageData(x-2,y-2,5,5).data;
                 return bytes.some((v,i)=>i%4===0 && v===32 && bytes[i+1]===32 && bytes[i+2]===32);
             };
-            return {center:pixel(1080), edge:pixel(959), rect:outlineAt(1020,53), ellipse:outlineAt(1140,53),
+            // Samples lie on a source-only shape, each side of the ellipse, and the mast.
+            const outlines = [[300,53],[780,86],[1140,86],[600,330]].map(([x,y])=>outlineAt(x,y));
+            const unchanged = [[100,330],[480,86]]; // Untouched pixel between two distinct shapes.
+            const before = unchanged.map(([x,y])=>pixel(x,y));
+            const originalRect = pixel(300,86), originalEllipse = pixel(900,86);
+            const edgeContinues = pixel(1180,330)===pixel(959,330);
+            const generated = new Image(); generated.src=result; await generated.decode();
+            ctx.drawImage(generated,0,0);
+            return {outlines, edgeContinues, protectedPixels:unchanged.every(([x,y],i)=>before[i]===pixel(x,y)),
+                    rect:pixel(300,86), ellipse:pixel(900,86), extension:pixel(1160,280), originalRect, originalEllipse,
                     digest:[...digest].map(n=>n.toString(16).padStart(2,'0')).join('')};
-        }""", request["plan"]["fit"])
-        assert evidence["center"] == ("32,32,32,255" if sketch else evidence["edge"]), evidence
+        }""", {"fit":request["plan"]["fit"], "result":result})
+        fixture_color = "166,166,166,255"
+        assert evidence["protectedPixels"] and evidence["edgeContinues"], evidence
+        assert evidence["extension"] == fixture_color
+        assert evidence["rect"] == (fixture_color if sketch else evidence["originalRect"]), evidence
+        assert evidence["ellipse"] == (fixture_color if sketch else evidence["originalEllipse"]), evidence
         if sketch:
-            assert evidence["rect"] and evidence["ellipse"], evidence
+            assert all(evidence["outlines"]), evidence
         calls = call_log(page, url)
         assert len(calls) == index and calls[-1]["imageDigest"] == evidence["digest"]
         prompt = calls[-1]["prompt"]
         assert "沿接缝延续原图" in prompt
-        assert ("按新增区域草图" in prompt) == sketch
+        assert ("按整幅草图" in prompt) == sketch
         assert (instruction or ("将草图按其位置" if sketch else "避免引入新的独立主体")) in prompt
 
 
@@ -103,13 +117,23 @@ def legacy_canvas_sketch(page, url):
         ctx.fillStyle='#d7d7d7'; ctx.fillRect(320,0,80,200);
         return c.toDataURL();
     }""")
+    historical = page.evaluate("""async src => {
+        const {guidedImage} = await import('/src/outpaint.js');
+        const image = new Image(); image.src=src; await image.decode();
+        const guide={regionId:'strip',paths:[[{x:.5,y:.1},{x:.5,y:.9}]]};
+        const request={annotations:[{id:'strip',type:'rect',x:.8,y:0,w:.2,h:1}],canvasGuide:guide};
+        const ctx=guidedImage(image,request).getContext('2d');
+        return [200,360].map(x=>[...ctx.getImageData(x,100,1,1).data].slice(0,3));
+    }""",src)
+    assert historical == [[25,46,196], [32,32,32]], historical
     image = dict(id="old", kind="image", title="晚风市集 · 横屏海报 · 扩画底图", src=src,
                  x=60,y=20,w=400,h=200,pixelWidth=400,pixelHeight=200,
                  annotations=[dict(id="strip",type="rect",role="edit",x=.8,y=0,w=.2,h=1)])
     strokes = [dict(id="mast",kind="stroke",x=420,y=60,w=1,h=100,points=[[0,0],[0,1]]),
                dict(id="sail",kind="stroke",x=420,y=60,w=30,h=100,points=[[0,0],[1,.85],[0,1]]),
                dict(id="hull",kind="stroke",x=370,y=160,w=85,h=20,points=[[0,0],[1,0],[.8,1],[.2,1],[0,0]]),
-               dict(id="outside",kind="stroke",x=100,y=100,w=90,h=30,points=[[0,0],[1,1]]),
+               dict(id="on-original",kind="stroke",x=100,y=100,w=90,h=30,points=[[0,0],[1,1]]),
+               dict(id="off-image",kind="stroke",x=-90,y=100,w=20,h=30,points=[[0,0],[1,1]]),
                dict(id="rect",kind="rect",x=390,y=40,w=20,h=10),
                dict(id="ellipse",kind="ellipse",x=420,y=40,w=20,h=10)]
     legacy = dict(version=1,id="old-canvas",name="旧版帆船扩画",updatedAt=1,objects=[image,*strokes],
@@ -123,7 +147,7 @@ def legacy_canvas_sketch(page, url):
     page.locator("#model").select_option(binding)
     page.locator("#prompt").fill("白色的帆船")
     click(page,"request-preview")
-    expect(page.locator(".request-brief")).to_contain_text("已叠入 5 项草图")
+    expect(page.locator(".request-brief")).to_contain_text("已叠入 6 项草图")
     thumb = page.locator(".request-brief img").first
     page.wait_for_function("""original => {
         const img=document.querySelector('.request-brief img');
@@ -146,10 +170,18 @@ def legacy_canvas_sketch(page, url):
         const c=transportAsset(img,fit);
         const png=await new Promise(r=>c.toBlob(r));
         const hash=await crypto.subtle.digest('SHA-256',await png.arrayBuffer());
-        return [[pixel(360,80),pixel(340,20),pixel(370,20),pixel(398,8),pixel(315,140),pixel(40,80)],
+        return [[pixel(360,80),pixel(340,20),pixel(370,20),pixel(315,140),pixel(85,95),pixel(398,8)],
                 [...new Uint8Array(hash)].map(v=>v.toString(16).padStart(2,'0')).join('')];
     }""",[preview_src,wire["plan"]["fit"]])
-    assert pixels[:2] == [[32,32,32]]*2 and max(pixels[2]) < 50 and pixels[3:] == [[25,46,196]]*3, pixels
+    assert pixels[:2] == [[32,32,32]]*2 and all(max(p)<50 for p in pixels[2:5]) and pixels[5]==[25,46,196], pixels
+    result = page.locator(".kind-image.selected .image-body > img").first
+    samples = result.evaluate("""async img => {
+        await img.decode();
+        const ctx=new OffscreenCanvas(400,200).getContext('2d'); ctx.drawImage(img,0,0);
+        const pixel=(x,y)=>[...ctx.getImageData(x,y,1,1).data].slice(0,3);
+        return [pixel(85,95),pixel(160,40),pixel(398,8)];
+    }""")
+    assert samples == [[166]*3,[25,46,196],[166]*3], samples
     actual=call_log(page,url)[-1]
     assert actual["imageDigest"]==digest and "白色的帆船" in actual["prompt"] and "草图的位置" in actual["prompt"]
 

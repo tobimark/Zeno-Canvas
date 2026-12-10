@@ -100,7 +100,7 @@ class ReleaseGate(unittest.TestCase):
         }""", {"source": source, "result": result, "x": x, "y": y})
         self.assertEqual(changed, 0)
 
-    def test_outpaint_past_gray_source_edge(self):
+    def test_outpaint_sketch_crosses_gray_source_edge(self):
         self.start()
         p = self.page
         src = p.evaluate("""() => {
@@ -122,21 +122,24 @@ class ReleaseGate(unittest.TestCase):
         form = p.locator("#expand-form")
         form.locator("[name=amount]").select_option(".10")
         canvas = form.locator("canvas")
-        self.assertIn("repeating-linear-gradient", canvas.evaluate("c => getComputedStyle(c).backgroundImage"))
+        strip = form.locator(".expand-strip")
+        self.assertIn("repeating-linear-gradient", strip.evaluate("el => getComputedStyle(el).backgroundImage"))
         box = canvas.bounding_box()
+        self.assertAlmostEqual(strip.bounding_box()["width"]/box["width"], 160/1760, delta=.002)
         for tool in ["椭圆", "矩形"]:
             form.get_by_role("button", name=tool, exact=True).click()
-            p.mouse.move(box["x"]+box["width"]*.8, box["y"]+box["height"]*.2)
+            # Start on the old blue image and cross the gray portion into this extension.
+            p.mouse.move(box["x"]+box["width"]*.65, box["y"]+box["height"]*.2)
             p.mouse.down()
-            p.mouse.move(box["x"]-box["width"], box["y"]+box["height"]*.75, steps=12)
+            p.mouse.move(box["x"]+box["width"]*.97, box["y"]+box["height"]*.75, steps=12)
             p.mouse.up()
             if tool=="椭圆":
-                p.screenshot(path=str(OUT/"gray-edge-ellipse.png"), animations="disabled")
+                p.screenshot(path=str(OUT/"ellipse-across-original-and-extension.png"), animations="disabled")
             closed = canvas.evaluate("""c => {
                 const ctx=c.getContext('2d');
                 const pixels=ctx.getImageData(0,0,c.width,c.height).data;
                 const ink=(x,y)=>pixels[(y*c.width+x)*4+3]>100;
-                const x=Math.round(c.width*.4), y=Math.round(c.height*.47);
+                const x=Math.round(c.width*.81), y=Math.round(c.height*.47);
                 return !ink(x,y) && [
                     [1,0],[-1,0],[0,1],[0,-1],
                 ].every(([dx,dy])=>{
@@ -153,13 +156,19 @@ class ReleaseGate(unittest.TestCase):
         form.get_by_role("button",name="仅创建底图").click()
         expect(form).to_have_count(0)
         obj = p.locator(".kind-image.selected .image-body > img").first
-        edited = obj.get_attribute("src")
-        self.assert_original_pixels(src, edited)
-        self.assertTrue(p.evaluate("""async src=>{
-            const img=new Image(); img.src=src; await img.decode();
+        samples=obj.evaluate("""async img=>{
+            await img.decode();
             const ctx=new OffscreenCanvas(1760,720).getContext('2d'); ctx.drawImage(img,0,0);
-            return [...ctx.getImageData(1600,0,160,50).data].every((v,i)=>v===(i%4===3?255:215));
-        }""", edited))
+            const inkAt=(x,y)=>{
+                const bytes=ctx.getImageData(x-3,y-3,7,7).data;
+                return bytes.some((v,i)=>i%4===0 && v===32 && bytes[i+1]===32 && bytes[i+2]===32);
+            };
+            const pixel=(x,y)=>[...ctx.getImageData(x,y,1,1).data].slice(0,3);
+            return {stroke:[1200,1550,1650].map(x=>inkAt(x,144)),
+                    untouched:[pixel(500,500),pixel(1500,20),pixel(1700,20)]};
+        }""")
+        self.assertEqual(samples["stroke"],[True,True,True])
+        self.assertEqual(samples["untouched"],[[21,52,190],[215,215,215],[215,215,215]])
 
     def test_outpaint(self):
         self.start()

@@ -10,7 +10,8 @@ import {compositePixels, inspectPixels} from '../src/precision.js';
 import {fitTransport} from '../src/remote.js';
 import {mapUpstream, paidProviders, validateNodes} from '../backend/adapters.mjs';
 import {createGateway} from '../backend/gateway.mjs';
-import {buildOperationPlan,providerPrompt,resolveOperation} from '../src/operation.js';
+import {buildOperationPlan,providerAnnotations,providerPrompt,resolveOperation} from '../src/operation.js';
+import {sketchEditAreas} from '../src/outpaint.js';
 
 const env = {ARK_API_KEY:'fixture-placeholder',OPENAI_API_KEY:'fixture-placeholder',ZENO_MAX_PAID_CALLS:'3',
   ZENO_OPENAI_RESERVE_USD:'.25', ZENO_TEXT_RESERVE_USD:'.02'};
@@ -225,4 +226,25 @@ test('one operation plan preserves binding text and rejects unsupported scope be
   assert.equal(resolveOperation('auto',model.id,source),'image.edit');
   assert.equal(resolveOperation('image.generate',model.id,source),'image.generate');
   assert.match(buildOperationPlan({...request,annotations:[]},model,source).error,/明确切换/);
+});
+
+test('full-image outpaint keeps precise local masks and a compact recomputable provider plan', () => {
+  const source={id:'source',kind:'image',title:'Poster',pixelWidth:1600,pixelHeight:720};
+  const model={id:'fixture-image',operations:['image.edit'],references:0};
+  const strip={type:'rect',role:'edit',x:.8,y:0,w:.2,h:1,intent:'延续原图'};
+  const paths=Array.from({length:24},(_,i)=>[{x:.3,y:.1+i*.02},{x:.85,y:.1+i*.02}]);
+  const local=[strip,...sketchEditAreas(paths,strip,1600,720)];
+  assert.equal(local.length,25);
+  assert.equal(sketchEditAreas([[{x:.9,y:.6}]],strip,1600,720).length,0);
+  const request={...base,model:model.id,operation:'image.edit',sourceId:source.id,context:[source],
+    annotations:local,referenceIds:[]};
+  const plan=buildOperationPlan(request,model,source);
+  const wire=providerAnnotations(local,1600,720);
+  const gateway=buildOperationPlan({...request,annotations:wire},model,source);
+  assert.equal(plan.error,null);
+  assert.equal(gateway.error,null);
+  assert.equal(wire.length,2);
+  assert.equal(plan.request.annotations.length,25);
+  assert.deepEqual(plan.request.plan,gateway.request.plan);
+  assert.ok(wire[1].x<.3 && wire[1].x+wire[1].w>.85);
 });

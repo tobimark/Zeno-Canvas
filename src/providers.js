@@ -5,7 +5,7 @@ import {executeRemote} from './remote.js';
 import {composeSelection, pixelCanvas, pngBlob} from './precision.js';
 import {addAsset} from './assets.js';
 import {resolveOperation} from './operation.js';
-import {canvasOutpaintGuide,guidedImage,sketchIntent} from './outpaint.js';
+import {canvasOutpaintGuide,guidedImage,sketchEditAreas,sketchIntent} from './outpaint.js';
 export {MODELS};
 export function buildRequest({prompt,mode,model,objects,sourceId,ratio='auto',explicit=false,creativeContext='',canvasObjects=[]}){
  const source=objects.find(o=>o.id===sourceId&&o.kind==='image')||(!explicit&&(objects.find(o=>o.kind==='image'&&o.annotations?.length)||objects.find(o=>o.kind==='image')));
@@ -15,11 +15,14 @@ export function buildRequest({prompt,mode,model,objects,sourceId,ratio='auto',ex
  const guide=operation==='image.edit'&&canvasOutpaintGuide(editSource,canvasObjects);
  if(guide){
   const area=annotations.find(a=>a.id===guide.regionId);
-  const base=area.intent||'沿接缝延续原图的背景、线条与光线，填满整个新增区域。';
+  area.intent=(area.intent||'沿接缝延续原图的背景、线条与光线，填满整个新增区域。')
+   .replace('按新增区域草图的位置、比例和轮廓绘制物体，并消除草稿线。',sketchIntent);
+  const base=area.intent;
   if(!base.includes(sketchIntent)){
    if(base.length+sketchIntent.length<=160)area.intent=base+sketchIntent;
    else prompt+='\n'+sketchIntent;
   }
+  annotations.push(...sketchEditAreas(guide.paths,area,editSource.pixelWidth,editSource.pixelHeight));
  }
  return {version:1,id:uid('req'),operation,model,prompt,context:objects.map(o=>({id:o.id,kind:o.kind,title:o.title||'',...(o.text?{text:o.text}:{}),...(o.kind==='image'?{assetId:o.assetId || o.id,pixelWidth:o.pixelWidth,pixelHeight:o.pixelHeight}:{}),...(o.kind==='frame'?{members:objects.filter(c=>c.parent===o.id).map(c=>c.id)}:{})})),sourceId:editSource?.id||null,annotations,...(guide&&{canvasGuide:guide}),referenceIds:objects.filter(o=>o.kind==='image'&&o.id!==editSource?.id).map(o=>o.id),...(creativeContext&&{creativeContext}),constraints:{preserveOutsideSelection:true},output:{ratio,count:1},createdAt:Date.now()};
 }
