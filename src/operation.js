@@ -70,7 +70,7 @@ export function providerPrompt(request, profile = request.model) {
   const input = lines.join('\n');
   const prompt = request.planVersion===1?input:input.slice(0,7500);
   return request.operation==='image.edit'
-    ?prompt+'\n仅在第一张图的指定区域编辑，保持原构图、位置与边缘对齐。第一张图的留白边栏保持原样。后续图片仅作参考。'
+    ?prompt+'\n仅在第一张图的指定区域编辑，保持原构图、位置与边缘对齐。保留指定区域以外的内容。后续图片仅作参考。'
     :prompt;
 }
 

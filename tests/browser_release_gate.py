@@ -120,6 +120,13 @@ class ReleaseGate(unittest.TestCase):
         expect(p.locator("#prompt")).to_have_value(re.compile("^向右延续"))
         expect(p.locator("#mode")).to_have_value("image.edit")
         p.locator(".primary-chip").get_by_text("1 个编辑区").wait_for()
+        p.locator("#prompt").fill("画一艘船")
+        self.action("request-preview")
+        p.locator(".request-brief + details summary").click()
+        request = json.loads(p.locator(".json-view").first.inner_text())
+        self.assertEqual(request["prompt"], "画一艘船")
+        self.assertIn("向右扩画", request["annotations"][0]["intent"])
+        p.keyboard.press("Escape")
         self.action("run")
         result = p.locator(".kind-image.selected").filter(has=p.locator(".result-badge"))
         expect(result).to_have_count(1, timeout=16000)
@@ -139,6 +146,17 @@ class ReleaseGate(unittest.TestCase):
         self.assertEqual((by_id[result_id]["pixelWidth"], by_id[result_id]["pixelHeight"], by_id[result_id]["sourceId"]),
                          (1200, 660, draft_id))
         self.assert_original_pixels(by_id["source"]["src"], by_id[result_id]["src"])
+        edge_matches = p.evaluate("""async src => {
+            const image = new Image();
+            image.src = src;
+            await image.decode();
+            const ctx = new OffscreenCanvas(1200,660).getContext('2d', {willReadFrequently:true});
+            ctx.drawImage(image,0,0);
+            const edge = ctx.getImageData(959,0,1,660).data;
+            const farEdge = ctx.getImageData(1199,0,1,660).data;
+            return edge.every((value,i) => value === farEdge[i]);
+        }""", by_id[draft_id]["src"])
+        self.assertTrue(edge_matches)
 
     def test_outpaint_directions_and_undo(self):
         self.start()

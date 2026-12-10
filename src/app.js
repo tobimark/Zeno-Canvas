@@ -1511,7 +1511,7 @@ function expandImage(image){
   </div>
   <div class="expand-preview"><img src="${attr(image.src)}" alt="原图在扩画中的位置"></div>
   <p class="muted" id="expand-dimensions" role="status"></p>
-  <p class="muted">灰色部分是新增的编辑区。准备好后，在指令栏选用图像编辑模型，点击「局部编辑」生成内容。本地模拟可用来检查选区。</p>
+  <p class="muted">灰色标出扩展范围。准备时会用原图边缘的颜色打底。选用图像编辑模型，点击「局部编辑」生成延伸内容，也可以在指令中描述想添加的物体。</p>
   <div class="modal-actions"><button type="button" class="secondary-btn" data-act="close-modal">取消</button>
   <button type="submit" class="primary-btn">准备扩画</button></div>
  </form>`))return;
@@ -1555,7 +1555,9 @@ function expandImage(image){
    const draft={
     id:uid('img'),kind:'image',title:`${(image.title||'图片').slice(0,104)} · 扩画底图`,src,
     ...adjacentPosition(),w:displayWidth,h:displayWidth*height/width,pixelWidth:width,pixelHeight:height,
-    annotations:[{id:uid('anno'),type:'rect',role:'edit',x:strip.x/width,y:strip.y/height,w:strip.w/width,h:strip.h/height}],
+    annotations:[{id:uid('anno'),type:'rect',role:'edit',
+     intent:`${direction}扩画，以扩展后的 ${width}×${height} 画幅为准，重绘整个新增区域。沿接缝延续原图的背景颜色、线条走向、纹理和光影，将指令中要求的物体融入同一画面。`,
+     x:strip.x/width,y:strip.y/height,w:strip.w/width,h:strip.h/height}],
    };
    if(commit(candidate=>{candidate.objects.push(draft);},{after:()=>{
     selectCreated(draft,true);

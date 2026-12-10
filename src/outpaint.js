@@ -23,8 +23,14 @@ export async function expandedImage(image, {width, height, imageX, imageY, strip
   try {
     // Match the pixel inspector's software canvas for consistent JPEG color rounding.
     const ctx = canvas.getContext('2d', {willReadFrequently: true});
-    ctx.fillStyle = '#d7d7d7';
-    ctx.fillRect(strip.x, strip.y, strip.w, strip.h);
+    // Continue the touching scanline into the editable area as a color guide.
+    const horizontal = width !== image.naturalWidth;
+    const edgeX = strip.x > 0 ? image.naturalWidth - 1 : 0;
+    const edgeY = strip.y > 0 ? image.naturalHeight - 1 : 0;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(image, edgeX, edgeY,
+      horizontal ? 1 : image.naturalWidth, horizontal ? image.naturalHeight : 1,
+      strip.x, strip.y, strip.w, strip.h);
     ctx.drawImage(image, imageX, imageY);
     return await pngBlob(canvas);
   } finally {
