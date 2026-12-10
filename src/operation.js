@@ -105,7 +105,8 @@ export function buildOperationPlan(request,model,source) {
   }
   plan.providerPrompt=providerPrompt({...plan.request,bindings:plan.request.plan?.bindings},model);
   if (plan.providerPrompt.length>7500) return reject('发送内容超过 7,500 字符，请缩短指令或引用文本');
-  const packed={...plan.request,bindings:plan.request.plan?.bindings};
+  const {canvasGuide,...wireRequest}=plan.request;
+  const packed={...wireRequest,bindings:plan.request.plan?.bindings};
   if (new TextEncoder().encode(JSON.stringify(packed)).length>MAX_GATEWAY_JOB_BYTES-uploadEnvelopeBytes) {
     return reject('选区路径或上下文过长，请简化本轮请求');
   }

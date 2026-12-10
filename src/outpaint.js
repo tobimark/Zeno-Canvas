@@ -36,6 +36,93 @@ function paintStroke(ctx, points, w, h, lineWidth) {
 
 const brushWidth = layout => Math.max(2, Math.min(layout.width, layout.height) * 0.008);
 
+export const sketchIntent = '按新增区域草图的位置、比例和轮廓绘制物体，并消除草稿线。';
+
+// Keep only the part of a segment inside the strip, including strokes that
+// enter and exit without a sampled point landing inside.
+function clipSegment(a, b) {
+  let start = 0, end = 1;
+  for (const axis of ['x', 'y']) {
+    const delta = b[axis] - a[axis];
+    if (!delta) {
+      if (a[axis] < 0 || a[axis] > 1) return;
+      continue;
+    }
+    const first = -a[axis] / delta, last = (1 - a[axis]) / delta;
+    start = Math.max(start, Math.min(first, last));
+    end = Math.min(end, Math.max(first, last));
+    if (start > end) return;
+  }
+  return [start, end].map(t => ({
+    x: +(a.x + t * (b.x - a.x)).toFixed(6), y: +(a.y + t * (b.y - a.y)).toFixed(6),
+  }));
+}
+
+export function canvasOutpaintGuide(image, objects) {
+  if (!image) return;
+  const index = objects.findIndex(object => object.id === image.id);
+  if (index < 0) return;
+  const region = image.annotations?.find(a => a.type === 'rect' && a.role === 'edit' &&
+    (image.outpaintAreaId ? a.id === image.outpaintAreaId :
+      image.title?.endsWith(' · 扩画底图') && !a.inherited &&
+      ((a.h === 1 && a.y === 0 && a.w < 1 && (a.x === 0 || Math.abs(a.x+a.w-1)<1e-6)) ||
+       (a.w === 1 && a.x === 0 && a.h < 1 && (a.y === 0 || Math.abs(a.y+a.h-1)<1e-6)))));
+  if (!region || !region.w || !region.h) return;
+  const x = image.x + region.x*image.w, y = image.y + region.y*image.h;
+  const w = region.w*image.w, h = region.h*image.h;
+  const paths = [];
+  let count = 0;
+  for (const stroke of objects.slice(index + 1)) {
+    if (stroke.kind !== 'stroke' || !stroke.points?.length ||
+        stroke.x > x+w || stroke.y > y+h || stroke.x+stroke.w < x || stroke.y+stroke.h < y) continue;
+    const before = paths.length;
+    const points = stroke.points.map(([u,v]) => ({x:(stroke.x+u*stroke.w-x)/w, y:(stroke.y+v*stroke.h-y)/h}));
+    let path;
+    for (let i=0; i<points.length; i++) {
+      const segment = clipSegment(points[Math.max(0,i-1)], points[i]);
+      if (!segment) { path = null; continue; }
+      const [a,b] = segment;
+      const previous = path?.at(-1);
+      if (!previous || previous.x !== a.x || previous.y !== a.y) { path = [a]; paths.push(path); }
+      if (a.x !== b.x || a.y !== b.y) path.push(b);
+    }
+    if (paths.length > before) count++;
+  }
+  if (count) return {regionId:region.id, paths, count, ...(!image.outpaintAreaId && {legacyFill:true})};
+}
+
+export function guidedImage(image, request) {
+  const guide = request.canvasGuide;
+  if (!guide) return image;
+  const area = request.annotations?.find(a => a.id === guide.regionId);
+  const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
+  if (area?.type !== 'rect' || ![area.x,area.y,area.w,area.h].every(unit) ||
+      area.x+area.w > 1.000001 || area.y+area.h > 1.000001 ||
+      !Array.isArray(guide.paths) || !guide.paths.every(path => Array.isArray(path) &&
+        path.length && path.every(p => p && unit(p.x) && unit(p.y)))) throw Error('扩画草图记录无效');
+  const width = image.naturalWidth, height = image.naturalHeight;
+  const canvas = pixelCanvas(width,height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image,0,0);
+  const w = Math.round(area.w*width), h = Math.round(area.h*height);
+  const x = Math.round(area.x*width), y = Math.round(area.y*height);
+  if (guide.legacyFill && w && h) {
+    // Early drafts used opaque #d7d7d7. Only replace that exact empty strip.
+    const data = ctx.getImageData(x,y,w,h).data;
+    if (data.every((value,i) => value === (i%4 === 3 ? 255 : 215))) {
+      ctx.imageSmoothingEnabled=false;
+      if (h === height && w < width) ctx.drawImage(image,x ? x-1 : w,0,1,h,x,y,w,h);
+      else if (w === width && h < height) ctx.drawImage(image,0,y ? y-1 : h,w,1,x,y,w,h);
+    }
+  }
+  ctx.translate(x,y);
+  ctx.beginPath();
+  ctx.rect(0,0,w,h);
+  ctx.clip();
+  for (const path of guide.paths) paintStroke(ctx,path,w,h,brushWidth({width,height}));
+  return canvas;
+}
+
 export function outpaintSketch(canvas, undo) {
   const strokes = [];
   let layout, active;

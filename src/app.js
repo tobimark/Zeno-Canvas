@@ -18,7 +18,7 @@ import {applyAreas,beginRevision,branchFromRevision,currentAreas,hasInheritedEdi
 import {proposeDocument} from './document-edits.js';
 import {arrangeObjects,availableResultSpace,insertResult} from './result-placement.js';
 import {planLineageRoute} from './lineage.js';
-import {expansion,expandedImage,outpaintSketch} from './outpaint.js';
+import {expansion,expandedImage,outpaintSketch,guidedImage,sketchIntent} from './outpaint.js';
 import {materializeResult,pendingResult,upsertJob} from './job-state.js';
 import {showScenes,showLibrary,renderSketch,sketchShapes} from './library.js';
 import {examples,motionScenes,sceneFrames} from './scenes.js';
@@ -1037,7 +1037,7 @@ ZENO_MODEL_CALL_LIMITS</pre><p>OpenAI 模型另需设置相应预算预留。详
  <div class="modal-actions"><button class="secondary-btn" data-act="settings">返回模型</button></div>`);
 }
 function referenceMenu(){openModal('引用画布对象',`<button class="text-btn" data-act="creative-context">项目风格与约束</button><div class="reference-list">${project.objects.map(o=>`<label class="reference-row"><input type="checkbox" data-ref-check="${attr(o.id)}" ${(explicitRefs.has(o.id)||(!targetPinned&&selection.has(o.id)))?'checked':''}/>${o.kind==='image'?`<img src="${safeImage(o.src)?attr(o.src):''}" alt=""/>`:icon(o.kind==='frame'?'frame':o.kind==='note'?'note':'text',18)}<span>${esc(o.title||o.kind)}</span></label>`).join('')||'<p class="muted">画布中暂无对象</p>'}</div><div class="modal-actions"><button class="primary-btn" data-act="close-modal">完成</button></div>`);}
-function requestNow(){return buildRequest({prompt:prompt.trim(),mode,model,objects:contexts(),sourceId:activeSource,ratio,explicit:true,creativeContext:effectiveContext()});}
+function requestNow(){return buildRequest({prompt:prompt.trim(),mode,model,objects:contexts(),canvasObjects:project.objects,sourceId:activeSource,ratio,explicit:true,creativeContext:effectiveContext()});}
 function planNow(){
  const request=requestNow();
  const selected=MODELS.find(item=>item.id===model);
@@ -1064,7 +1064,7 @@ function requestPreview(request,billing){
   <div>${images.map(image=>`<img src="${attr(image.src)}" alt="${attr(image.title)}">`).join('')}</div>
   <p>${esc(req.prompt)}</p>
   <small>${req.model==='mock'?'Canvas Mock · 在本机模拟，不会发送给外部模型':esc(req.target?.upstreamModel||req.model)}
-  · ${req.referenceIds?.length||0} 张参考图 · ${req.annotations?.filter(a=>a.role==='protect').length||0} 个保护区</small>
+  · ${req.referenceIds?.length||0} 张参考图 · ${req.annotations?.filter(a=>a.role==='protect').length||0} 个保护区${req.canvasGuide?' · 已叠入 '+esc(req.canvasGuide.count)+' 笔画布草图':''}</small>
  </section>
  <details><summary>请求数据 · JSON</summary><pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre></details>
  ${compiled?`<details><summary>发送给模型的完整文字</summary><pre class="json-view small">${esc(compiled)}</pre></details>`:''}
@@ -1074,6 +1074,14 @@ function requestPreview(request,billing){
  <button class="secondary-btn" data-act="download-request">下载 JSON</button>
  ${editableAreas(req.annotations||[]).length?'<button class="secondary-btn" data-act="download-mask">导出蒙版 PNG</button>':''}
  ${req.annotations?.length?'<button class="secondary-btn" data-act="download-markup">导出标注图 PNG</button>':''}</div>`,true);
+ if(req.canvasGuide){
+  const thumb=$('.request-brief img');
+  if(thumb)void thumb.decode().then(()=>{
+   if(!thumb.isConnected)return;
+   const guide=guidedImage(thumb,req);
+   if(guide!==thumb)thumb.src=guide.toDataURL('image/png');
+  }).catch(()=>toast('无法显示草图预览'));
+ }
 }
 function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑，双击图片预览。右键可打开快捷操作。点击「绘制选区」圈出修改范围，点击「保留」保护细节。滚轮缩放，空格拖拽平移。</p>${docsLink}`);}
 function download(data,name,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
@@ -1359,7 +1367,7 @@ function exploreImages(){
  const snapshot=()=>JSON.stringify([workspace(),[...selection]]);
  const intent=snapshot();
  const input={prompt:prompt.trim(),mode:requestNow().operation,objects:clone(contexts()),sourceId:activeSource,
-  creativeContext:effectiveContext(),ratio};
+  canvasObjects:project.objects,creativeContext:effectiveContext(),ratio};
  chooseCandidates({models:MODELS,input,openModal,esc,onStart:async(entries,root)=>{
   const catalog=await updateModels();
   if(!root.isConnected)return;
@@ -1572,9 +1580,10 @@ function expandImage(image){
     id:uid('img'),kind:'image',title:`${(image.title||'图片').slice(0,104)} · 扩画底图`,src,
     ...adjacentPosition(),w:displayWidth,h:displayWidth*height/width,pixelWidth:width,pixelHeight:height,
     annotations:[{id:uid('anno'),type:'rect',role:'edit',
-     intent:`${direction}扩画，以扩展后的 ${width}×${height} 画幅为准，重绘整个新增区域。沿接缝延续原图的背景颜色、线条走向、纹理和光影，将指令中要求的物体融入同一画面。${sketch.strokes.length?'按新增区域草图的位置、比例和轮廓绘制物体，并消除草稿线。':''}`,
+     intent:`${direction}扩画，以扩展后的 ${width}×${height} 画幅为准，重绘整个新增区域。沿接缝延续原图的背景颜色、线条走向、纹理和光影，将指令中要求的物体融入同一画面。${sketch.strokes.length?sketchIntent:''}`,
      x:strip.x/width,y:strip.y/height,w:strip.w/width,h:strip.h/height}],
    };
+   draft.outpaintAreaId=draft.annotations[0].id;
    if(commit(candidate=>{candidate.objects.push(draft);},{after:()=>{
     selectCreated(draft,true);
     mode='image.edit';ratio='auto';expanded=true;

@@ -3,6 +3,7 @@ import {composeSelection, pixelCanvas, pngBlob, selectionMask} from './precision
 import {addAsset} from './assets.js';
 import {loadImage, selectionBounds} from './visual.js';
 import {fitTransport} from './operation.js';
+import {guidedImage} from './outpaint.js';
 export {fitTransport};
 
 class GatewayError extends Error {
@@ -120,7 +121,7 @@ function wait(ms) {
 
 export async function executeRemote(request, {objects, signal, onEvent, onSubmitted, assetOutput=false}, model) {
   const input = objects.find(o => o.id === request.sourceId && o.kind === 'image');
-  const {target, ...canonical} = request;
+  const {target, canvasGuide, ...canonical} = request;
   const body = {...canonical, imageAssets:[], ...(model.managed
     ? {routeRevision:model.routeRevision,grantId:model.grantId,canvasAccess:model.canvasAccess}
     : {approved:true})};
@@ -136,7 +137,7 @@ export async function executeRemote(request, {objects, signal, onEvent, onSubmit
     if (!alpha.some((value, index) => index % 4 === 3 && value)) throw Error('编辑区已被完全保护');
     body.transportSize = request.plan?.transportSize || imageSize(model,request.output.ratio,image.naturalWidth,image.naturalHeight);
     fit = request.plan?.fit || fitTransport(image.naturalWidth,image.naturalHeight,...body.transportSize);
-    body.imageAssets.push(await upload(transportAsset(image,fit),signal,model.managed));
+    body.imageAssets.push(await upload(transportAsset(guidedImage(image,request),fit),signal,model.managed));
     if (model.mask === 'native') body.maskAsset = await upload(providerMask(mask,fit),signal,model.managed);
     body.bindings = request.plan?.bindings || bindingsFor(request.annotations.map(annotation => ({
       ...annotation,

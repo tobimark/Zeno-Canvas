@@ -74,6 +74,66 @@ def outpaint_inputs(page, url):
         assert (instruction or ("将草图按其位置" if sketch else "避免引入新的独立主体")) in prompt
 
 
+def legacy_canvas_sketch(page, url):
+    """Reopen a saved gray outpaint with separate brush objects, as in older workspaces."""
+    binding = page.locator("#model").input_value()
+    src = page.evaluate("""() => {
+        const c = document.createElement('canvas');
+        c.width=400; c.height=200;
+        const ctx=c.getContext('2d');
+        ctx.fillStyle='#192ec4'; ctx.fillRect(0,0,320,200);
+        ctx.fillStyle='#d7d7d7'; ctx.fillRect(320,0,80,200);
+        return c.toDataURL();
+    }""")
+    image = dict(id="old", kind="image", title="晚风市集 · 横屏海报 · 扩画底图", src=src,
+                 x=60,y=20,w=400,h=200,pixelWidth=400,pixelHeight=200,
+                 annotations=[dict(id="strip",type="rect",role="edit",x=.8,y=0,w=.2,h=1)])
+    strokes = [dict(id="mast",kind="stroke",x=420,y=60,w=1,h=100,points=[[0,0],[0,1]]),
+               dict(id="sail",kind="stroke",x=420,y=60,w=30,h=100,points=[[0,0],[1,.85],[0,1]]),
+               dict(id="hull",kind="stroke",x=370,y=160,w=85,h=20,points=[[0,0],[1,0],[.8,1],[.2,1],[0,0]]),
+               dict(id="outside",kind="stroke",x=100,y=100,w=90,h=30,points=[[0,0],[1,1]])]
+    legacy = dict(version=1,id="old-canvas",name="旧版帆船扩画",updatedAt=1,objects=[image,*strokes],
+                  jobs=[],relations=[],settings=dict(defaultModel="mock"))
+    page.locator("#project-input").set_input_files(dict(name="old.canvas.json",mimeType="application/json",
+                                                       buffer=json.dumps(legacy).encode()))
+    expect(page.locator("#project-name")).to_have_text(legacy["name"])
+    page.locator('[data-obj="old"]').click(position={"x":30,"y":30})
+    if not page.locator("#composer").is_visible():
+        click(page,"composer")
+    page.locator("#model").select_option(binding)
+    page.locator("#prompt").fill("白色的帆船")
+    click(page,"request-preview")
+    expect(page.locator(".request-brief")).to_contain_text("已叠入 3 笔画布草图")
+    thumb = page.locator(".request-brief img").first
+    page.wait_for_function("""original => {
+        const img=document.querySelector('.request-brief img');
+        return img.src.startsWith('data:') && img.src!==original && img.complete;
+    }""",arg=src)
+    page.screenshot(path=str(OUT/"old-canvas-sailboat-input.png"))
+    preview_src = thumb.get_attribute("src")
+    page.keyboard.press("Escape")
+    with page.expect_request(lambda r:r.url==url+"/api/jobs" and r.method=="POST") as submitted:
+        click(page,"run")
+    expect(page.locator(".kind-image.selected")).to_contain_text("编辑版本",timeout=16000)
+    wire = submitted.value.post_data_json
+    assert "canvasGuide" not in wire and len(wire["imageAssets"])==1
+    pixels, digest = page.evaluate("""async ([src,fit]) => {
+        const img=new Image(); img.src=src; await img.decode();
+        const ctx=new OffscreenCanvas(400,200).getContext('2d');
+        ctx.drawImage(img,0,0);
+        const pixel=(x,y)=>[...ctx.getImageData(x,y,1,1).data].slice(0,3);
+        const {transportAsset}=await import('/src/remote.js');
+        const c=transportAsset(img,fit);
+        const png=await new Promise(r=>c.toBlob(r));
+        const hash=await crypto.subtle.digest('SHA-256',await png.arrayBuffer());
+        return [[pixel(360,80),pixel(398,8),pixel(315,140),pixel(40,80)],
+                [...new Uint8Array(hash)].map(v=>v.toString(16).padStart(2,'0')).join('')];
+    }""",[preview_src,wire["plan"]["fit"]])
+    assert pixels == [[32,32,32]] + [[25,46,196]]*3, pixels
+    actual=call_log(page,url)[-1]
+    assert actual["imageDigest"]==digest and "白色的帆船" in actual["prompt"] and "草图的位置" in actual["prompt"]
+
+
 def direct_canvas(page, url, directory, width):
     outside = []
     page.on("request", lambda request: outside.append(request.url)
@@ -243,8 +303,9 @@ if __name__ == "__main__":
         with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as url:
             page=browser.new_page(viewport={"width":1280,"height":800}, reduced_motion="reduce")
             outpaint_inputs(page,url)
+            legacy_canvas_sketch(page,url)
             page.close()
-            print("Four outpaint paths verified through Seedream fixture prompts and image bytes")
+            print("Four outpaint paths and legacy canvas strokes verified through Seedream fixture prompts and image bytes")
         with TemporaryDirectory(dir="test-results") as directory, gateway(directory) as url:
             page=browser.new_page(viewport={"width":1280,"height":800}, reduced_motion="reduce")
             same_model_channels(page,url)
