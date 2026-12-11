@@ -694,7 +694,6 @@ class ReleaseGate(unittest.TestCase):
         with p.expect_download() as downloaded:
             self.action("export")
         self.assertTrue(downloaded.value.path().read_bytes().startswith(b"ZENO-BUNDLE/1\n"))
-        p.locator('[data-obj="source"] .image-body').click()
         self.action("animate")
         self.action("open-local-media")
         expect(p.locator("dialog [data-id=strip] button")).to_have_count(1)
