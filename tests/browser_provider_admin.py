@@ -59,6 +59,13 @@ def click(page, name):
     page.locator(f'button[data-act="{name}"]:visible').first.click()
 
 
+def open_local_media(page):
+    if not page.locator('button[data-act="animate"]:visible').count():
+        page.locator(".kind-image .image-body").first.click()
+    click(page, "animate")
+    click(page, "open-local-media")
+
+
 def mh(page, action, id=None):
     item = page.locator(f'[data-mh="{action}"]' + (f'[data-id="{id}"]' if id is not None else ""))
     expect(page.locator("#provider-settings")).not_to_have_attribute("aria-busy","true",timeout=10000)

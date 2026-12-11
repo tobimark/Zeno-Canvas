@@ -45,7 +45,7 @@ app.innerHTML=`
  <button class="project-name" data-act="project-menu" aria-haspopup="dialog"><span id="project-name"></span>${icon('chevron',13)}</button>
  <div class="save-state" id="save-state" role="status"><span class="status-dot"></span>正在打开</div>
  <div class="top-spacer"></div>
- <nav aria-label="创作资源">${topAction('examples','explore','创作示例')}${topAction('gallery','gallery','素材库')}${topAction('media','video','动画与视频')}</nav>
+ <nav aria-label="创作资源">${topAction('examples','explore','创作示例')}${topAction('gallery','gallery','素材库')}${topAction('media','video','动画与视频','disabled')}</nav>
  <div class="top-divider short"></div>
  <nav aria-label="画布与项目">${topAction('settings','settings','模型')}${topAction('composer','spark','指令','aria-controls="composer" aria-expanded="true"')}${topAction('panel','panel','工作台','aria-controls="inspector" aria-expanded="false"')}${docsLink}${topAction('export','download','导出')}</nav>
  ${btn('help','info','帮助')}
@@ -1859,7 +1859,7 @@ app.addEventListener('click',e=>{
  const recover=e.target.closest('[data-recover]');
  if(recover){const job=project.jobs.find(item=>item.id===recover.dataset.recover);if(job&&!busy)void performJob(job,clone(taskAssets(job.request)),true);return;}
  const retry=e.target.closest('[data-retry]');if(retry){retryJob(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
- const a=e.target.closest('[data-act]');if(!a)return;if(a.classList.contains('modal-backdrop')&&e.target!==a)return;switch(a.dataset.act){
+ const a=e.target.closest('[data-act]');if(!a||a.matches(':disabled'))return;if(a.classList.contains('modal-backdrop')&&e.target!==a)return;switch(a.dataset.act){
   case 'examples':case 'empty-examples':showScenes({openModal,newProject,toast});break;
   case 'case-study':caseStudyMenu();break;
   case 'dismiss-example-guide':commit(p=>{delete p.settings.exampleGuide;},{undoable:false});$('#prompt').focus();break;

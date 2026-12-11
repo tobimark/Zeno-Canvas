@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import os
 from playwright.sync_api import sync_playwright, expect
-from browser_provider_admin import gateway, click
+from browser_provider_admin import gateway, click, open_local_media
 
 out = Path(os.environ.get("ZENO_STUDIO_OUT", "test-results/studio"))
 out.mkdir(exist_ok=True, parents=True)
@@ -21,6 +21,21 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
         page.wait_for_timeout(200)
         page.screenshot(path=str(out / (name+".png")), animations="disabled")
     shot("canvas")
+    media_button = page.get_by_role("button", name="动画与视频", exact=True)
+    gallery_button = page.get_by_role("button", name="素材库", exact=True)
+    expect(media_button).to_be_disabled()
+    assert float(media_button.evaluate("el=>getComputedStyle(el).opacity")) < float(
+        gallery_button.evaluate("el=>getComputedStyle(el).opacity")
+    )
+    box = media_button.bounding_box()
+    for x in (box["x"]+15, box["x"]+box["width"]-15):
+        page.mouse.click(x, box["y"]+box["height"]/2)
+    media_button.evaluate("el=>el.querySelector('span').click()")
+    expect(page.locator("dialog.zeno-media")).to_have_count(0)
+    gallery_button.focus()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="模型", exact=True)).to_be_focused()
+    shot("disabled-media")
     session = page.context.new_cdp_session(page)
     session.send("DOM.enable")
     session.send("CSS.enable")
@@ -60,7 +75,10 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
     shot("menu")
     page.keyboard.press("Escape")
     for action in ["gallery","examples","project-menu","help","request-preview","settings","media"]:
-        click(page,action)
+        if action=="media":
+            open_local_media(page)
+        else:
+            click(page,action)
         if action=="settings":
             expect(page.locator(".mh-locked")).to_be_visible()
         shot(action)

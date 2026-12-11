@@ -31,7 +31,7 @@ with TemporaryDirectory() as tmp, gateway(tmp,delay_ms=2300) as url, sync_playwr
     page.reload()
     expect(page.locator('.job-row')).to_contain_text('已完成',timeout=20000)
     expect(page.locator('.job-row')).to_contain_text('本地测试')
-    click(page,'media')
+    page.get_by_role('button', name='查看媒体', exact=True).click()
     page.wait_for_function('()=>document.querySelector("video")?.videoWidth===320')
     page.locator('video').evaluate('v=>v.play()')
     page.wait_for_function('()=>document.querySelector("video").currentTime>0.1')

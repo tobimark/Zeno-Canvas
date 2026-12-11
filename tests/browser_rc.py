@@ -3,7 +3,7 @@ from pathlib import Path
 import base64, json, os, re, zipfile
 from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
-from browser_provider_admin import gateway, click
+from browser_provider_admin import gateway, click, open_local_media
 
 out=Path(os.environ.get("ZENO_RC_OUT","test-results/rc"))
 out.mkdir(exist_ok=True,parents=True)
@@ -192,7 +192,7 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
     expect(page.locator('#project-name')).to_have_text(legacy['name'])
     expect(page.locator('#example-guide')).to_be_visible()
     expect(page.locator('#example-guide [data-act=case-study]')).to_be_hidden()
-    click(page,'media')
+    open_local_media(page)
     expect(page.locator('dialog [data-id=status]')).to_contain_text('按项目保存')
     expect(page.locator('dialog .zm-body')).not_to_have_attribute('inert','')
     expect(page.locator('dialog [data-id=strip] button')).to_have_count(0)
@@ -202,7 +202,7 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
         page.locator('#project-input').set_input_files(str(archive))
         expect(page.locator('#project-name')).to_have_text(json.loads(archive.read_text(encoding='utf-8'))['name'])
         expect(page.locator('#example-guide')).to_be_hidden()
-        click(page,'media')
+        open_local_media(page)
         strip=page.locator('dialog [data-id=strip] button')
         expect(strip).to_have_count(frames,timeout=20000)
         action('play')
@@ -235,7 +235,7 @@ with TemporaryDirectory() as tmp, gateway(tmp) as url, sync_playwright() as pw:
         page.locator('#project-input').set_input_files(str(combined))
         page.wait_for_function("id=>sessionStorage.getItem('zeno:active-project')!==id",arg=active)
         page.reload()
-        click(page,'media')
+        open_local_media(page)
         expect(strip).to_have_count(frames)
         if scene=='display':expect(page.locator('[data-id=clips] button')).to_have_count(1)
         action('close')

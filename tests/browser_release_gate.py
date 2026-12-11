@@ -663,7 +663,8 @@ class ReleaseGate(unittest.TestCase):
         p.locator("#image-input").set_input_files(artwork)
         expect(p.locator(".canvas-object")).to_have_count(10)
         expect(p.locator("#save-state")).to_have_text("本地保存")
-        self.action("media")
+        self.action("animate")
+        self.action("open-local-media")
         p.locator("dialog [data-id=library] button").first.click()
         expect(p.locator("dialog [data-id=strip] button")).to_have_count(1)
         p.locator("dialog [data-action=close]").click()
@@ -693,7 +694,9 @@ class ReleaseGate(unittest.TestCase):
         with p.expect_download() as downloaded:
             self.action("export")
         self.assertTrue(downloaded.value.path().read_bytes().startswith(b"ZENO-BUNDLE/1\n"))
-        self.action("media")
+        p.locator('[data-obj="source"] .image-body').click()
+        self.action("animate")
+        self.action("open-local-media")
         expect(p.locator("dialog [data-id=strip] button")).to_have_count(1)
 
     def test_detached_draft(self):
@@ -784,7 +787,8 @@ class ReleaseGate(unittest.TestCase):
                 self.action("fit")
                 self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), width)
                 self.assertGreater(p.locator("#project-name").bounding_box()["width"], 40)
-                controls = p.locator(".topbar button:visible, .topbar a:visible, .nav-controls button:enabled, "
+                expect(p.locator('.topbar [data-act="media"]')).to_be_disabled()
+                controls = p.locator(".topbar button:visible:enabled, .topbar a:visible, .nav-controls button:enabled, "
                                      "#composer button:visible:enabled, #prompt, #mode, #model")
                 for control in controls.all():
                     control.click(trial=True, timeout=1500)
