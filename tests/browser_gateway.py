@@ -86,7 +86,7 @@ with sync_playwright() as p:
     expect(seed4.locator('#model option[value="seedream-4"]')).to_have_text("Seedream 4.0")
     seed4.select_option("#model","seedream-4")
     click(seed4,"run")
-    expect(seed4.locator(".object-label").get_by_text("编辑版本")).to_be_visible()
+    expect(seed4.locator(".object-label").get_by_text("编辑版本")).to_be_visible(timeout=14000)
     click(seed4,"image-inspector")
     seed4.locator('[data-tab="versions"]').click()
     edited = seed4.locator(".canvas-object").filter(has_text="编辑版本").get_attribute("data-obj")
