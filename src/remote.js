@@ -1,5 +1,5 @@
 import {imageSize} from './registry.js';
-import {composeSelection, pixelCanvas, pngBlob, selectionMask} from './precision.js';
+import {composeSelection, editGuideImage, pixelCanvas, pngBlob, selectionMask} from './precision.js';
 import {addAsset} from './assets.js';
 import {loadImage, selectionBounds} from './visual.js';
 import {fitTransport,providerAnnotations} from './operation.js';
@@ -128,13 +128,16 @@ function wait(ms) {
 
 export async function executeRemote(request, {objects, signal, onEvent, onSubmitted, assetOutput=false}, model) {
   const input = objects.find(o => o.id === request.sourceId && o.kind === 'image');
-  const {target, canvasGuide, outpaintGuideReference, outpaintSourceId, outpaintSettings, ...canonical} = request;
+  const {target, canvasGuide, outpaintGuideReference, outpaintSourceId, outpaintSettings, selectionGuidance, ...canonical} = request;
   const body = {...canonical, imageAssets:[], ...(model.managed
     ? {routeRevision:model.routeRevision,grantId:model.grantId,canvasAccess:model.canvasAccess}
     : {approved:true})};
-  let fit, guideSource;
+  let fit, guideSource, selectionGuide;
+  const selectionGuideId=selectionGuidance?.guideId;
   if (outpaintGuideReference && (canvasGuide?.separate!==true || request.operation!=='image.edit' ||
       outpaintGuideReference!==request.referenceIds.at(-1))) throw Error('扩画位置草图记录无效');
+  if(selectionGuideId&&(selectionGuidance.version!==1||request.operation!=='image.edit'||
+      outpaintGuideReference||selectionGuideId!==request.referenceIds.at(-1)))throw Error('有效选区引导记录无效');
   onEvent?.('准备上传已确认的素材');
   if (request.operation === 'image.edit') {
     const image = await loadImage(input.src);
@@ -151,12 +154,18 @@ export async function executeRemote(request, {objects, signal, onEvent, onSubmit
     const first=guideSource || guidedImage(image,request);
     body.imageAssets.push(await upload(transportAsset(first,fit),signal,model.managed));
     if (model.mask === 'native') body.maskAsset = await upload(providerMask(mask,fit),signal,model.managed);
+    if(selectionGuideId)selectionGuide=editGuideImage(image,request.annotations,mask);
     body.bindings = request.plan?.bindings || bindingsFor(body.annotations.map(annotation => ({
       ...annotation,
       referenceIds:annotation.referenceIds?.map(id => request.referenceIds.indexOf(id) + 2).filter(number => number > 1),
     })), fit, request.prompt);
   }
   for (const id of request.referenceIds) {
+    if(id===selectionGuideId){
+      body.imageAssets.push(await upload(transportAsset(selectionGuide,fit),signal,model.managed));
+      selectionGuide.width=0;
+      continue;
+    }
     if (id===outpaintGuideReference) {
       body.imageAssets.push(await upload(transportAsset(guidedImage(guideSource,request),fit),signal,model.managed));
       continue;
@@ -239,6 +248,8 @@ export async function recoverRemote(request,{objects,fit,signal,onEvent,job,asse
         providerRequestId:current.providerRequestId,evidence:current.evidence};
     } catch (error) {
       error.billing = current.billing;
+      error.providerRequestId = current.providerRequestId;
+      error.evidence = current.evidence;
       throw error;
     } finally {URL.revokeObjectURL(url);}
   } finally {signal.removeEventListener('abort',cancel);}

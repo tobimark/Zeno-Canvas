@@ -117,7 +117,7 @@ function addOutpaintGuide(request,model,source) {
 }
 
 function finishPlan(plan,model,annotations) {
-  const {canvasGuide,outpaintGuideReference,outpaintSourceId,outpaintSettings,...wireRequest}=plan.request;
+  const {canvasGuide,outpaintGuideReference,outpaintSourceId,outpaintSettings,selectionGuidance,...wireRequest}=plan.request;
   const bindings=wireRequest.plan?.bindings;
   const prompt=providerPrompt({...wireRequest,bindings},model);
   if (prompt.length>7500) return {...plan,providerPrompt:prompt,error:'发送内容超过 7,500 字符，请缩短指令或引用文本'};
@@ -128,7 +128,7 @@ function finishPlan(plan,model,annotations) {
   return {...plan,providerPrompt:prompt};
 }
 
-export function buildOperationPlan(request,model,source) {
+export function buildOperationPlan(request,model,source,{guideSelection=false}={}) {
   const areas = request.annotations.filter(isArea);
   const plan = {request:{...request,planVersion:1},areaCount:areas.length,error:null};
   const reject = message=>({...plan,error:message});
@@ -163,6 +163,28 @@ export function buildOperationPlan(request,model,source) {
   if (withGuide!==plan.request) {
     const guidedPlan=finishPlan({...plan,request:withGuide},model,transmittedAnnotations);
     if (!guidedPlan.error) return guidedPlan;
+  }
+  if(guideSelection&&request.operation==='image.edit'&&!request.outpaintSourceId&&!request.canvasGuide&&
+      !source?.outpaintAreaId&&['seedream-4','seedream'].includes(profileOf(model))){
+    const checked={...plan.request,selectionGuidance:{version:1}};
+    if(request.referenceIds.length<model.references&&request.context.length<=28){
+      const occupied=new Set([...request.referenceIds,...request.context.map(item=>item.id)]);
+      let id='selection-guide';
+      for(let suffix=2;occupied.has(id)||occupied.has(id+'-note');suffix++)id='selection-guide-'+suffix;
+      const slot=request.referenceIds.length+2;
+      const text='图1是原图，也是最终构图的唯一底稿。图'+slot+'和图1完全等大对齐，仅用于定位。'+
+        '图'+slot+'的绿色覆盖范围才允许修改，暗色范围保留图1。保持图1的取景、光照、视角和未编辑内容。'+
+        '新增或替换的物体必须完整落在绿色区域内，给边缘留出一圈原图的自然过渡。'+
+        '轮廓会触及暗色范围时，在绿色范围内缩小或挪动物体，保持其形状完整。'+
+        '最终画面只使用图1和创作指令的颜色，去掉绿色和暗色辅助标记。';
+      const guided={...checked,selectionGuidance:{version:1,guideId:id},
+        referenceIds:[...checked.referenceIds,id],context:[...checked.context,
+          {id,kind:'image',title:'有效选区引导',assetId:id,pixelWidth:source.pixelWidth,pixelHeight:source.pixelHeight},
+          {id:id+'-note',kind:'note',title:'选区引导图说明',text}]};
+      const guidedPlan=finishPlan({...plan,request:guided},model,transmittedAnnotations);
+      if(!guidedPlan.error)return guidedPlan;
+    }
+    return finishPlan({...plan,request:checked},model,transmittedAnnotations);
   }
   return finishPlan(plan,model,transmittedAnnotations);
 }

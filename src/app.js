@@ -8,9 +8,9 @@ import {storagePanel} from "./storage-panel.js";
 import {listDrafts,recoverDraft,loadProjectEntry,saveProject,listProjects,activateProject,readWorkspace,saveWorkspace} from './storage.js';
 import {icon} from './icons.js';
 import {installTooltips} from './tooltips.js';
-import {composeSelection,editableAreas,inspectImages,selectionMask,selectionPreview,pngBlob} from './precision.js';
+import {composeSelection,editGuideImage,editableAreas,inspectImages,selectionMask,selectionPreview,pngBlob} from './precision.js';
 import {correctionGuide,correctionForm,mountCorrection} from './outpaint-correction.js';
-import {refreshModels,recoverRemote,localDefaultModel,vaultUnlocked,gatewayEvidence} from './remote.js';
+import {refreshModels,recoverRemote,savedModelImage,localDefaultModel,vaultUnlocked,gatewayEvidence} from './remote.js';
 import {mountProviderSettings} from './provider-settings.js';
 import {availableVersions,canvasVersion,findEdit,mergeOptions,rememberVersion,orderedVersions} from './edit-stack.js';
 import {buildOperationPlan,operationLabels,providerPrompt,resolveOperation} from './operation.js';
@@ -675,7 +675,8 @@ function inspectorContent(image){
  ${j.batchId&&j.status==='success'?`<button class="text-btn" data-batch-view="${attr(j.batchId)}">对比方案</button>`:''}
  ${j.request.operation==='video.generate'&&j.status==='success'?'<button class="text-btn" data-act="media">查看媒体</button>':''}
  ${['error','cancelled'].includes(j.status)?`<button class="text-btn" data-retry="${attr(j.id)}">恢复指令</button>`:''}
- ${(['unknown','awaiting-result'].includes(j.status)||j.status==='error'&&j.billing||
+ ${j.boundaryConflict?`<button class="secondary-btn compact" data-boundary-original="${attr(j.id)}">查看模型原图</button>`:''}
+ ${(['unknown','awaiting-result'].includes(j.status)||j.status==='error'&&j.billing&&!j.boundaryConflict||
    j.status==='cancelled'&&(j.billing||j.submissionPrepared))?`<button class="secondary-btn compact" data-recover="${attr(j.id)}">查询原任务</button>`:''}
  ${j.status==='ready'?`<button class="secondary-btn compact" data-place="${attr(j.id)}">放置结果</button>
  <button class="text-btn" data-copy-output="${attr(j.id)}">另存结果项目</button>`:''}</div>
@@ -1102,7 +1103,7 @@ function planRequest(request,source){
  const selected=MODELS.find(item=>item.id===request.model);
  if(selected?.managed)request.target={channelLabel:selected.channelLabel,host:selected.host,upstreamModel:selected.upstreamModel,
   profileId:selected.profileId,revision:selected.routeRevision};
- return buildOperationPlan(request,selected,source);
+ return buildOperationPlan(request,selected,source,{guideSelection:true});
 }
 function planNow(){
  const request=requestNow();
@@ -1127,7 +1128,7 @@ function requestPreview(request,billing){
   <div>${images.map(image=>`<img src="${attr(image.src)}" alt="${attr(image.title)}">`).join('')}</div>
   <p>${esc(req.prompt)}</p>
   <small>${req.model==='mock'?'Canvas Mock · 在本机模拟，不会发送给外部模型':esc(req.target?.upstreamModel||req.model)}
-  · ${req.referenceIds?.length||0} 张参考图 · ${req.annotations?.filter(a=>a.role==='protect').length||0} 个保护区${req.canvasGuide?(req.outpaintGuideReference?' · 独立草图参考':' · 已叠入 '+esc(req.canvasGuide.count)+' 项草图'):''}</small>
+  · ${req.referenceIds?.length||0} 张参考图 · ${req.annotations?.filter(a=>a.role==='protect').length||0} 个保护区${req.canvasGuide?(req.outpaintGuideReference?' · 独立草图参考':' · 已叠入 '+esc(req.canvasGuide.count)+' 项草图'):''}${req.selectionGuidance?.guideId?' · 含有效选区引导图':req.selectionGuidance?' · 参考图已满或请求过长，使用坐标提示':''}</small>
  </section>
  <details><summary>请求数据 · JSON</summary><pre class="json-view">${esc(JSON.stringify(req,null,2))}</pre></details>
  ${compiled?`<details><summary>发送给模型的完整文字</summary><pre class="json-view small">${esc(compiled)}</pre></details>`:''}
@@ -1151,6 +1152,16 @@ function requestPreview(request,billing){
     }else thumb.src=guide.toDataURL('image/png');
    }
   }).catch(()=>toast('无法显示草图预览'));
+ }
+ if(req.selectionGuidance?.guideId){
+  const thumb=$('.request-brief img');
+  if(thumb)void thumb.decode().then(()=>{
+   if(!thumb.isConnected)return;
+   const guide=new Image();
+   guide.alt='有效选区引导，绿色可编辑，暗色保留';
+   guide.src=editGuideImage(thumb,req.annotations).toDataURL('image/png');
+   thumb.parentElement.append(guide);
+  }).catch(()=>toast('无法显示选区引导图'));
  }
 }
 function helpMenu(){openModal('Zeno Canvas 使用指南',`<div class="help-grid">${toolbar.map(([t,i,l,k])=>`<div>${icon(i,17)}<span>${esc(l)}</span><kbd>${k}</kbd></div>`).join('')}<div>${icon('hand',17)}<span>临时平移</span><kbd>Space</kbd></div><div>${icon('undo',17)}<span>撤销 / 重做</span><kbd>Ctrl Z / ⇧Z</kbd></div><div>${icon('send',17)}<span>执行任务</span><kbd>Ctrl Enter</kbd></div><div>${icon('trash',17)}<span>删除选中</span><kbd>Delete</kbd></div></div><p class="muted">拖入图片或按 Ctrl+V 粘贴图片；双击文本编辑，双击图片预览。右键可打开快捷操作。点击「绘制选区」圈出修改范围，点击「保留」保护细节。滚轮缩放，空格拖拽平移。</p>${docsLink}`);}
@@ -1540,13 +1551,16 @@ async function performJob(initial,objects,recovering=false,selected,group){
   }else acceptResult(job,result,objects,follow);
  }catch(error){
   const cancelled=error.name==='AbortError';
+  const boundaryConflict=error.code==='edit_boundary_conflict';
   Object.assign(job,{status:error.name==='AdmissionUnknown'?'unknown':cancelled?'cancelled':'error',
     error:cancelled?(paid?'本地已停止等待，远端执行与费用未知':'已停止'):(error.message||'执行失败'),
-    billing:error.billing||job.billing,durationMs:Date.now()-job.createdAt});
+    billing:error.billing||job.billing,durationMs:Date.now()-job.createdAt,
+    ...(boundaryConflict&&{boundaryConflict,providerRequestId:error.providerRequestId,evidence:error.evidence})});
   commit(candidate=>{
    if(req.outpaintSourceId)for(const image of objects)rememberVersion(candidate,image);
    upsertJob(candidate,job);
   },{background:true,undoable:false});
+  if(boundaryConflict){panel='open';tab='jobs';}
   toast(job.error);
  }finally{
   if(!group){
@@ -1856,6 +1870,12 @@ app.addEventListener('click',e=>{
  if(copy){void copyReady(project.jobs.find(job=>job.id===copy.dataset.copyOutput));return;}
  const version=e.target.closest('[data-version]');if(version){pickVersion(version.dataset.version);return;}
  const compare=e.target.closest('[data-compare]');if(compare){void compareVersion(compare.dataset.compare);return;}
+ const boundary=e.target.closest('[data-boundary-original]');
+ if(boundary){
+  const job=project.jobs.find(item=>item.id===boundary.dataset.boundaryOriginal&&item.boundaryConflict);
+  if(job)void showBoundaryOriginal(job);
+  return;
+ }
  const recover=e.target.closest('[data-recover]');
  if(recover){const job=project.jobs.find(item=>item.id===recover.dataset.recover);if(job&&!busy)void performJob(job,clone(taskAssets(job.request)),true);return;}
  const retry=e.target.closest('[data-retry]');if(retry){retryJob(project.jobs.find(job=>job.id===retry.dataset.retry));return;}
@@ -2030,6 +2050,15 @@ function retryJob(job){
  if(!source){toast('原扩画源图已不可用');return;}
  const input=canvasVersion(project,req.sourceId);
  expandImage(source,{...req.outpaintSettings,model:req.model,paths:input?.outpaintSketchPaths});
+}
+async function showBoundaryOriginal(job){
+ const current=documentState;
+ try{
+  const {src}=await addAsset(await savedModelImage(job.request.id));
+  const image=await loadImage(src);
+  if(current!==documentState)return;
+  previewImage({src,title:'模型原图 · 未合成',pixelWidth:image.naturalWidth,pixelHeight:image.naturalHeight});
+ }catch(error){toast(error.message);}
 }
 function cancelRevision(){
  if(!revisionDraft)return;

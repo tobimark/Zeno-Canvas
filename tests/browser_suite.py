@@ -12,7 +12,7 @@ from browser_mh01_matrix import execute, GROUPS
 
 OUT = Path("test-results/release-gate/full")
 STANDALONE = (
-    "release_gate", "rc", "media", "video", "candidates", "model_center", "workspace",
+    "release_gate", "rc", "media", "video", "candidates", "model_center", "workspace", "selection_guidance",
     "provider_admin", "mh01_remediation", "mh01_batch_recovery", "studio", "docs", "lineage",
 )
 

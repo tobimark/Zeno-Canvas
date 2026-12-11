@@ -6,7 +6,7 @@ export function candidatePlan(model,input){
   const request=buildRequest({...input,model:model.id,explicit:true});
   request.target={channelLabel:model.channelLabel,host:model.host,upstreamModel:model.upstreamModel,
     profileId:model.profileId,revision:model.routeRevision};
-  return buildOperationPlan(request,model,input.objects.find(o=>o.id===request.sourceId));
+  return buildOperationPlan(request,model,input.objects.find(o=>o.id===request.sourceId),{guideSelection:true});
 }
 
 export function eligible(model,operation){

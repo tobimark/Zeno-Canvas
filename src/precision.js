@@ -3,6 +3,7 @@ import {addAsset} from './assets.js';
 import {harmonizeOutpaintSeam} from './outpaint-seam.js';
 import {fitOutpaintSubject} from './outpaint-placement.js';
 import {drawRegisteredOutpaint} from './outpaint-registration.js';
+import {clippedEditBoundary, featherEditBoundary} from './local-edit-seam.js';
 
 export function pngBlob(canvas) {
   return new Promise((resolve,reject)=>canvas.toBlob(
@@ -24,6 +25,25 @@ export function pixelCanvas(width, height) {
 
 export function selectionMask(annotations, width, height) {
   return renderSelection(annotations, width, height).canvas;
+}
+
+// Exact editable coverage, overlaid on a second copy so the model keeps a clean first input.
+export function editGuideImage(image, annotations, mask=selectionMask(annotations,image.naturalWidth,image.naturalHeight)) {
+  const canvas=pixelCanvas(mask.width,mask.height);
+  const context=canvas.getContext('2d');
+  context.drawImage(image,0,0);
+  context.fillStyle='rgba(10,14,20,.48)';
+  context.fillRect(0,0,canvas.width,canvas.height);
+  const highlight=pixelCanvas(canvas.width,canvas.height);
+  const green=highlight.getContext('2d');
+  green.drawImage(image,0,0);
+  green.fillStyle='rgba(74,255,36,.37)';
+  green.fillRect(0,0,canvas.width,canvas.height);
+  green.globalCompositeOperation='destination-in';
+  green.drawImage(mask,0,0);
+  context.drawImage(highlight,0,0);
+  highlight.width=0;
+  return canvas;
 }
 
 export function selectionPreview(annotations, width, height) {
@@ -183,7 +203,14 @@ export async function composeSelection(source, resultSrc, annotations, mapping, 
     let proposed = candidate.getImageData(0, 0, width, height);
     if (outpaint?.plain) harmonizeOutpaintSeam(original.data,proposed.data,width,height,outpaint.strip);
     else if (outpaint?.paths) fitOutpaintSubject(original.data,proposed.data,width,height,outpaint.strip,outpaint.paths);
-    compositeInto(original.data,proposed.data,mask);
+    if(request?.selectionGuidance?.version===1&&clippedEditBoundary(original.data,proposed.data,mask,width,height)){
+      const error=Error('模型结果在选区边缘会被截断。可查看模型原图，或修订选区后再生成。');
+      error.code='edit_boundary_conflict';
+      throw error;
+    }
+    const coverage=request?.selectionGuidance?.version===1
+      ?featherEditBoundary(original.data,proposed.data,mask,width,height):mask;
+    compositeInto(original.data,proposed.data,coverage);
     base.putImageData(proposed,0,0);
     proposed=null;
     const blob=assetOutput?await pngBlob(base.canvas):null;

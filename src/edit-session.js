@@ -77,12 +77,13 @@ export function beginRevision(project, request, session) {
   const image=source?{...structuredClone(source),annotations,inheritedEdit:false}:null;
   if(image && request.canvasGuide)restoreOutpaintSketch(image,request.canvasGuide);
   const restored=structuredClone(request);
-  const virtual=restored.outpaintGuideReference;
+  const virtual=restored.outpaintGuideReference || restored.selectionGuidance?.guideId;
   if(virtual){
     restored.context=(restored.context||[]).filter(object=>object.id!==virtual&&object.id!==virtual+'-note');
     restored.referenceIds=(restored.referenceIds||[]).filter(id=>id!==virtual);
     delete restored.outpaintGuideReference;
   }
+  delete restored.selectionGuidance;
   return {
     projectId:project.id,
     source:image,
