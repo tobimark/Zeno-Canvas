@@ -40,6 +40,24 @@ export function modernBindings(annotations,refs,fit,width,height) {
   });
 }
 
+// The provider gets one placement hint for the drawing. Local compositing and
+// the native alpha mask keep the full brush paths, including closed interiors.
+export function providerAnnotations(annotations,width,height) {
+  const isSketch = a => a.outpaintSketchMask === true && a.role === 'edit' &&
+    (a.type === 'brush' || a.type === 'lasso') && !a.intent && !a.referenceIds?.length;
+  const strokes = annotations.filter(isSketch);
+  if (!strokes.length) return annotations;
+  let left=1, top=1, right=0, bottom=0;
+  for (const stroke of strokes) {
+    const b=selectionBounds(stroke,width,height);
+    left=Math.min(left,b.x); top=Math.min(top,b.y);
+    right=Math.max(right,b.x+b.w); bottom=Math.max(bottom,b.y+b.h);
+  }
+  return [...annotations.filter(a=>!isSketch(a)),{
+    type:'rect',role:'edit',x:left,y:top,w:right-left,h:bottom-top
+  }];
+}
+
 function areaConflict(annotations,width,height) {
   const intended = annotations.filter(a=>isArea(a)&&(a.intent||a.referenceIds?.length)).map(a=>({
     box:selectionBounds(a,width,height),
@@ -70,8 +88,44 @@ export function providerPrompt(request, profile = request.model) {
   const input = lines.join('\n');
   const prompt = request.planVersion===1?input:input.slice(0,7500);
   return request.operation==='image.edit'
-    ?prompt+'\n仅在第一张图的指定区域编辑，保持原构图、位置与边缘对齐。第一张图的留白边栏保持原样。后续图片仅作参考。'
+    ?prompt+'\n仅在第一张图的指定区域编辑，保持原构图、位置与边缘对齐。保留指定区域以外的内容。后续图片仅作参考。'
     :prompt;
+}
+
+function addOutpaintGuide(request,model,source) {
+  const guide=request.canvasGuide;
+  if (request.outpaintGuideReference || guide?.separate!==true || !guide.paths?.length ||
+      request.operation!=='image.edit' || !['seedream-4','seedream'].includes(profileOf(model)) ||
+      request.referenceIds.length>=model.references || request.context.length+2>30) return request;
+  const occupied=new Set([...request.referenceIds,...request.context.map(item=>item.id)]);
+  const prefix='outpaint-guide-'+request.id;
+  let id=prefix, suffix=0;
+  while (occupied.has(id) || occupied.has(id+'-note')) id=prefix+'-'+(++suffix);
+  const slot=request.referenceIds.length+2;
+  const {fit}=request.plan;
+  let left=1, top=1, right=0, bottom=0;
+  for (const path of guide.paths) for (const point of path) {
+    left=Math.min(left,point.x); right=Math.max(right,point.x);
+    top=Math.min(top,point.y); bottom=Math.max(bottom,point.y);
+  }
+  const horizontal=x=>Math.round(100*(fit.x+x*fit.width)/fit.canvasWidth);
+  const vertical=y=>Math.round(100*(fit.y+y*fit.height)/fit.canvasHeight);
+  const text=`以图1的干净底图为成品底稿，保留构图、文字和画幅。图${slot}与图1同尺寸，叠加的手绘线仅用于定位主体和标明大小。草图从左往右位于画幅的${horizontal(left)}%至${horizontal(right)}%，从上往下位于${vertical(top)}%至${vertical(bottom)}%。结合用户要求识别主体，在该位置按草图比例重新绘制完整剪影。按照图1的画风给主体各部分铺出其应有的颜色或材质，画出内部细节，用户指定的主体颜色应覆盖相应的面。若用户明确要求线稿，则遵循其要求。不要描摹草稿线或留下草稿痕迹。`;
+  return {...request,outpaintGuideReference:id,referenceIds:[...request.referenceIds,id],context:[...request.context,
+    {id,kind:'image',title:'扩画位置草图',assetId:id,pixelWidth:source.pixelWidth,pixelHeight:source.pixelHeight},
+    {id:id+'-note',kind:'note',title:'扩画草图说明',text}]};
+}
+
+function finishPlan(plan,model,annotations) {
+  const {canvasGuide,outpaintGuideReference,outpaintSourceId,outpaintSettings,...wireRequest}=plan.request;
+  const bindings=wireRequest.plan?.bindings;
+  const prompt=providerPrompt({...wireRequest,bindings},model);
+  if (prompt.length>7500) return {...plan,providerPrompt:prompt,error:'发送内容超过 7,500 字符，请缩短指令或引用文本'};
+  const packed={...wireRequest,annotations,bindings};
+  if (new TextEncoder().encode(JSON.stringify(packed)).length>MAX_GATEWAY_JOB_BYTES-uploadEnvelopeBytes) {
+    return {...plan,providerPrompt:prompt,error:'选区路径或上下文过长，请简化本轮请求'};
+  }
+  return {...plan,providerPrompt:prompt};
 }
 
 export function buildOperationPlan(request,model,source) {
@@ -91,23 +145,24 @@ export function buildOperationPlan(request,model,source) {
   if (request.context.length>30 || request.context.some(o=>o.title.length>120 || o.text?.length>2000)) {
     return reject('请减少引用对象或缩短引用文本');
   }
+  let transmittedAnnotations=request.annotations;
   if (request.operation==='image.edit') {
-    const bindings= request.annotations.filter(item=>item.role!=='protect');
+    const width=source.pixelWidth,height=source.pixelHeight;
+    transmittedAnnotations=providerAnnotations(request.annotations,width,height);
+    const bindings=transmittedAnnotations.filter(item=>item.role!=='protect');
     if (bindings.length>20) return reject('外部模型最多接收 20 条区域绑定，请减少本轮区域');
     if (bindings.some(item=>(item.referenceIds||[]).some(id=>!request.referenceIds.includes(id)))) {
       return reject('区域引用缺失或不是图片，请修订区域绑定');
     }
-    const width=source.pixelWidth,height=source.pixelHeight;
     if (areaConflict(bindings,width,height)) return reject('区域指令或参考不同，且范围可能重叠。请分开选区或分轮执行');
     const transportSize=imageSize(model,request.output.ratio,width,height);
     const fit=fitTransport(width,height,...transportSize);
     plan.request.plan={transportSize,fit,bindings:modernBindings(bindings,request.referenceIds,fit,width,height)};
   }
-  plan.providerPrompt=providerPrompt({...plan.request,bindings:plan.request.plan?.bindings},model);
-  if (plan.providerPrompt.length>7500) return reject('发送内容超过 7,500 字符，请缩短指令或引用文本');
-  const packed={...plan.request,bindings:plan.request.plan?.bindings};
-  if (new TextEncoder().encode(JSON.stringify(packed)).length>MAX_GATEWAY_JOB_BYTES-uploadEnvelopeBytes) {
-    return reject('选区路径或上下文过长，请简化本轮请求');
+  const withGuide=addOutpaintGuide(plan.request,model,source);
+  if (withGuide!==plan.request) {
+    const guidedPlan=finishPlan({...plan,request:withGuide},model,transmittedAnnotations);
+    if (!guidedPlan.error) return guidedPlan;
   }
-  return plan;
+  return finishPlan(plan,model,transmittedAnnotations);
 }

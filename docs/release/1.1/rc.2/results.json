@@ -1,0 +1,243 @@
+{
+  "version": "1.1.0-rc.2",
+  "applicationCommit": "ebf8ba8b8f94248dab517b50c5f11610d9b8a96e",
+  "env": {
+    "platform": "Windows",
+    "node": "22.22.2",
+    "python": "3.12.1",
+    "chrome": "158.0.8127.38",
+    "edge": "158.0.4370.61"
+  },
+  "syntaxCheckedModules": 71,
+  "nodeTests": {
+    "tests": 65,
+    "pass": 65,
+    "fail": 0,
+    "skipped": 0
+  },
+  "browserSuites": [
+    {
+      "test": "smoke-local",
+      "exit": 0,
+      "seconds": 6.97
+    },
+    {
+      "test": "design-local",
+      "exit": 0,
+      "seconds": 10.3
+    },
+    {
+      "test": "alpha-local",
+      "exit": 0,
+      "seconds": 16.69
+    },
+    {
+      "test": "reliability-local",
+      "exit": 0,
+      "seconds": 23.8
+    },
+    {
+      "test": "integrity-local",
+      "exit": 0,
+      "seconds": 18.3
+    },
+    {
+      "test": "performance-local",
+      "exit": 0,
+      "seconds": 6.92
+    },
+    {
+      "test": "gateway-fixture",
+      "exit": 0,
+      "seconds": 16.12
+    },
+    {
+      "test": "reliability-fixture",
+      "exit": 0,
+      "seconds": 15.88
+    },
+    {
+      "test": "integrity-fixture",
+      "exit": 0,
+      "seconds": 26.3
+    },
+    {
+      "test": "release-fixture",
+      "exit": 0,
+      "seconds": 27.64
+    },
+    {
+      "test": "evolution-fixture",
+      "exit": 0,
+      "seconds": 19.12
+    },
+    {
+      "test": "game_prop-fixture",
+      "exit": 0,
+      "seconds": 23.31
+    },
+    {
+      "test": "integrity-extension",
+      "exit": 0,
+      "seconds": 2.77
+    },
+    {
+      "test": "release_gate",
+      "exit": 0,
+      "seconds": 30.02
+    },
+    {
+      "test": "rc",
+      "exit": 0,
+      "seconds": 24.84
+    },
+    {
+      "test": "media",
+      "exit": 0,
+      "seconds": 7.67
+    },
+    {
+      "test": "video",
+      "exit": 0,
+      "seconds": 7.52
+    },
+    {
+      "test": "candidates",
+      "exit": 0,
+      "seconds": 11.48
+    },
+    {
+      "test": "model_center",
+      "exit": 0,
+      "seconds": 21.66
+    },
+    {
+      "test": "workspace",
+      "exit": 0,
+      "seconds": 17.77
+    },
+    {
+      "test": "provider_admin",
+      "exit": 0,
+      "seconds": 66.23
+    },
+    {
+      "test": "mh01_remediation",
+      "exit": 0,
+      "seconds": 63.17
+    },
+    {
+      "test": "mh01_batch_recovery",
+      "exit": 0,
+      "seconds": 45.44
+    },
+    {
+      "test": "studio",
+      "exit": 0,
+      "seconds": 11.05
+    },
+    {
+      "test": "docs",
+      "exit": 0,
+      "seconds": 3.11
+    },
+    {
+      "test": "lineage",
+      "exit": 0,
+      "seconds": 6.03
+    }
+  ],
+  "releaseGateCases": 7,
+  "verifiedViewportWidths": [
+    320,
+    390,
+    740,
+    826,
+    1024,
+    1280,
+    1440
+  ],
+  "readmeMockPixels": {
+    "changed": 111228,
+    "protected": 522346,
+    "changedProtected": 0
+  },
+  "performance": {
+    "chrome": "158.0.8127.38",
+    "viewport": [
+      1440,
+      900
+    ],
+    "images": 100,
+    "pixelsPerImage": [
+      192,
+      192
+    ],
+    "importBytes": 4736903,
+    "importAndSaveMs": 811,
+    "dragSamples": 47,
+    "dragFrameP50Ms": 17.6,
+    "dragFrameP95Ms": 18.2,
+    "dragSaveMs": 209,
+    "exportMs": 399,
+    "reopenMs": 352,
+    "longTasks": [],
+    "sameNodes": true
+  },
+  "integrity": {
+    "legacyBackupBytes": 136824367,
+    "capacityImages": 2000
+  },
+  "liveDirectoryRequests": [
+    {
+      "endpoint": "https://ark.cn-beijing.volces.com/api/v3/models",
+      "method": "GET",
+      "credentialsSent": false,
+      "status": 401,
+      "providerRequestId": "021796834703138e2db60196941ae600372cde67b7e8ab1b62e10"
+    },
+    {
+      "endpoint": "https://api.openai.com/v1/models",
+      "method": "GET",
+      "credentialsSent": false,
+      "status": 401,
+      "providerRequestId": "68bf4bd0-7d4b-48c1-a8ee-ca2ea269bfae"
+    }
+  ],
+  "liveInferenceJobs": 0,
+  "unresolvedBaselineTimeout": {
+    "suite": "candidates",
+    "timeoutSeconds": 30,
+    "subsequentConsecutiveBaselinePasses": 6
+  },
+  "archivedProviderImagesRechecked": [
+    {
+      "case": "person-flash",
+      "protectedPixels": 2328957,
+      "protectedChanges": 0,
+      "editablePixels": 30339,
+      "changed": 30213
+    },
+    {
+      "case": "person-seedream4",
+      "protectedPixels": 2328957,
+      "protectedChanges": 0,
+      "editablePixels": 30339,
+      "changed": 30239
+    },
+    {
+      "case": "product-seedream4",
+      "protectedPixels": 4139344,
+      "protectedChanges": 0,
+      "editablePixels": 54960,
+      "changed": 54945
+    },
+    {
+      "case": "ui-seedream4",
+      "protectedPixels": 905216,
+      "protectedChanges": 0,
+      "editablePixels": 16384,
+      "changed": 16384
+    }
+  ]
+}

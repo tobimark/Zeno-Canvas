@@ -1,4 +1,6 @@
 node_modules/
+/dist/
+/.vercel/
 .env
 .env.*
 !.env.example
@@ -30,3 +32,8 @@ local-data/
 /.idea/
 /.vscode/
 Thumbs.db
+
+# Private SQLite workspaces and portable backups
+*.sqlite
+*.sqlite-*
+*.sqlite.partial

@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import time
 from urllib.request import urlopen
 
+from workspace_fixtures import ledger_rows, fresh_example, fault_db
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -88,7 +89,7 @@ def add_channel(page, template, title, key, profiles):
     return page.locator('.mh-channel').filter(has_text=title).get_attribute("data-id")
 
 
-def prepare_grant(page, channel, purpose, scope, profile, count, reserve, total):
+def prepare_grant(page, channel, purpose, scope, profile, count, reserve, total, additional_profiles=()):
     mh(page, "tab", "grants")
     details = page.locator('.mh-content details').first
     if details.count() and details.get_attribute("open") is None:
@@ -97,11 +98,12 @@ def prepare_grant(page, channel, purpose, scope, profile, count, reserve, total)
     page.locator('select[name=purpose]').select_option(purpose)
     page.locator('input[name=calls]').fill(str(count))
     page.locator('input[name=total]').fill(str(total))
-    field = page.locator(".mh-rule").filter(has_text=profile)
-    for op in scope:
-        field.locator(f'input[name=scope][value="{op}"]').check()
-    field.locator("input[name=reserve]").fill(str(reserve))
-    route = field.get_attribute("data-binding")
+    for name in (profile, *additional_profiles):
+        field = page.locator(".mh-rule").filter(has_text=name)
+        for op in scope:
+            field.locator(f'input[name=scope][value="{op}"]').check()
+        field.locator("input[name=reserve]").fill(str(reserve))
+    route = page.locator(".mh-rule").filter(has_text=profile).get_attribute("data-binding")
     page.get_by_role("button", name="预览授权", exact=True).click()
     expect(page.get_by_text("本机最多预留",exact=False)).to_be_visible()
     expect(page.get_by_text("实际费用未知。",exact=False).first).to_be_visible()
@@ -163,7 +165,7 @@ def scan_storage(page):
 
 
 def ledger_summary(directory, expected_bindings, calls):
-    jobs = sorted((json.loads(path.read_text(encoding="utf-8")) for path in directory.glob("req_*.json")),
+    jobs = sorted(ledger_rows(directory),
                   key=lambda job: job["sequence"])
     assert [job["routeSnapshot"]["bindingId"] for job in jobs] == expected_bindings
     assert [job["purpose"] for job in jobs] == ["test","test","create","create","test"]
@@ -306,7 +308,17 @@ def exercise(browser, url, directory, width, height):
     confirm(page)
     page.keyboard.press("Escape")
     assert canvas_state(page)==before
-    page.locator("#model").select_option(test_binding)
+    expect(page.locator(f'#model option[value="{test_binding}"]')).to_have_count(0)
+    # A saved project can still refer to a route that now only has a test grant.
+    with page.expect_download() as downloaded:
+        click(page,"export")
+    saved=json.loads(Path(downloaded.value.path()).read_text(encoding="utf-8"))
+    saved["settings"]["workspace"]["model"]=test_binding
+    page.locator("#project-input").set_input_files({
+        "name":"saved-route.canvas.json","mimeType":"application/json","buffer":json.dumps(saved).encode()
+    })
+    expect(page.locator("#model")).to_have_value(test_binding)
+    expect(page.locator("#model option:checked")).to_contain_text("原渠道不可用")
     click(page,"run")
     expect(page.get_by_role("dialog",name="模型")).to_be_visible()
     assert len(call_log(page,url))==0
@@ -333,6 +345,9 @@ def exercise(browser, url, directory, width, height):
     expect(page.get_by_text("占用 2/2 次",exact=False)).to_be_visible()
     assert canvas_state(page)["canvas"]==before["canvas"]
 
+    text=prepare_grant(page,openai_channel,"create",["diagram"],"GPT-5.4 mini",1,"0.01","0.01")
+    confirm(page)
+    assert text==text_binding
     create_binding=prepare_grant(page,create_channel,"create",["image.edit"],"Seedream 5.0 Flash",1,"0.20","0.20")
     confirm(page)
     page.keyboard.press("Escape")
@@ -395,9 +410,6 @@ def exercise(browser, url, directory, width, height):
     expect(page.locator(".mh-budget-totals")).to_contain_text("未知")
     take(page,"usage-"+key)
 
-    text=prepare_grant(page,openai_channel,"create",["diagram"],"GPT-5.4 mini",1,"0.01","0.01")
-    confirm(page)
-    assert text==text_binding
     page.keyboard.press("Escape")
     click(page,"project-menu")
     click(page,"new-project")
@@ -440,13 +452,13 @@ def exercise(browser, url, directory, width, height):
     expect(page.get_by_text("Mock · 指令摘要",exact=True).first).to_be_visible(timeout=10000)
     assert len(call_log(page,url))==5
     scan_storage(page)
-    for path in directory.iterdir():
+    for path in directory.rglob("*"):
         if path.is_file():
             no_secret(path.read_bytes().decode("latin-1"))
     for message in console_messages:
         no_secret(message)
     if os.name == "nt":
-        acl=subprocess.run(["icacls",str(directory/"providers.enc")],check=True,capture_output=True).stdout
+        acl=subprocess.run(["icacls",str(directory/"data")],check=True,capture_output=True).stdout
         assert b"(F)" in acl and b"(I)" not in acl
     assert not errors and not unexpected and not offsite, (errors,unexpected,offsite)
     checked_responses+=scan_responses(pending_responses)

@@ -1,0 +1,155 @@
+{
+  "date": "2026-12-10",
+  "applicationCommit": "0e7241a",
+  "model": "Seedream 4.0",
+  "upstreamModel": "doubao-seedream-4-0-20260415",
+  "authorizedCalls": 20,
+  "submittedCalls": 16,
+  "actualChargeCNY": null,
+  "results": [
+    {
+      "case": "poster-boat",
+      "jobId": "req_355fe3c3-4521-4489-86b3-aeb757a9bbfa",
+      "providerRequestIdPresent": true,
+      "prompt": "白色的帆船",
+      "upstreamSha256": "a6881e7806b7d81fca176a23bbfdc0ec64e5c91173b4fe02de025d239c7c116e",
+      "finalReplayProtectedPixels": 892333,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "photo-natural",
+      "jobId": "req_900c5f6f-26ad-490f-8d6f-1283e9db2914",
+      "providerRequestIdPresent": true,
+      "prompt": "向右延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。延续已有场景，避免引入新的独立主体或文字。",
+      "upstreamSha256": "6ed89115662f3431f174cb39b342ec9d5dfe968f914cc902787e1dd30a569841",
+      "finalReplayProtectedPixels": 633600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "photo-text",
+      "jobId": "req_9395a822-ad43-4908-a3e0-728258e0a25c",
+      "providerRequestIdPresent": true,
+      "prompt": "在右侧新增空间的木墙前放置一盏暖白色圆形灯罩、细木支架的落地灯，灯身完整可见。保持照片的透视和自然日光。",
+      "upstreamSha256": "0f3ceb923fd3c71d3958df1fa7e5ac282f0c93b665bce8762afe9913e53b32db",
+      "finalReplayProtectedPixels": 633600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "poster-boat",
+      "jobId": "req_9ca742b8-faa6-4ec5-8c22-8e38a24452a4",
+      "providerRequestIdPresent": true,
+      "prompt": "白色的帆船",
+      "upstreamSha256": "5859c6db362f9ad71f45acbfae2d84e13c3b9824080d0c3100dd5fbabce512d6",
+      "finalReplayProtectedPixels": 892333,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "photo-natural",
+      "jobId": "req_2bb96ec5-de2a-4cda-9a62-4f898cc39fc7",
+      "providerRequestIdPresent": true,
+      "prompt": "向右延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。延续已有场景，避免引入新的独立主体或文字。",
+      "upstreamSha256": "781ada47e5308d031179dac76a69f861e2847baeded3e9eb91637c49df2c6f24",
+      "finalReplayProtectedPixels": 633600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "photo-text",
+      "jobId": "req_83afaade-f139-48e8-8f75-274e6f39afa7",
+      "providerRequestIdPresent": true,
+      "prompt": "在右侧新增空间的木墙前放置一盏暖白色圆形灯罩、细木支架的落地灯，灯身完整可见。保持照片的透视和自然日光。",
+      "upstreamSha256": "edfa2207280e1d0ad29aa9c66547bcd17beefbcc5cb52f3f9b9ab2ecdd817f96",
+      "finalReplayProtectedPixels": 633600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "poster-user-paths",
+      "jobId": "req_7b2d8339-9bad-479d-be64-f846957f9429",
+      "providerRequestIdPresent": true,
+      "prompt": "白色的帆船",
+      "upstreamSha256": "8fcd8fea9cc590b8ac2aafc642195413c4bc49a2ec359890034691eb02026efe",
+      "finalReplayProtectedPixels": 900596,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "poster-sketch",
+      "jobId": "req_e8203393-5d27-4d6a-a246-db66e3d1920a",
+      "providerRequestIdPresent": true,
+      "prompt": "向右延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。将草图按其位置、比例与轮廓细化为符合原画风格的内容。",
+      "upstreamSha256": "47e746141de7c74da311ef0bd0c638dfaf549346978d5ca2b1f0e5eb5d76f4ba",
+      "finalReplayProtectedPixels": 921600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "photo-bottom",
+      "jobId": "req_da3e7620-83db-45e9-827c-6fb3ea952958",
+      "providerRequestIdPresent": true,
+      "prompt": "向下延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。延续已有场景，避免引入新的独立主体或文字。",
+      "upstreamSha256": "1fa4da1249333741655810875fc3b732a1bb8c48f13dea9b1d7761a19a042261",
+      "finalReplayProtectedPixels": 633600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "photo-left-text",
+      "jobId": "req_24035a5b-7cfd-482f-95c7-a3df58601a43",
+      "providerRequestIdPresent": true,
+      "prompt": "在左侧新增区域延续室外海岸，保留室内窗框的透视。",
+      "upstreamSha256": "96b5ea2e58d4b275cc5a0ad833a0d48dcd060c4b3e11276e4c1d88c7cd1584dd",
+      "finalReplayProtectedPixels": 633600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "poster-top-ticket",
+      "jobId": "req_4ed691f8-bef2-411d-aeef-aa18a0bc7d3d",
+      "providerRequestIdPresent": true,
+      "prompt": "在框内放一张亮黄色的无字入场券，两端有票根的缺口，保持海报的平面风格",
+      "upstreamSha256": "9272f0a7113f55890e31e3fa0aa0f8fff405c50391eda422bedb910f3c0ea9a8",
+      "finalReplayProtectedPixels": 921600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "photo-left-balloon",
+      "jobId": "req_71715f06-65aa-48e5-a24a-58f0efa6512b",
+      "providerRequestIdPresent": true,
+      "prompt": "一个红色的气球",
+      "upstreamSha256": "018d5397b5b1c368a732cfe855334e10cfa2473596a5ec869b09fe149819bb7c",
+      "finalReplayProtectedPixels": 633600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "poster-top-ticket-b",
+      "jobId": "req_2388d074-4ce3-4fe6-8775-81d7cf6b54dc",
+      "providerRequestIdPresent": true,
+      "prompt": "在框内放一张亮黄色的无字入场券，两端有票根的缺口，保持海报的平面风格。在图1中完成。图2的黑框是排版坐标，最终图中用完整主体替换标记。主体的四边均须落在标记范围之内，留出窄边，保持与草图相同大小；框外接回图1的底色与图案，清除辅助框和底板。",
+      "upstreamSha256": "bdf3231094f8e5eb3e8c5e8bc00804bef5b17826c6e370ddf69a06b7dc04c879",
+      "finalReplayProtectedPixels": 921600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "poster-text-boat",
+      "jobId": "req_49bd96ae-0d3f-4cb3-b50e-e5d16b871a83",
+      "providerRequestIdPresent": true,
+      "prompt": "白色的帆船",
+      "upstreamSha256": "5d0a6a8f2bd7e316c8f86b045872b91212c8dabd8197379f34044be38e5ec5c9",
+      "finalReplayProtectedPixels": 921600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "poster-top-ticket",
+      "jobId": "req_4f5212c7-fbf4-4a39-892e-1f4a52943e97",
+      "providerRequestIdPresent": true,
+      "prompt": "在框内放一张亮黄色的无字入场券，两端有票根的缺口，保持海报的平面风格",
+      "upstreamSha256": "de28d40cc214f6e016598fc79c15c7f4711df334dfd5cbb619b9b475a6f6f5a5",
+      "finalReplayProtectedPixels": 921600,
+      "finalReplayProtectedChanges": 0
+    },
+    {
+      "case": "photo-bottom",
+      "jobId": "req_7fdec00f-26e6-4cf1-a2ca-8f947c11d512",
+      "providerRequestIdPresent": true,
+      "prompt": "向下延续原图的背景、透视和光线，填满新增区域，让边缘自然衔接。延续已有场景，避免引入新的独立主体或文字。",
+      "upstreamSha256": "c7d75b830b8695588cd5cfed820b917d3e5dd87d4d9770640704fb52a2f7e8b5",
+      "finalReplayProtectedPixels": 633600,
+      "finalReplayProtectedChanges": 0
+    }
+  ]
+}

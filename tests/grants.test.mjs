@@ -120,8 +120,11 @@ test('A16 legacy ceilings apply cumulatively across aliases, with an explicit ze
   const {models:[route]}=await addChannel(send,channelInput());
   const grant=(await issue(send,grantInput([route]))).body;
   const {routeRevision,grantId,...base}=jobFor(route,grant);
+  const limits = async () => (await loadCatalog(send)).models.find(item=>item.id===route.id).candidateLimits;
+  assert.deepEqual(await limits(),{grantCalls:1,grantMicros:500000,profileCalls:1,gatewayCalls:3});
   const legacy={...base,model:'openai-text',approved:true};
   assert.equal((await call('POST','/api/jobs',legacy)).status,202);
+  assert.deepEqual(await limits(),{grantCalls:1,grantMicros:500000,profileCalls:0,gatewayCalls:2});
   assert.equal((await send('POST','/api/jobs',jobFor(route,grant))).status,429);
   assert.equal(count,1);
   assert.equal((await loadCatalog(send)).grants[0].usedCalls,0);

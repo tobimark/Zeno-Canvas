@@ -56,15 +56,19 @@ function modelEditor({row,index,template,draft,desc,isDefault}) {
   const preset = template.presets.find(item => item.id === row.profileId);
   const candidate = template.id !== 'compatible' && preset.upstreamModel !== row.upstreamModel;
   const available = row.id && draft.configured && draft.enabled && row.enabled && !candidate;
+  const canChoose = available && desc?.ready;
+  const canEnable = available && desc?.blockedReason === '请先启用画布调用';
+  const availability = candidate ? '候选型号' : canChoose ? (isDefault ? '新项目默认' : '可在画布使用') :
+    canEnable ? '尚未启用' : desc?.blockedReason;
   const checks = desc?.recentChecks || [];
   return `<article class="mh-binding">
     <div class="mh-model-head">
       <div class="mh-model-name"><strong>${e(row.label)}</strong>
         <small>${e(preset.operations.map(op => operationLabels[op]).join(' / '))} · ${preset.references} 张参考图</small></div>
       <div class="mh-model-actions">
-        ${available ? button('choose','在画布使用',row.id,false,desc?.ready ? 'secondary' : 'primary') : ''}
-        <small>${candidate ? '候选型号' : isDefault ? '新项目默认' : desc?.ready ? '可在画布使用' :
-          available && desc?.blockedReason !== '请先启用画布调用' ? e(desc?.blockedReason) : ''}</small>
+        ${canChoose ? button('choose','在画布选用',row.id) : ''}
+        ${canEnable ? button('choose','启用并选用',row.id,false,'primary') : ''}
+        <small>${e(availability)}</small>
       </div>
     </div>
     <details class="mh-model-options" ${row.id ? `data-mh-section="model-${e(row.id)}"` : 'open'}><summary>模型选项</summary>

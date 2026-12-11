@@ -31,8 +31,25 @@ with TemporaryDirectory() as tmp, gateway(tmp,delay_ms=1200) as url, sync_playwr
     expect(page.locator('#batch-budget')).to_contain_text('CNY 0.4')
     expect(page.locator('#batch-budget')).to_contain_text('USD 0.2')
     page.screenshot(path=str(out/'candidates.png'))
+    def reduce_gateway_limit(route):
+        response=route.fetch()
+        models=response.json()
+        for model in models:
+            if model.get('candidateLimits'):
+                model['candidateLimits']['gatewayCalls']=2
+        route.fulfill(response=response,json=models)
+    page.route('**/api/models',reduce_gateway_limit)
     page.locator('#batch-start').click()
-    expect(page.locator('.job-row .success')).to_have_count(3,timeout=30000)
+    expect(page.locator('#batch-budget')).to_contain_text('超过网关')
+    assert not page.request.get(url+'/fixture-calls').json()
+    page.unroute('**/api/models',reduce_gateway_limit)
+    page.locator('#batch-start').click()
+    try:
+        expect(page.locator('.job-row .success')).to_have_count(3,timeout=30000)
+    except AssertionError:
+        print("Candidate status", page.locator('#batch-budget,#toast,.job-row,#job-progress').all_text_contents())
+        print("Fixture calls", len(page.request.get(url+'/fixture-calls').json()), "Page errors", errors)
+        raise
     expect(page.locator('.object-label').filter(has_text='Fixture')).to_have_count(3)
     expect(page.locator('#save-state')).to_contain_text('本地保存')
     with page.expect_download() as downloaded: click(page,'export')
@@ -46,6 +63,23 @@ with TemporaryDirectory() as tmp, gateway(tmp,delay_ms=1200) as url, sync_playwr
     page.screenshot(path=str(out/'candidates-result.png'))
     page.locator('[data-pick-candidate="1"]').click()
     expect(page.locator('.canvas-object.selected .object-label')).to_contain_text('方案 2')
+    open_models(page)
+    shared=add_channel(page,'ark','共享额度',FIXTURE_KEYS[0],['seedream-4','seedream'])
+    prepare_grant(page,shared,'create',['image.edit'],'Seedream 4.0',3,'0.20','0.30',
+                  additional_profiles=('Seedream 5.0 Flash',))
+    confirm(page)
+    page.keyboard.press('Escape')
+    page.locator('#explore-candidates').click()
+    shared_picks=page.locator('.batch-option').filter(has_text='共享额度').locator('select')
+    expect(shared_picks).to_have_count(2)
+    for picker in shared_picks.all():
+        picker.select_option('1')
+    expect(page.locator('#batch-start')).to_be_disabled()
+    expect(page.locator('#batch-budget')).to_contain_text('共享授权')
+    expect(page.locator('#batch-budget')).to_contain_text('CNY 0.3，本次需预留 CNY 0.4')
+    expect(page.locator('#toast')).to_be_hidden()
+    page.screenshot(path=str(out/'shared-budget.png'))
+    assert len(page.request.get(url+'/fixture-calls').json())==3
     assert not errors,errors
-    print('Two channels, three independent requests, original source, mixed currencies and job provenance passed')
+    print('Three fixture requests completed. Shared and stale budgets blocked before admission. No real provider calls.')
     browser.close()

@@ -10,7 +10,8 @@ import {compositePixels, inspectPixels} from '../src/precision.js';
 import {fitTransport} from '../src/remote.js';
 import {mapUpstream, paidProviders, validateNodes} from '../backend/adapters.mjs';
 import {createGateway} from '../backend/gateway.mjs';
-import {buildOperationPlan,providerPrompt,resolveOperation} from '../src/operation.js';
+import {buildOperationPlan,providerAnnotations,providerPrompt,resolveOperation} from '../src/operation.js';
+import {sketchEditAreas} from '../src/outpaint.js';
 
 const env = {ARK_API_KEY:'fixture-placeholder',OPENAI_API_KEY:'fixture-placeholder',ZENO_MAX_PAID_CALLS:'3',
   ZENO_OPENAI_RESERVE_USD:'.25', ZENO_TEXT_RESERVE_USD:'.02'};
@@ -47,6 +48,23 @@ test('archived versions remain available after canvas deletion, with safe size-c
   assert.throws(() => validateProject(project), /无效图片/);
 });
 
+test('outpaint source links never align opposite expansions for pixel merges', () => {
+  const project = demoProject();
+  const original = project.objects.find(object => object.id === 'source');
+  const left = {...original,id:'expanded-left',sourceId:original.id,outpaintInputId:'input-left',pixelWidth:1200};
+  const right = {...left,id:'expanded-right',outpaintInputId:'input-right'};
+  const edit = {...left,id:'expanded-left-edit',sourceId:left.id};
+  delete edit.outpaintInputId;
+  const draft = {...left,id:'prepared-draft',outpaintAreaId:'strip'};
+  delete draft.outpaintInputId;
+  rememberVersion(project,{...draft,id:'input-left',outpaintInput:true});
+  rememberVersion(project,{...draft,id:'input-right',outpaintInput:true});
+  project.objects.push(left,right,edit,draft);
+  assert.deepEqual(mergeOptions(project,left).map(object=>object.id),['expanded-left-edit']);
+  assert.deepEqual(mergeOptions(project,right),[]);
+  assert.deepEqual(mergeOptions(project,draft),[]);
+});
+
 test('OpenAI contract uses source first and multipart alpha mask, Seedream uses single-output reference JSON', () => {
   const edit = {...base,operation:'image.edit',transportSize:[1024,1024],bindings:[{region:[.1,.2,.3,.4],intent:'Warm the chair'}]};
   const mapped = mapUpstream({...edit,model:'openai'},providers.openai,[png,png],png);
@@ -80,6 +98,67 @@ test('Seedream 4.0 uses the activated revision and one output with prompt-guided
   assert.match(edited.body.prompt,/相对边界.*Warm the chair/);
   assert.doesNotMatch(edited.body.prompt,/<bbox>|<point>/);
   assert.equal(edited.body.mask,undefined);
+});
+
+const poster={id:'poster',kind:'image',title:'海报',pixelWidth:1600,pixelHeight:720};
+const guideModel={id:'m-test-seedream',profileId:'seedream-4',references:3,operations:['image.edit']};
+const sketchRequest={...base,model:guideModel.id,sourceId:poster.id,operation:'image.edit',prompt:'一艘白色的帆船',
+  annotations:[{id:'strip',type:'rect',role:'edit',x:.8,y:0,w:.2,h:1,intent:'延续背景'}],context:[poster],referenceIds:[],
+  canvasGuide:{regionId:'strip',coordinateSpace:'image',separate:true,paths:[[{x:.58,y:.25},{x:.94,y:.75}]],count:1}};
+
+test('separate outpaint guide is the last ordinary v1 image and retains every user reference slot', () => {
+  const refs=['material','outpaint-guide-'+base.id];
+  const request={...sketchRequest,referenceIds:refs,
+    annotations:[{...sketchRequest.annotations[0],referenceIds:refs}],
+    context:[poster,...refs.map(id=>({id,kind:'image',title:id}))]};
+  for (const profileId of ['seedream-4','seedream']) {
+    const model={...guideModel,profileId};
+    const plan=buildOperationPlan(request,model,poster);
+    assert.equal(plan.error,null);
+    const {canvasGuide,outpaintGuideReference,...wire}=plan.request;
+    assert.equal(canvasGuide,request.canvasGuide);
+    assert.ok(outpaintGuideReference && !refs.includes(outpaintGuideReference));
+    assert.deepEqual(wire.referenceIds,[...refs,outpaintGuideReference]);
+    assert.deepEqual(wire.plan.bindings[0].referenceSlots,[2,3]);
+    assert.equal(wire.context.find(item=>item.id===outpaintGuideReference).kind,'image');
+    assert.equal(wire.prompt,request.prompt);
+    assert.deepEqual(buildOperationPlan(plan.request,model,poster),plan);
+    // The existing v1 gateway sees the ordinary references and note, without any UI-only fields.
+    const gatewayPlan=buildOperationPlan(wire,model,poster);
+    assert.equal(gatewayPlan.error,null);
+    assert.equal(gatewayPlan.providerPrompt,plan.providerPrompt);
+    const inputs=[Buffer.from('source'),Buffer.from('material'),Buffer.from('reference'),Buffer.from('guide')];
+    const mapped=mapUpstream({...wire,bindings:wire.plan.bindings}, {...providers[profileId],profileId},inputs);
+    assert.deepEqual(mapped.body.image,inputs.map(bytes=>'data:image/png;base64,'+bytes.toString('base64')));
+    assert.equal(mapped.body.prompt,plan.providerPrompt);
+    assert.match(mapped.body.prompt,/图4与图1同尺寸/);
+    assert.match(mapped.body.prompt,/从左往右位于画幅的58%至94%，从上往下位于30%至70%/);
+    assert.match(mapped.body.prompt,/完整剪影.*颜色或材质/);
+    assert.match(mapped.body.prompt,/参考图 2、3/);
+  }
+});
+
+test('the single-image sketch path remains available for old requests and constrained providers', () => {
+  const notes=Array.from({length:28},(_,i)=>({id:'note-'+i,kind:'note',title:'笔记'}));
+  const longNotes=[2000,2000,2000,1250].map((n,i)=>({...notes[i],text:'画'.repeat(n)}));
+  const crowded={...sketchRequest,context:[poster,...longNotes]};
+  for (const [request,model] of [
+    [{...sketchRequest,canvasGuide:{...sketchRequest.canvasGuide,separate:undefined}},guideModel],
+    [{...sketchRequest,referenceIds:['one','two','three']},guideModel],
+    [{...sketchRequest,context:[poster,...notes]},guideModel],
+    [crowded,guideModel],
+    [sketchRequest,{...guideModel,profileId:'compatible-edit'}],
+  ]) {
+    const plan=buildOperationPlan(request,model,poster);
+    assert.equal(plan.error,null);
+    assert.equal(plan.request.outpaintGuideReference,undefined);
+    assert.deepEqual(plan.request.referenceIds,request.referenceIds);
+    assert.deepEqual(plan.request.context,request.context);
+    assert.doesNotMatch(plan.providerPrompt,/扩画草图说明/);
+  }
+  const single=buildOperationPlan(sketchRequest,guideModel,poster);
+  assert.equal(single.request.referenceIds.length,1);
+  assert.match(single.providerPrompt,/图2与图1同尺寸/);
 });
 
 test('structured canvas output rejects unexpected operations and accepts editable nodes', () => {
@@ -225,4 +304,45 @@ test('one operation plan preserves binding text and rejects unsupported scope be
   assert.equal(resolveOperation('auto',model.id,source),'image.edit');
   assert.equal(resolveOperation('image.generate',model.id,source),'image.generate');
   assert.match(buildOperationPlan({...request,annotations:[]},model,source).error,/明确切换/);
+});
+
+test('full-image outpaint keeps precise local masks and a compact recomputable provider plan', () => {
+  const source={id:'source',kind:'image',title:'Poster',pixelWidth:1600,pixelHeight:720};
+  const model={id:'fixture-image',operations:['image.edit'],references:0};
+  const strip={type:'rect',role:'edit',x:.8,y:0,w:.2,h:1,intent:'延续原图'};
+  const paths=Array.from({length:24},(_,i)=>[{x:.3,y:.1+i*.02},{x:.85,y:.1+i*.02}]);
+  const local=[strip,...sketchEditAreas(paths,strip,1600,720)];
+  assert.equal(local.length,25);
+  assert.equal(sketchEditAreas([[{x:.9,y:.6}]],strip,1600,720).length,0);
+  const request={...base,model:model.id,operation:'image.edit',sourceId:source.id,context:[source],
+    annotations:local,referenceIds:[]};
+  const plan=buildOperationPlan(request,model,source);
+  const wire=providerAnnotations(local,1600,720);
+  const gateway=buildOperationPlan({...request,annotations:wire},model,source);
+  assert.equal(plan.error,null);
+  assert.equal(gateway.error,null);
+  assert.equal(wire.length,2);
+  assert.equal(plan.request.annotations.length,25);
+  assert.deepEqual(plan.request.plan,gateway.request.plan);
+  assert.ok(wire[1].x<.3 && wire[1].x+wire[1].w>.85);
+});
+
+test('outpaint closes small freehand gaps on the sail and hull while keeping open strokes narrow', () => {
+  const width=1600, height=720, strip={x:.8,y:0,w:.2,h:1};
+  const masksFor = coords => {
+    const path = coords.map(([x,y])=>({x:x/width,y:y/height}));
+    return sketchEditAreas([path],strip,width,height);
+  };
+  const sail=[[1348,130],[1175,360],[1520,308],[1362,140]];
+  const hull=[[1366,530],[1120,574],[1200,667],[1560,610],[1541,492],[1339,543]];
+  for (const outline of [sail,hull]) {
+    const masks=masksFor(outline);
+    assert.deepEqual(masks.map(area=>area.type),['brush','lasso']);
+    assert.deepEqual(masks[1].points,outline.map(([x,y])=>[x/width,y/height]));
+  }
+  for (const open of [
+    [[1300,200],[1250,220],[1100,300],[1340,240]], // open angle
+    [[1300,200],[1200,300],[1100,400],[1308,209]], // retraced line
+    [[1300,200],[1100,200],[1100,220],[1300,220]], // narrow U
+  ]) assert.deepEqual(masksFor(open).map(area=>area.type),['brush']);
 });

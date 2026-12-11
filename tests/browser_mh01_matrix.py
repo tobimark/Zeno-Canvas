@@ -11,7 +11,7 @@ from urllib.request import build_opener, ProxyHandler
 
 
 GROUPS={
-    "local":["smoke","alpha","reliability","integrity","performance"],
+    "local":["smoke","design","alpha","reliability","integrity","performance"],
     "fixture":["gateway","reliability","integrity","release","evolution","game_prop"],
     "extension":["integrity"],
 }
@@ -19,7 +19,7 @@ OUT=Path(os.environ.get("ZENO_MH01_MATRIX_OUTPUT","test-results/mh01-r1/matrix")
 fetch=build_opener(ProxyHandler({})).open
 
 
-def execute(name,mode):
+def execute(name,mode,output=OUT):
     env={key:value for key,value in os.environ.items()
          if not key.startswith(("ZENO_","ARK_","OPENAI_","CANVAS_URL"))}
     with socket.socket() as sock:
@@ -33,6 +33,9 @@ def execute(name,mode):
     with TemporaryDirectory(dir="test-results") as directory:
         folder=Path(directory).resolve()
         env["ZENO_FIXTURE_DIRECTORY"]=str(folder/"data")
+        env["ZENO_DATA_DIR"]=str(folder/"workspace")
+        (folder/"fault-fixture").touch()
+        env["ZENO_DISPOSABLE_MARKER"]=str(folder/"fault-fixture")
         for variable in ["ZENO_R1_OUTPUT","ZENO_R2_OUTPUT","ZENO_PERFORMANCE_OUTPUT","ZENO_SCREENSHOTS"]:
             env[variable]=str(folder/"results")
         script={"local":"server.mjs","fixture":"tests/fixture-server.mjs","extension":"tests/fixture-extension.mjs"}[mode]
@@ -54,7 +57,7 @@ def execute(name,mode):
                 raise TimeoutError(key)
             started=time.monotonic()
             result=subprocess.run([sys.executable,"tests/browser_"+name+".py"],env=env,capture_output=True,timeout=240)
-            (OUT/(key+".txt")).write_bytes(result.stdout+result.stderr)
+            (output/(key+".txt")).write_bytes(result.stdout+result.stderr)
             print(key,result.returncode,flush=True)
             return {"test":key,"exit":result.returncode,"seconds":round(time.monotonic()-started,2)}
         finally:

@@ -1,6 +1,8 @@
 import {emptyProject} from './model.js';
 import {addAsset} from './assets.js';
 import {pngBlob} from './precision.js';
+import {loadImage} from './visual.js';
+import {caseProof,studySheet} from './case-art.js';
 
 const tau=Math.PI*2;
 const ink='#111516', paper='#f4f2e7';
@@ -91,38 +93,79 @@ function display(c,t){
   lettering(c,'RIVERSIDE     /     滨江公园  2 号草坪',62,659,28,paper,600);
 }
 
-export const scenes=[
-  {id:'poster',name:'形态之间 · 展览海报',size:[960,1280],paint:poster,count:1,
-    prompt:'只将选区中的蓝色改为暖紫，保留线条节奏与纸张质感。',context:'保留标题、日期、展馆信息和版式。',area:[.08,.29,.84,.56],lock:[.05,.17,.9,.09]},
-  {id:'exit',name:'安全出口 · 循环示意',size:[960,540],paint:exit,count:16,
-    prompt:'让人物保持向右奔跑，背景和箭头位置固定，首尾动作衔接。',context:'绿底白色符号。动画创作示例，不作为合规标牌。',area:[.14,.18,.33,.56],lock:[.52,.18,.44,.55]},
-  {id:'display',name:'晚风市集 · 横屏海报',size:[1280,720],paint:display,count:24,
-    prompt:'保留文字和太阳，让水面波纹缓慢流动。',context:'保持 16:9 横屏构图，远距离可读。',area:[.45,.57,.55,.43],lock:[.46,.2,.48,.39]},
+export const examples=[
+  {id:'room',name:'午后居所',format:'空间提案',deliverable:'材质提案封面',lesson:'沙发布料校样',hint:'从松枝、陶器里取色，为一间午后的客厅做面料提案。',size:[960,660],image:'assets/sunlit-room.jpg',
+    steps:[
+      ['取材','从一张静物照定色','松枝定下暗部，陶器定下米白。把这张照片放进显式引用，让后面的布料选择有据可依。'],
+      ['构图','先给照片留位置','封面只留一个大图位。刊名在上，面料色样在下，读者的目光先落到沙发上。'],
+      ['校样','只动沙发布面','在沙发上叠一层暖色，观察扶手边缘的过渡。运行后打开对照，检查窗外光线有没有变化。'],
+      ['交付','编成材质提案封面','样张使用预置的象牙白方案。完成校样后，可用自己的版本重新排版，导出带刊名与色样的 PNG。']],
+    prompt:'把圈选的沙发布料调成暖色，保留木墙和窗外光线。',context:'留意沙发选区的边缘，以及窗外未选中的背景。',area:[.19,.54,.74,.30],areaType:'ellipse',lock:[.01,.04,.16,.68]},
+  {id:'poster',name:'形态之间',format:'展览视觉',deliverable:'展览入场券',lesson:'主视觉色彩校样',hint:'让同一个雕塑图形在竖版海报和横向入场券上都能被认出来。',size:[960,1280],paint:poster,
+    steps:[
+      ['取色','确定展览识别色','朱橙和钴蓝区分雕塑的两个面，炭黑留给展讯。把色板作为参考图。'],
+      ['构图','用椭圆叠出体积','线稿先确定雕塑的弧度。上下留给展名和日期，中段可以独立取景，方便移植到票面。'],
+      ['校样','试色时保护展名','在主视觉中段试暖色，锁定标题。对照原图，确认细线仍清楚，展览信息完整。'],
+      ['交付','从海报提取票面','裁取中央雕塑放在左半张票，右半张留给展名、日期与入场信息。可从当前校样导出新票面。']],
+    prompt:'给中间的图形叠一层暖色，保留线条、标题和日期。',context:'绿色框标出编辑范围，蓝紫色框保护展览标题。',area:[.08,.29,.84,.56],lock:[.03,.03,.94,.22]},
+  {id:'market',name:'晚风市集',format:'动态导视',deliverable:'市集横屏',lesson:'水纹保护校样',hint:'给滨江市集设计一块远看能读、近看有水波流动的入口屏。',size:[1280,720],paint:display,
+    steps:[
+      ['取色','建立夜场对比','用深蓝表示水岸，橙色作为落日，米白保证文字对比。引用色板，统一入口屏的配色。'],
+      ['构图','把阅读区留在左侧','先定大字、太阳和水平线的位置。让动势集中在右半屏，时间和地点始终容易找到。'],
+      ['校样','让水纹绕过落日','编辑区覆盖水面，与落日重叠处由椭圆保护区锁定。对照像素差异，检查太阳边缘。'],
+      ['交付','把静帧送上入口屏','导出自己的横屏静帧，或打开预置的 24 帧水波循环，在时间轴里调速并导出 GIF、帧序列或 WebM。']],
+    prompt:'给右下角水纹加一点暖色，保留太阳和左侧文字。',context:'水纹是编辑区。与太阳重叠的部分优先保护。',area:[.45,.57,.55,.43],lock:[694/1280,165/720,468/1280,468/720],lockType:'ellipse'},
+];
+
+// Older project files use these scene IDs to reconstruct their original timeline.
+export const motionScenes=[
+  {id:'exit',size:[960,540],paint:exit,count:16},
+  {id:'display',size:[1280,720],paint:display,count:24},
 ];
 
 export function sceneCanvas(scene,index=0,scale=1){
   const canvas=document.createElement('canvas');
   canvas.width=scene.size[0]*scale;canvas.height=scene.size[1]*scale;
   const c=canvas.getContext('2d');
-  c.scale(scale,scale);scene.paint(c,tau*index/scene.count);
+  c.scale(scale,scale);scene.paint(c,tau*index/(scene.count||1));
   return canvas;
 }
 
+export async function coverArt(scene){
+  const image=scene.image?await loadImage('assets/sunlit-ivory.jpg'):sceneCanvas(scene);
+  return caseProof(scene.id,image);
+}
+export function sceneRegions(scene){
+  const region=(role,[x,y,w,h],type='rect')=>({id:'scene_'+role,type,role,x,y,w,h});
+  return [region('edit',scene.area,scene.areaType),region('protect',scene.lock,scene.lockType)];
+}
 export async function makeScene(scene){
   const p=emptyProject();
   p.name=scene.name;
   const [pixelWidth,pixelHeight]=scene.size;
-  const width=scene.count===1?334:620;
-  const height=width*pixelHeight/pixelWidth;
-  const region=(role,[x,y,w,h])=>({id:'scene_'+role,type:'rect',role,x,y,w,h});
-  const {src}=await addAsset(await pngBlob(sceneCanvas(scene)));
-  p.objects.push({id:'scene_art',title:scene.name,kind:'image',src,pixelWidth,pixelHeight,
-    x:0,y:0,w:width,h:height,demo:true,annotations:[region('edit',scene.area),region('protect',scene.lock)]});
-  p.objects.push({id:'brief',kind:'note',title:scene.count>1?'动态设计 · '+scene.count+' 帧':'海报修订',
-    text:scene.context+'\n\n'+(scene.count>1?'打开「动画与视频」预览循环或导出帧序列。':'用下方指令试改，再从检查面板对照两个版本。'),
-    x:width+30,y:0,w:250,h:175});
-  p.settings={...p.settings,scene:scene.id,creativeContext:scene.context,
-    workspace:{activeSource:'scene_art',expanded:true,mode:'auto',prompt:scene.prompt,model:'mock'}};
+  async function asset(canvas){
+    return {src:(await addAsset(await pngBlob(canvas))).src,pixelWidth:canvas.width,pixelHeight:canvas.height};
+  }
+  const art=scene.image?{src:scene.image,pixelWidth,pixelHeight}:await asset(sceneCanvas(scene));
+  const reference=scene.id==='room'?{src:'assets/sunlit-pine.jpg',pixelWidth:960,pixelHeight:660}:await asset(studySheet(scene.id));
+  const stages=[
+    ['scene_ref',reference],['scene_draft',await asset(studySheet(scene.id,true))],
+    ['scene_art',art],['scene_proof',await asset(await coverArt(scene))],
+  ];
+  let x=0;
+  for(const [i,[id,image]] of stages.entries()){
+    const [phase,title,body]=scene.steps[i];
+    const w=i===2&&pixelHeight>pixelWidth?228:306;
+    const h=w*image.pixelHeight/image.pixelWidth;
+    const parent='frame_'+id;
+    const annotations=id==='scene_art'?sceneRegions(scene):[];
+    p.objects.push({id:parent,kind:'frame',x,y:0,w,h:h+192,title:phase},
+      {id,parent,kind:'image',title:i===3?'预置样张 · '+scene.deliverable:title,demo:true,x,y:0,w,h,...image,annotations},
+      {id:id+'_notes',parent,kind:'text',x,y:h+44,w,h:148,title:phase+'笔记',text:body});
+    x+=w+42;
+  }
+  p.settings={...p.settings,scene:scene.id,caseStudy:1,exampleGuide:true,creativeContext:scene.context,
+    workspace:{activeSource:'scene_art',explicitRefs:['scene_ref'],expanded:true,mode:'auto',prompt:scene.prompt,model:'mock'}};
   return p;
 }
 export async function sceneFrames(scene){

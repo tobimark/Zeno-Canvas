@@ -1,31 +1,102 @@
-import {scenes,sceneCanvas,makeScene} from './scenes.js';
+import {examples,sceneCanvas,makeScene,coverArt,sceneRegions} from './scenes.js';
+import {caseProof,studySheet} from './case-art.js';
+import {loadImage,drawAnnotations} from './visual.js';
 import {orderedVersions} from './edit-stack.js';
 import {bounds} from './model.js';
 import {pngBlob} from './precision.js';
 
 export function showScenes({openModal,newProject,toast}){
-  if(!openModal('创作示例','<div class="scene-grid"></div><p class="muted">打开示例会创建独立副本。海报与动画均在本地绘制，编辑默认使用本地模拟。</p>',true))return;
+  if(!openModal('创作示例','<p class="scene-intro">从参考与构图看到校样和交付。选一件作品，翻阅制作过程，或打开独立画布动手改一版。</p><div class="scene-grid"></div>',true))return;
   const grid=document.querySelector('.scene-grid');
-  for(const scene of scenes){
+  for(const scene of examples){
     const button=document.createElement('button');
     button.type='button';button.dataset.scene=scene.id;
-    button.innerHTML='<strong>'+scene.name+'</strong><span>'+scene.size.join(' × ')+'  ·  '+
-      (scene.count>1?scene.count+' 帧循环':'静态海报')+'</span>';
+    button.innerHTML='<small>'+scene.format+'</small><strong>'+scene.name+'</strong><span>'+scene.hint+'</span><b class="scene-open">查看制作过程 →</b>';
     const art=document.createElement('div');
-    art.className='scene-art';
-    art.append(sceneCanvas(scene,0,.5));
+    art.className='scene-art cover-'+scene.id;
+    coverArt(scene).then(canvas=>art.append(canvas)).catch(error=>toast(error.message));
     button.prepend(art);
-    button.onclick=async()=>{
-      if(grid.inert)return;
-      grid.inert=true;
-      try{
-        const project=await makeScene(scene);
-        if(grid.isConnected)await newProject(project);
-      }catch(error){toast(error.message);}
-      finally{grid.inert=false;}
-    };
+    button.onclick=()=>showCase({scene,openModal,toast,
+      back:()=>showScenes({openModal,newProject,toast}),
+      open:async host=>{const p=await makeScene(scene);if(host.isConnected)await newProject(p);}});
     grid.append(button);
   }
+}
+
+const stageIds=['scene_ref','scene_draft','scene_art','scene_proof'];
+
+async function stageVisual(scene,index,images,result){
+  if(index===3&&result)return caseProof(scene.id,await loadImage(result.src));
+  if(index===2){
+    const source=images?.get('scene_art');
+    const art=source?await loadImage(source.src):scene.image?await loadImage(scene.image):sceneCanvas(scene);
+    const canvas=document.createElement('canvas');
+    canvas.width=art.width;canvas.height=art.height;
+    const c=canvas.getContext('2d');
+    c.drawImage(art,0,0);
+    const marks=(source?.annotations||sceneRegions(scene)).map(a=>({...a,color:a.role==='protect'?'#a48bff':'#8de354'}));
+    drawAnnotations(c,marks,canvas.width,canvas.height);
+    return canvas;
+  }
+  if(images){
+    const obj=images.get(stageIds[index]);
+    if(obj)return loadImage(obj.src);
+  }
+  if(index===3)return coverArt(scene);
+  if(index===1)return studySheet(scene.id,true);
+  return scene.image?loadImage('assets/sunlit-pine.jpg'):studySheet(scene.id);
+}
+
+export function showCase({scene,openModal,toast,back,open,images,result,actions,related,initial=0}){
+  if(!openModal(scene.name,`<div class="case-reader"><figure><div class="case-stage"></div><figcaption></figcaption></figure>
+    <div class="case-story"><p class="case-format">${scene.format}</p><p class="case-brief">${scene.hint}</p>
+    <nav aria-label="制作步骤">${scene.steps.map(([phase],i)=>`<button type="button" data-step="${i}">${i+1}　${phase}</button>`).join('')}</nav>
+    <div class="case-copy" aria-live="polite"><h3></h3><p></p></div>
+    <div class="case-actions"><button type="button" class="primary-btn" data-case-action></button>
+    <button type="button" class="secondary-btn" data-case-extra hidden></button></div></div></div>`,true))return;
+  const host=document.querySelector('.case-reader'),stage=host.querySelector('.case-stage');
+  const main=host.querySelector('[data-case-action]'),extra=host.querySelector('[data-case-extra]');
+  let generation=0;
+  async function select(index){
+    const token=++generation;
+    const [phase,title,body]=scene.steps[index];
+    for(const button of host.querySelectorAll('[data-step]')){
+      button.setAttribute('aria-pressed',String(Number(button.dataset.step)===index));
+    }
+    host.querySelector('h3').textContent=title;
+    host.querySelector('.case-copy p').textContent=body;
+    host.querySelector('figcaption').textContent=index===3?(result?'排版来源 · '+result.title:'预置样张 · '+scene.deliverable):phase+'稿 · '+scene.name;
+    main.textContent=open?'打开独立工作画布':['核对引用素材','查看构图稿','预览编辑请求','下载这张 PNG'][index];
+    if(!open&&index===2&&result)main.textContent='对照校样与原图';
+    const extraAction=back?['返回作品列表',back]:related?.[index];
+    extra.hidden=!extraAction;
+    if(extraAction){
+      extra.textContent=extraAction[0];
+      extra.onclick=async()=>{try{await extraAction[1]();}catch(error){toast(error.message);}};
+    }
+    main.disabled=true;
+    stage.replaceChildren();
+    try{
+      const art=await stageVisual(scene,index,images,result);
+      if(token!==generation||!host.isConnected)return;
+      art.setAttribute('role','img');art.setAttribute('aria-label',title);
+      stage.append(art);
+      main.disabled=false;
+      main.onclick=async()=>{
+        main.disabled=true;
+        try{if(open)await open(host);else await actions[index](art);}
+        catch(error){toast(error.message);}
+        finally{if(token===generation)main.disabled=false;}
+      };
+    }catch(error){
+      if(token===generation&&host.isConnected)stage.textContent=error.message;
+    }
+  }
+  host.querySelector('nav').onclick=e=>{
+    const button=e.target.closest('[data-step]');
+    if(button)void select(Number(button.dataset.step));
+  };
+  void select(initial);
 }
 
 export function showLibrary({project,openModal,esc,closeModal,toggle,pick,refer,applyPrompt,sketch}){
@@ -36,7 +107,7 @@ export function showLibrary({project,openModal,esc,closeModal,toggle,pick,refer,
     <select aria-label="筛选素材"><option value="all">全部图像</option><option value="star">收藏</option><option value="result">创作结果</option></select>
     ${sketch?'<button class="secondary-btn" data-sketch>将所选草图转为参考图</button>':''}
     </div><div class="library-grid"></div><details class="library-prompts"><summary>指令模板</summary>
-    ${scenes.map(scene=>`<button class="menu-row" data-preset="${scene.id}">${scene.prompt}</button>`).join('')}</details>`,true))return;
+    ${examples.map(scene=>`<button class="menu-row" data-preset="${scene.id}">${scene.prompt}</button>`).join('')}</details>`,true))return;
   const tools=document.querySelector('.library-tools');
   const grid=document.querySelector('.library-grid');
   const input=tools.querySelector('input'),filter=tools.querySelector('select');
@@ -75,7 +146,7 @@ export function showLibrary({project,openModal,esc,closeModal,toggle,pick,refer,
   input.oninput=filter.onchange=()=>{limit=36;refresh();};
   tools.querySelector('[data-sketch]')?.addEventListener('click',()=>{closeModal();sketch();});
   document.querySelector('.library-prompts').onclick=event=>{
-    const scene=scenes.find(item=>item.id===event.target.dataset.preset);
+    const scene=examples.find(item=>item.id===event.target.dataset.preset);
     if(scene){closeModal();applyPrompt(scene.prompt);}
   };
   refresh();input.focus();

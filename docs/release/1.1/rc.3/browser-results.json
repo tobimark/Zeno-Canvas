@@ -1,0 +1,206 @@
+{
+  "version": "1.1.0-rc.3",
+  "date": "2026-12-11",
+  "applicationCommit": "3a7cc3f",
+  "platform": "Windows",
+  "node": "22.22.2",
+  "python": "3.12.1",
+  "chrome": "158.0.8127.38",
+  "edge": "158.0.4370.61",
+  "checkedJavaScriptModules": 84,
+  "nodeTestsPassed": 84,
+  "localReleaseGatePassed": 15,
+  "liveModelCallsThisRun": 0,
+  "cases": {
+    "room": {
+      "model": "mock",
+      "changedPixels": 111228,
+      "protectedPixels": 522346,
+      "changedProtectedPixels": 0,
+      "export": "room-artwork.png",
+      "size": [
+        960,
+        1120
+      ],
+      "sha256": "b16caeb4531d6915839658d595011ce616ad5f65623a6831dc2f1f9fba1d90c9"
+    },
+    "poster": {
+      "model": "mock",
+      "changedPixels": 579336,
+      "protectedPixels": 649464,
+      "changedProtectedPixels": 0,
+      "export": "poster-artwork.png",
+      "size": [
+        1280,
+        580
+      ],
+      "sha256": "0d965571289d45de420e996dbed9d10479adb87f3c5c3f433d55d632e212ca44"
+    },
+    "market": {
+      "model": "mock",
+      "changedPixels": 137036,
+      "protectedPixels": 784564,
+      "changedProtectedPixels": 0,
+      "export": "market-artwork.png",
+      "size": [
+        1280,
+        720
+      ],
+      "sha256": "0502e715b79744874580f5d73888c4e33a4820521043374edb9beabb60c87595"
+    }
+  },
+  "browserSuites": [
+    {
+      "test": "smoke-local",
+      "exit": 0,
+      "seconds": 8.16
+    },
+    {
+      "test": "design-local",
+      "exit": 0,
+      "seconds": 11.19
+    },
+    {
+      "test": "alpha-local",
+      "exit": 0,
+      "seconds": 17.67
+    },
+    {
+      "test": "reliability-local",
+      "exit": 0,
+      "seconds": 29.97
+    },
+    {
+      "test": "integrity-local",
+      "exit": 0,
+      "seconds": 18.47
+    },
+    {
+      "test": "performance-local",
+      "exit": 0,
+      "seconds": 9.89
+    },
+    {
+      "test": "gateway-fixture",
+      "exit": 0,
+      "seconds": 16.83
+    },
+    {
+      "test": "reliability-fixture",
+      "exit": 0,
+      "seconds": 19.08
+    },
+    {
+      "test": "integrity-fixture",
+      "exit": 0,
+      "seconds": 33.59
+    },
+    {
+      "test": "release-fixture",
+      "exit": 0,
+      "seconds": 31.05
+    },
+    {
+      "test": "evolution-fixture",
+      "exit": 0,
+      "seconds": 22.12
+    },
+    {
+      "test": "game_prop-fixture",
+      "exit": 0,
+      "seconds": 20.73
+    },
+    {
+      "test": "integrity-extension",
+      "exit": 0,
+      "seconds": 2.98
+    },
+    {
+      "test": "release_gate",
+      "exit": 0,
+      "seconds": 80.62
+    },
+    {
+      "test": "rc",
+      "exit": 0,
+      "seconds": 39.34
+    },
+    {
+      "test": "media",
+      "exit": 0,
+      "seconds": 9.22
+    },
+    {
+      "test": "video",
+      "exit": 0,
+      "seconds": 10.09
+    },
+    {
+      "test": "candidates",
+      "exit": 0,
+      "seconds": 12.69
+    },
+    {
+      "test": "model_center",
+      "exit": 0,
+      "seconds": 65.69
+    },
+    {
+      "test": "workspace",
+      "exit": 0,
+      "seconds": 14.91
+    },
+    {
+      "test": "provider_admin",
+      "exit": 0,
+      "seconds": 69.16
+    },
+    {
+      "test": "mh01_remediation",
+      "exit": 0,
+      "seconds": 67.45
+    },
+    {
+      "test": "mh01_batch_recovery",
+      "exit": 0,
+      "seconds": 47.58
+    },
+    {
+      "test": "studio",
+      "exit": 0,
+      "seconds": 12.7
+    },
+    {
+      "test": "docs",
+      "exit": 0,
+      "seconds": 3.47
+    },
+    {
+      "test": "lineage",
+      "exit": 0,
+      "seconds": 8.14
+    }
+  ],
+  "hundredImageCanvas": {
+    "chrome": "158.0.8127.38",
+    "viewport": [
+      1440,
+      900
+    ],
+    "images": 100,
+    "pixelsPerImage": [
+      192,
+      192
+    ],
+    "importBytes": 4736903,
+    "importAndSaveMs": 1344,
+    "dragSamples": 47,
+    "dragFrameP50Ms": 16.7,
+    "dragFrameP95Ms": 16.8,
+    "dragSaveMs": 213,
+    "exportMs": 703,
+    "reopenMs": 1065,
+    "longTasks": [],
+    "sameNodes": true
+  }
+}

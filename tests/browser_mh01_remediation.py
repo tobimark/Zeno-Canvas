@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 
+from workspace_fixtures import ledger_rows, fresh_example, fault_db
 from playwright.sync_api import expect, sync_playwright
 
 from browser_fixtures import write_backup_image
@@ -17,7 +18,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 
 
 def ledger(folder):
-    return sorted((json.loads(path.read_bytes()) for path in folder.glob("req_*.json")),
+    return sorted(ledger_rows(folder),
                   key=lambda row: row["sequence"])
 
 
@@ -45,9 +46,11 @@ def import_edit_project(page):
         expanded:true,explicitRefs:refs,prompt:'A 渠道已确认的编辑'};
       return project;
     }""")
+    previous=page.evaluate("sessionStorage.getItem('zeno:active-project')")
     page.locator("#project-input").set_input_files({
         "name":"mh01-race.canvas.json","mimeType":"application/json","buffer":json.dumps(project).encode()
     })
+    page.wait_for_function("old=>sessionStorage.getItem('zeno:active-project')!==old",arg=previous)
     expect(page.locator("#project-name")).to_have_text(project["name"])
     expect(page.locator("#save-state")).to_have_text("本地保存")
 

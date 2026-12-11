@@ -18,6 +18,9 @@ export async function exportBundle(project){
     const state=await store.load();
     if(!state.revision)return canvas;
     return {blob:bundle(canvas.blob,await packSequence(state)),suffix:'.zeno',hasMedia:true};
+  }catch(cause){
+    // Let the user decide whether to save the complete canvas without the unavailable timeline.
+    throw Object.assign(new Error('无法读取或打包动画与视频。',{cause}),{canvasFile:canvas});
   }finally{store.close();}
 }
 export async function unpackBundle(file){
@@ -33,8 +36,4 @@ export async function importBundle(file){
   const {canvas,media}=await unpackBundle(file);
   if(media)await inspectFiles([...media.frames,...media.videos]);
   return {document:await importProjectFile(canvas),media};
-}
-export async function restoreMedia(id,media){
-  const store=await mediaStore(id);
-  try{await store.save(media);}finally{store.close();}
 }

@@ -26,6 +26,7 @@ def run(b,v):
     checks['protectedTotal']=sum(x.get('locked',0) for x in doc['gateway']['rows'])
     checks['releaseProtected']=sum(x['protectedPixels'] for x in doc['release'].values())
     paths=sp.check_output(['git','ls-files'],cwd=ROOT,text=True).splitlines()
+
     sensitive=re.compile(rb'(?:sk-[A-Za-z0-9_-]{24,}|-----BEGIN (?:RSA |OPENSSH )?PRIVATE KEY-----|Bearer [A-Za-z0-9._-]{24,})')
     files=[(ROOT/f).read_bytes() for f in paths if not f.endswith('.png')]
     checks.update(tracked=len(paths),textFiles=len(files),secretPatternHits=sum(bool(sensitive.search(f)) for f in files),archiveMismatches=sum((ROOT/f).read_bytes()!=(D/f).read_bytes() for f in paths))

@@ -5,12 +5,29 @@ import {executeRemote} from './remote.js';
 import {composeSelection, pixelCanvas, pngBlob} from './precision.js';
 import {addAsset} from './assets.js';
 import {resolveOperation} from './operation.js';
+import {canvasOutpaintGuide,guidedImage,sketchEditAreas,sketchIntent} from './outpaint.js';
 export {MODELS};
-export function buildRequest({prompt,mode,model,objects,sourceId,ratio='auto',explicit=false,creativeContext=''}){
+export function buildRequest({prompt,mode,model,objects,sourceId,ratio='auto',explicit=false,creativeContext='',canvasObjects=[]}){
  const source=objects.find(o=>o.id===sourceId&&o.kind==='image')||(!explicit&&(objects.find(o=>o.kind==='image'&&o.annotations?.length)||objects.find(o=>o.kind==='image')));
  const operation=resolveOperation(mode,MODELS.find(item=>item.id===model)||model,source);
  const editSource=operation==='image.edit'||model==='mock'?source:null;
- return {version:1,id:uid('req'),operation,model,prompt,context:objects.map(o=>({id:o.id,kind:o.kind,title:o.title||'',...(o.text?{text:o.text}:{}),...(o.kind==='image'?{assetId:o.assetId || o.id,pixelWidth:o.pixelWidth,pixelHeight:o.pixelHeight}:{}),...(o.kind==='frame'?{members:objects.filter(c=>c.parent===o.id).map(c=>c.id)}:{})})),sourceId:editSource?.id||null,annotations:clone(editSource?.annotations||[]),referenceIds:objects.filter(o=>o.kind==='image'&&o.id!==editSource?.id).map(o=>o.id),...(creativeContext&&{creativeContext}),constraints:{preserveOutsideSelection:true},output:{ratio,count:1},createdAt:Date.now()};
+ const annotations=clone(editSource?.annotations||[]);
+ const guide=operation==='image.edit'&&canvasOutpaintGuide(editSource,canvasObjects);
+ const area=guide && annotations.find(a=>a.id===guide.regionId && a.type==='rect' && a.role==='edit');
+ if(area){
+  area.intent=(area.intent||'沿接缝延续原图的背景、线条与光线，填满整个新增区域。')
+   .replace('按新增区域草图的位置、比例和轮廓绘制物体，并消除草稿线。',sketchIntent);
+  const base=area.intent;
+  if(!base.includes(sketchIntent)){
+   if(base.length+sketchIntent.length<=160)area.intent=base+sketchIntent;
+   else prompt+='\n'+sketchIntent;
+  }
+  // Dialog strokes already have stored, editable masks. Only canvas objects
+  // drawn over the draft need additional masks for this request.
+  const canvasPaths=guide.paths.slice(editSource.outpaintSketchPaths?.length||0);
+  annotations.push(...sketchEditAreas(canvasPaths,area,editSource.pixelWidth,editSource.pixelHeight));
+ }
+ return {version:1,id:uid('req'),operation,model,prompt,context:objects.map(o=>({id:o.id,kind:o.kind,title:o.title||'',...(o.text?{text:o.text}:{}),...(o.kind==='image'?{assetId:o.assetId || o.id,pixelWidth:o.pixelWidth,pixelHeight:o.pixelHeight}:{}),...(o.kind==='frame'?{members:objects.filter(c=>c.parent===o.id).map(c=>c.id)}:{})})),sourceId:editSource?.id||null,annotations,...(guide&&{canvasGuide:guide}),referenceIds:objects.filter(o=>o.kind==='image'&&o.id!==editSource?.id).map(o=>o.id),...(creativeContext&&{creativeContext}),constraints:{preserveOutsideSelection:true},output:{ratio,count:1},createdAt:Date.now()};
 }
 export function describeConversions(request){return {sourceId:request.sourceId,normalized:request.annotations,boxes999:request.annotations.map(a=>box999(selectionBounds(a))),notes:'Mask is white on transparent in internal representation; actual API polarity and parameters require provider adaptation.'};}
 const wait=(ms,signal)=>new Promise((res,rej)=>{if(signal?.aborted)return rej(signal.reason);const stop=()=>{clearTimeout(id);rej(signal.reason);};const id=setTimeout(()=>{signal?.removeEventListener('abort',stop);res();},ms);signal?.addEventListener('abort',stop,{once:true});});
@@ -26,7 +43,7 @@ export const mockProvider={
   await step('生成本地模拟图片',520);
   const source=objects.find(o=>o.id===request.sourceId);const im=await loadImage(source?.src||'assets/studio-original.svg');if(signal?.aborted)throw new DOMException('Aborted','AbortError');
   const w=im.naturalWidth,h=im.naturalHeight,c=pixelCanvas(w,h),ctx=c.getContext('2d');
-  ctx.drawImage(im,0,0,w,h);
+  ctx.drawImage(guidedImage(im,request),0,0,w,h);
   ctx.fillStyle='rgba(228,185,111,.35)';
   ctx.fillRect(0,0,w,h);
   const blob=assetOutput?await pngBlob(c):null;

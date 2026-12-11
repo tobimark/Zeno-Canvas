@@ -1,21 +1,22 @@
 # Zeno Canvas 架构
 
-## 1.0.0-rc.1
+## 1.1.0-rc.1
 
-沿用下述画布事务与网关。新增 `library.js` 管理项目图库及显式草图栅格化，`scenes.js` 提供确定性演示。多方案由 `candidates.js` 组织，以原请求管线分别提交、预留和写回。网关通过 `public-https.mjs` 限制兼容端点，`video.mjs` 负责首帧任务。媒体相关的 `media*.js` 维护独立 IndexedDB、导出编码和备份。顶栏通过 `project-bundle.js` 组合画布 v1 和媒体文件。两个数据库没有跨库事务，先验证，另存副本后才切换。原项目不覆盖。实现边界与验收见[交付记录](release/1.0/README.md)。
+SQLite 是本机业务数据的权威来源。工作空间包括画布修订、媒体序列、CAS 素材、引用、任务账本、设置及加密凭据库。浏览器继续负责交互、渲染、恢复草稿与旧数据迁移。项目包与模型请求仍使用既有格式。目录布局、事务边界、升级回滚和备份操作见[工作空间规范](WORKSPACE.md)。
 
 ## 模块边界
 
 | 模块 | 职责 |
 | --- | --- |
 | `src/app.js` | 画布交互、指令输入、按需检查面板、项目切换、任务协调 |
+| `src/scenes.js` / `src/case-art.js` / `src/library.js` | 从示例构建独立的 v1 画布，绘制构图稿和交付样张，并用所选校样在本机排版。实际编辑复用普通任务、版本与导出流程。 |
 | `src/model.js` | 项目格式、对象与父子关系、撤销历史、导入校验 |
 | `src/visual.js` | 世界坐标归一化、矢量标注、蒙版及 Markup 栅格化 |
 | `src/precision.js` | 编辑和保护蒙版、RGBA 合成、写回验证及对比 |
 | `src/edit-stack.js` | 版本归档、同源判断、可合并版本、历史操作关联 |
 | `src/edit-session.js` / `src/document-edits.js` | 历史请求形成独立草稿、区域追加与替换、候选文档校验后发布 |
 | `src/job-state.js` / `src/result-placement.js` | 任务终态、可备份的待放置结果、精确容量检查及画布写回 |
-| `src/storage.js` | IndexedDB 多项目元数据、PNG 等 Blob 内容去重、旧项目加载 |
+| `src/storage.js` | SQLite 工作空间客户端、旧项目迁移、失败草稿恢复 |
 | `src/registry.js` / `src/providers.js` | 模型能力声明、标准请求和 Mock |
 | `src/remote.js` | 图像传输、坐标映射、任务轮询与恢复 |
 | `backend/gateway.mjs` | 本地网关、资产上限、任务、预算、幂等以及恢复 |
@@ -48,7 +49,7 @@ flowchart LR
 
 项目格式保留 `version:1`，包含可选 `versions`、`settings.workspace` 与 `settings.creativeContext`。选区支持 `role`、`intent` 与 `referenceIds`，旧选区默认为编辑区。Canvas 像素尺寸与对象世界位置相互独立。历史中的图片记录持有不可变图像信息，画布对象可以改名、移动、删除和重新分支。任务保留输入 ID、选区、参考 ID、提示词、模型、参数、结果 ID、状态和可用的计费或保护信息。
 
-IndexedDB 仍使用旧库名 `intelligence-canvas` 与版本 2。初次加载旧的 `current` 记录，写入时在同一事务建立多项目快照、项目索引、活动项目指针和独立 Blob 存储。旧多项目快照的初始修订号为 0。事务读取当前修订，比较成功才发布下一修订和上一份检查点。读取到过期状态时分配新项目 ID 并原子保存冲突副本。视图与工作区偏好保存在标签会话。已提交的选区、引用意图和项目约束保存在项目本身。
+多项目修订由 SQLite 在一个事务内比较和提交。冲突修改会形成独立项目。旧 IndexedDB 的项目、检查点与媒体按内容指纹迁移。历史版本、显式引用和选区使用原文档模型。
 
 素材在导入后即转换为 MIME 类型与 SHA-256 标识的 Blob，运行时由受控对象 URL 渲染，项目与检查点只持有素材引用。局部提交产生的 PNG 使用同一条 Blob 写入路径。撤销会话结构共享未修改的元数据，任务和版本档案独立持久化。拖动和缩放只更新对象几何及来源连线，圈选只更新目标 SVG。旧内联 JSON 备份继续支持读取，大项目使用 [项目备份格式](PROJECT_FORMAT.md)。
 

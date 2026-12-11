@@ -2,7 +2,8 @@ import {imageSize} from './registry.js';
 import {composeSelection, pixelCanvas, pngBlob, selectionMask} from './precision.js';
 import {addAsset} from './assets.js';
 import {loadImage, selectionBounds} from './visual.js';
-import {fitTransport} from './operation.js';
+import {fitTransport,providerAnnotations} from './operation.js';
+import {guidedImage} from './outpaint.js';
 export {fitTransport};
 
 class GatewayError extends Error {
@@ -28,6 +29,13 @@ async function api(path, options) {
     throw failure;
   }
   return response;
+}
+export async function savedModelImage(id) {
+  if (!/^req_[a-z0-9-]{8,64}$/i.test(id)) throw Error('此任务没有可读取的模型原图');
+  const response=await api('jobs/'+encodeURIComponent(id)+'/result');
+  const blob=await response.blob();
+  if (!['image/png','image/jpeg','image/webp'].includes(blob.type) || !blob.size) throw Error('模型原图已不可用');
+  return blob;
 }
 let providerSession;
 let refreshSequence = 0;
@@ -120,11 +128,13 @@ function wait(ms) {
 
 export async function executeRemote(request, {objects, signal, onEvent, onSubmitted, assetOutput=false}, model) {
   const input = objects.find(o => o.id === request.sourceId && o.kind === 'image');
-  const {target, ...canonical} = request;
+  const {target, canvasGuide, outpaintGuideReference, outpaintSourceId, outpaintSettings, ...canonical} = request;
   const body = {...canonical, imageAssets:[], ...(model.managed
     ? {routeRevision:model.routeRevision,grantId:model.grantId,canvasAccess:model.canvasAccess}
     : {approved:true})};
-  let fit;
+  let fit, guideSource;
+  if (outpaintGuideReference && (canvasGuide?.separate!==true || request.operation!=='image.edit' ||
+      outpaintGuideReference!==request.referenceIds.at(-1))) throw Error('扩画位置草图记录无效');
   onEvent?.('准备上传已确认的素材');
   if (request.operation === 'image.edit') {
     const image = await loadImage(input.src);
@@ -136,14 +146,21 @@ export async function executeRemote(request, {objects, signal, onEvent, onSubmit
     if (!alpha.some((value, index) => index % 4 === 3 && value)) throw Error('编辑区已被完全保护');
     body.transportSize = request.plan?.transportSize || imageSize(model,request.output.ratio,image.naturalWidth,image.naturalHeight);
     fit = request.plan?.fit || fitTransport(image.naturalWidth,image.naturalHeight,...body.transportSize);
-    body.imageAssets.push(await upload(transportAsset(image,fit),signal,model.managed));
+    body.annotations=providerAnnotations(request.annotations,image.naturalWidth,image.naturalHeight);
+    if (outpaintGuideReference) guideSource=image;
+    const first=guideSource || guidedImage(image,request);
+    body.imageAssets.push(await upload(transportAsset(first,fit),signal,model.managed));
     if (model.mask === 'native') body.maskAsset = await upload(providerMask(mask,fit),signal,model.managed);
-    body.bindings = request.plan?.bindings || bindingsFor(request.annotations.map(annotation => ({
+    body.bindings = request.plan?.bindings || bindingsFor(body.annotations.map(annotation => ({
       ...annotation,
       referenceIds:annotation.referenceIds?.map(id => request.referenceIds.indexOf(id) + 2).filter(number => number > 1),
     })), fit, request.prompt);
   }
   for (const id of request.referenceIds) {
+    if (id===outpaintGuideReference) {
+      body.imageAssets.push(await upload(transportAsset(guidedImage(guideSource,request),fit),signal,model.managed));
+      continue;
+    }
     const object = objects.find(item => item.id === id);
     if (object?.kind !== 'image') throw Error('引用素材已失效');
     const image = await loadImage(object.src);
@@ -209,7 +226,7 @@ export async function recoverRemote(request,{objects,fit,signal,onEvent,job,asse
       const source = objects.find(o => o.id === request.sourceId);
       if (request.operation === 'image.edit') {
         if (!source || !fit) throw Error('缺少原始编辑坐标，无法回写结果');
-        imageResult = await composeSelection(source,url,request.annotations,fit,{assetOutput});
+        imageResult = await composeSelection(source,url,request.annotations,fit,{assetOutput,request});
       } else {
         const image = await loadImage(url);
         const canvas = pixelCanvas(image.naturalWidth,image.naturalHeight);

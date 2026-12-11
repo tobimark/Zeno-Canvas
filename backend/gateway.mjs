@@ -114,7 +114,7 @@ function modelLimits(raw, providers) {
   return new Map(limits);
 }
 
-export function createGateway({directory, env = process.env, upstream, timeoutMs = 150_000, videoTimeoutMs = 900_000, adapters,
+export function createGateway({directory, service, env = process.env, upstream, timeoutMs = 150_000, videoTimeoutMs = 900_000, adapters,
   now = Date.now, writeVault = atomicPrivate, writeJob = atomicPrivate}) {
   const {models,providers} = providerRegistry(env,MODELS,adapters);
   const maxCalls = Number(env.ZENO_MAX_PAID_CALLS);
@@ -132,16 +132,18 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
   let assetBytes = 0;
   const allowed = id => (!selectedModel || selectedModel === id) && (!limits || limits.has(id));
   const ready = (id, provider) => !!(enabled && provider?.key && provider?.reserve && allowed(id));
+  const globalRemaining = () => Math.max(0, globalLimit - jobs.size);
   function remaining(id, staged = []) {
     if (!allowed(id)) return 0;
-    const global = Math.max(0, globalLimit - jobs.size - staged.length);
+    const global = Math.max(0, globalRemaining() - staged.length);
     if (!limits) return global;
     let used = 0;
     for (const job of jobs.values()) if ((job.routeSnapshot?.profileId || job.model) === id) used++;
     for (const job of staged) if (job.routeSnapshot.profileId === id) used++;
     return Math.max(0, Math.min(global, (limits.get(id) || 0) - used));
   }
-  const store = createProviderStore(directory,{now,write:writeVault});
+  let workspace;
+  const store = createProviderStore(directory,{now,write:writeVault,workspace:service && (()=>workspace)});
   const evidence = upstream ? 'fixture' : 'live';
   const containsCredential = (value, key) => [key, ...[...providers.values()].map(item => item.key),
     ...(store.current()?.channels.map(channel => channel.key) || [])].some(secret => secret && value.includes(secret));
@@ -152,24 +154,38 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
   }
   const cancel = id => running.get(id)?.controller.abort('cancelled');
   const runs = createTestRunner({directory,now,jobs,lookup:resolveBinding,providerStore:store,admit,serialize,
-    remaining,cancel,stageAsset,evidence});
-  const admin = createProviderAdmin({store,jobs,runs,serialize,now,upstream,evidence,remaining,
+    remaining,cancel,stageAsset,evidence,workspace:service && (()=>workspace)});
+  const admin = createProviderAdmin({store,jobs,runs,serialize,now,upstream,evidence,remaining,globalRemaining,
     legacy:() => [...providers.keys()].filter(id => providers.get(id).key).map(id => ({
       id, label:models.get(id).name, remaining:ready(id,providers.get(id)) ? remaining(id) : 0,
     }))});
 
-  async function record(job) {
-    await writeJob(join(directory, job.id + '.json'), JSON.stringify(job));
+  async function record(job, resultBytes, inputs=[]) {
+    if(workspace)workspace.transaction(()=>{
+      const result=resultBytes?workspace.put(resultBytes):null;
+      for(const bytes of inputs){
+        const hash=workspace.put(bytes);
+        workspace.run('INSERT OR IGNORE INTO inputs VALUES(?,?)',job.id,hash);
+      }
+      workspace.record('job',job,result);
+    });
+    else await writeJob(join(directory, job.id + '.json'), JSON.stringify(job));
     jobs.set(job.id, job);
   }
   function load() {
     return initialized ??= (async () => {
       releaseWriter = await acquireGatewayWriter(directory);
-      for (const file of await readdir(directory)) {
+      workspace=await service?.open();
+      const records=workspace?workspace.ledger('job'):[];
+      if(!workspace)for (const file of await readdir(directory)) {
         const id = file.slice(0, -5);
         if (!file.endsWith('.json') || !jobId(id)) continue;
         const job = JSON.parse(await readFile(join(directory, file), 'utf8'));
         if (job.id !== id) throw Error('执行账本损坏');
+        records.push(job);
+      }
+      for(const job of records){
+        const id=job.id;
         if (Number.isSafeInteger(job.sequence)) lastJobSequence = Math.max(lastJobSequence,job.sequence);
         if (job.status === 'running') {
           await record({...job,status:'error',finishedAt:now(),error:'网关重启，远端执行与费用未知'});
@@ -181,7 +197,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
   async function execute(job, provider, mapped, controller) {
     const video = job.operation==='video.generate';
     const timer = setTimeout(() => controller.abort('timeout'), video ? videoTimeoutMs : timeoutMs);
-    let next;
+    let next,resultBytes;
     try {
       const response = video
         ? await generateVideo({...mapped,provider,signal:controller.signal,upstream})
@@ -191,7 +207,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
       if (controller.signal.aborted) throw Error('执行中止');
       if (error) next = {...job,status:'error',error,providerRequestId};
       else if (video) {
-        await atomicPrivate(join(directory, job.id + '.video'),response.bytes);
+        if(workspace)resultBytes=response.bytes;
+        else await atomicPrivate(join(directory, job.id + '.video'),response.bytes);
         next = {...job,status:'success',result:{type:'video',contentType:response.contentType},providerRequestId};
       }
       else {
@@ -203,7 +220,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
             requireValue(dimensions.join('x') === job.expectedSize?.join('x'), '样例输出尺寸与模板不符');
             metrics = {width:dimensions[0], height:dimensions[1], sha256:hash(result.bytes)};
           }
-          await atomicPrivate(join(directory, job.id + '.image'), result.bytes);
+          if(workspace)resultBytes=result.bytes;
+          else await atomicPrivate(join(directory, job.id + '.image'), result.bytes);
           next = {...job,status:'success',result:{type:'image',contentType:result.contentType,metrics},providerRequestId};
         } else {
           requireValue(!containsCredential(JSON.stringify(result),provider.key), '供应商返回了受保护数据');
@@ -222,7 +240,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
       if (controller.signal.aborted && next.status === 'success') {
         next = {...job,status:'cancelled',error:'本地已停止等待，远端执行与费用未知'};
       }
-      await record({...next,finishedAt:now()});
+      await record({...next,finishedAt:now()},next.status==='success'?resultBytes:null);
     } catch {
       jobs.set(job.id, {...job,status:'error',error:'本地执行记录保存失败，远端执行与费用未知'});
     } finally {
@@ -298,7 +316,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
       ...(rule && {grantId:grant.id, reserveMicros:rule.reserveMicros}),
       ...(test && {...test, expectedSize:request.transportSize || (request.operation === 'image.generate' ?
         imageSize(model, request.output.ratio) : undefined)})};
-    await record(job);
+    await record(job,null,mask?[...images,mask.bytes]:images);
     lastJobSequence = job.sequence;
     const controller = new AbortController();
     const done = execute(job, provider, mapped, controller);
@@ -330,6 +348,20 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         req.headers['sec-fetch-site'] !== 'cross-site', '只接受本机同源请求', 403);
       const token = req.headers['x-zeno-session'];
       const strictOrigin = () => requireValue(req.headers.origin === 'http://' + host, '写入需要本机同源页面', 403);
+      if(service && path.startsWith('/api/workspace/')){
+        if(req.method!=='GET')strictOrigin();
+        await load();
+        const epoch=workspace.setting('epoch');
+        requireValue(!req.headers['x-zeno-workspace']||req.headers['x-zeno-workspace']===epoch,'工作空间已切换，请刷新后重新打开',409);
+        res.setHeader('x-zeno-workspace',epoch);
+        const value=await service.handle(path.slice('/api/workspace/'.length),req.method,new URL(req.url,'http://'+host).searchParams,
+          (type,limit)=>body(req,type,limit));
+        if(Buffer.isBuffer(value)){
+          res.writeHead(200,{'content-type':'application/octet-stream','cache-control':'no-store','x-content-type-options':'nosniff'});
+          return res.end(value);
+        }
+        return json(res,200,value);
+      }
       if (path.startsWith('/api/admin/')) {
         requireValue(!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin', '只接受本机同源页面', 403);
         const isRead = req.method === 'GET';
@@ -377,7 +409,7 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
         return json(res,202,{status:job.status,acknowledged:true});
       }
       if (req.method === 'GET' && action === 'result' && job.status === 'success' && ['image','video'].includes(job.result.type)) {
-        const bytes = await readFile(join(directory,id + '.' + job.result.type));
+        const bytes = workspace?workspace.result(id):await readFile(join(directory,id + '.' + job.result.type));
         res.writeHead(200,{'content-type':job.result.contentType,'cache-control':'no-store','x-content-type-options':'nosniff'});
         return res.end(bytes);
       }
@@ -389,7 +421,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
       else res.end();
     }
   };
-  handle.close = async () => {
+  let closing;
+  handle.close = () => closing ??= (async () => {
     await initialized?.catch(() => {});
     await queue;
     runs.stopAll('网关已关闭');
@@ -397,7 +430,8 @@ export function createGateway({directory, env = process.env, upstream, timeoutMs
     const pending = [...running.values()];
     for (const {controller} of pending) controller.abort('cancelled');
     await Promise.all([runs.settled(), ...pending.map(item => item.done)]);
+    await service?.close();
     await releaseWriter?.();
-  };
+  })();
   return handle;
 }
