@@ -3,7 +3,7 @@ import {addAsset} from './assets.js';
 import {harmonizeOutpaintSeam} from './outpaint-seam.js';
 import {fitOutpaintSubject} from './outpaint-placement.js';
 import {drawRegisteredOutpaint} from './outpaint-registration.js';
-import {clippedEditBoundary, featherEditBoundary} from './local-edit-seam.js';
+import {clippedEditBoundary, featherEditBoundary, preserveEditLighting} from './local-edit-seam.js';
 
 export function pngBlob(canvas) {
   return new Promise((resolve,reject)=>canvas.toBlob(
@@ -208,8 +208,11 @@ export async function composeSelection(source, resultSrc, annotations, mapping, 
       error.code='edit_boundary_conflict';
       throw error;
     }
-    const coverage=request?.selectionGuidance?.version===1
-      ?featherEditBoundary(original.data,proposed.data,mask,width,height):mask;
+    let coverage=mask;
+    if(request?.selectionGuidance?.version===1){
+      coverage=featherEditBoundary(original.data,proposed.data,mask,width,height);
+      preserveEditLighting(original.data,proposed.data,mask,coverage,width,height);
+    }
     compositeInto(original.data,proposed.data,coverage);
     base.putImageData(proposed,0,0);
     proposed=null;

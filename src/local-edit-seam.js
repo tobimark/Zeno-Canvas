@@ -55,3 +55,86 @@ export function featherEditBoundary(original,candidate,mask,width,height) {
   }
   return softened;
 }
+
+function median(values) {
+  values.sort((a,b)=>a-b);
+  return values[Math.floor(values.length/2)];
+}
+
+function closeShortGaps(matte,mask,width,height,limit) {
+  function scan(lines,length,lineStride,step){
+    for(let line=0;line<lines;line++){
+      const start=line*lineStride;
+      let previous=-Infinity;
+      for(let offset=0;offset<length;offset++){
+        const index=start+offset*step;
+        if(!mask[index*4+3])previous=-Infinity;
+        if(matte[index]!==255)continue;
+        if(offset-previous<=limit){
+          for(let gap=previous+1;gap<offset;gap++)matte[start+gap*step]=255;
+        }
+        previous=offset;
+      }
+    }
+  }
+  scan(height,width,width,1);
+  scan(width,height,1,width);
+}
+
+// Remove global exposure drift around a local, substantial change. Use retained
+// pixels as a lighting reference, then keep the original wherever the two images
+// agree after that correction. Bridge narrow holes within the changed subject.
+export function preserveEditLighting(original,candidate,mask,coverage,width,height) {
+  const stride=Math.max(2,Math.floor(Math.min(width,height)/280));
+  const samples=[];
+  let retained=0;
+  for(let y=0;y<height;y+=stride)for(let x=0;x<width;x+=stride){
+    const index=y*width+x,i=index*4;
+    if(mask[i+3]||original[i+3]!==255||candidate[i+3]!==255)continue;
+    retained++;
+    if(colorDifference(original,candidate,index)>42)continue;
+    samples.push([candidate[i]-original[i],candidate[i+1]-original[i+1],candidate[i+2]-original[i+2]]);
+  }
+  if(samples.length<80||samples.length<retained*.65)return;
+  const bias=[0,1,2].map(channel=>median(samples.map(sample=>sample[channel])));
+  if(bias.reduce((sum,value)=>sum+Math.abs(value),0)<15)return;
+  const distance=(r,g,b)=>(Math.abs(r-bias[0])+Math.abs(g-bias[1])+Math.abs(b-bias[2]))/3;
+  const spread=samples.map(value=>distance(...value)).sort((a,b)=>a-b);
+  const variance=spread[Math.floor(spread.length*.75)];
+  if(variance>12)return;
+  const fadeStart=Math.max(10,Math.min(16,variance*1.8));
+  const fadeEnd=fadeStart+19;
+  const residual=i=>distance(candidate[i]-original[i],candidate[i+1]-original[i+1],candidate[i+2]-original[i+2]);
+  let low=0,high=0,editable=0;
+  for(let y=0;y<height;y+=stride)for(let x=0;x<width;x+=stride){
+    const i=(y*width+x)*4;
+    if(mask[i+3]!==255||original[i+3]!==255||candidate[i+3]!==255)continue;
+    const change=residual(i);
+    editable++;
+    if(change<=fadeStart)low++;
+    if(change>=56)high++;
+  }
+  if(low<editable*.24||high<Math.max(14,editable*.05))return;
+  const matte=new Uint8ClampedArray(width*height);
+  for(let index=0;index<matte.length;index++){
+    const i=index*4;
+    if(!mask[i+3])continue;
+    if(original[i+3]!==255||candidate[i+3]!==255){matte[index]=255;continue;}
+    const weight=Math.max(0,Math.min(1,(residual(i)-fadeStart)/(fadeEnd-fadeStart)));
+    matte[index]=255*weight*weight*(3-2*weight);
+  }
+  closeShortGaps(matte,mask,width,height,Math.max(4,Math.round(Math.min(width,height)*.024)));
+  for(let index=0;index<matte.length;index++){
+    const i=index*4;
+    if(!coverage[i+3])continue;
+    coverage[i+3]*=matte[index]/255;
+    // Match the source exposure in more neutral midtones and highlights.
+    // Dark foreground materials retain their rendered tones.
+    if(!coverage[i+3]||original[i+3]!==255||candidate[i+3]!==255)continue;
+    const min=Math.min(candidate[i],candidate[i+1],candidate[i+2]);
+    const max=Math.max(candidate[i],candidate[i+1],candidate[i+2]);
+    const light=Math.max(0,Math.min(1,(min-82)/54));
+    const neutral=Math.max(0,Math.min(1,(52-(max-min))/28));
+    for(let c=0;c<3;c++)candidate[i+c]-=bias[c]*light*neutral;
+  }
+}

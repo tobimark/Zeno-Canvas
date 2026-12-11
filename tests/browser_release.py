@@ -203,7 +203,9 @@ def run_case(browser,spec,model):
         payload=response.request.post_data_json
         assert payload["model"]==model and payload["operation"]=="image.edit"
         if key=="person":
-            assert len(payload["imageAssets"])==3 and len(payload["bindings"])==2
+            assert len(payload["imageAssets"])==4 and len(payload["bindings"])==2
+            assert payload["referenceIds"][:2]==["copper","teal"]
+            assert payload["referenceIds"][2].startswith("selection-guide")
             if payload.get("planVersion")==1:
                 assert [binding["referenceSlots"] for binding in payload["bindings"]]==[[2],[3]]
             else:

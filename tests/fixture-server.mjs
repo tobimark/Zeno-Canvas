@@ -1,4 +1,4 @@
-import {deflateSync} from 'node:zlib';
+import {deflateSync,inflateSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {mkdir, mkdtemp, readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -39,6 +39,42 @@ function solidPNG(width,height,value) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),pngChunk('IHDR',header),
     pngChunk('IDAT',deflateSync(data)),pngChunk('IEND',Buffer.alloc(0))]);
 }
+function adjustFixturePNG(base64,amount) {
+  const png=Buffer.from(base64,'base64');
+  const header=png.subarray(16,29);
+  const channels={2:3,6:4}[header[9]];
+  if(header[8]!==8||header[12]!==0||!channels)throw Error('Unsupported Chrome fixture PNG');
+  const stride=header.readUInt32BE(0)*channels+1;
+  const chunks=[];
+  for(let at=8;at+12<=png.length;){
+    const size=png.readUInt32BE(at);
+    if(png.toString('ascii',at+4,at+8)==='IDAT')chunks.push(png.subarray(at+8,at+8+size));
+    at+=12+size;
+  }
+  const rows=inflateSync(Buffer.concat(chunks));
+  for(let y=0;y<rows.length;y+=stride){
+    const filter=rows[y];rows[y]=0;
+    for(let x=1;x<stride;x++){
+      const i=y+x,a=x>channels?rows[i-channels]:0,b=y?rows[i-stride]:0;
+      const c=y&&x>channels?rows[i-stride-channels]:0;
+      let predict=0;
+      if(filter===1)predict=a;
+      if(filter===2)predict=b;
+      if(filter===3)predict=(a+b)>>1;
+      if(filter===4){
+        const pa=Math.abs(b-c),pb=Math.abs(a-c),pc=Math.abs(a+b-2*c);
+        predict=pa<=pb&&pa<=pc?a:pb<=pc?b:c;
+      }
+      rows[i]+=predict;
+    }
+  }
+  for(let y=0;y<rows.length;y+=stride)for(let x=1;x<stride;x++){
+    if(channels===4&&x%4===0)continue;
+    const i=y+x;
+    rows[i]=Math.max(0,Math.min(255,rows[i]+amount));
+  }
+  return Buffer.concat([png.subarray(0,8),pngChunk('IHDR',header),pngChunk('IDAT',deflateSync(rows)),pngChunk('IEND',Buffer.alloc(0))]);
+}
 async function upstream(url,{body,signal,method,headers}) {
   if(url.endsWith('/contents/generations/tasks') && method==='POST'){
     const input=JSON.parse(body);
@@ -77,7 +113,11 @@ async function upstream(url,{body,signal,method,headers}) {
   const [width,height] = args.size.split('x').map(Number);
   const value = args.prompt.startsWith('合成长边冲突') ? 18 :
     args.prompt.includes('深陶土红') || args.prompt.includes('紧凑型手枪替换') ? 146 : 166;
-  return Response.json({data:[{b64_json:solidPNG(width,height,value).toString('base64')}]},
+  const editGuide=pngInput&&args.prompt.includes('选区引导图说明');
+  // The guided editing fixture retains input content for task and preservation tests.
+  // The explicit conflict fixture still returns a deliberately incompatible image.
+  const result=editGuide&&value!==18?adjustFixturePNG(images[0].split(',')[1],value===146?24:-24):solidPNG(width,height,value);
+  return Response.json({data:[{b64_json:result.toString('base64')}]},
     {headers:{'x-request-id':'browser-test-fixture'}});
 }
 const env={ARK_API_KEY:'test-placeholder',OPENAI_API_KEY:'test-placeholder',

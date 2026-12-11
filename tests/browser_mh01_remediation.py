@@ -172,7 +172,7 @@ def exercise(browser, url, folder, width, height):
     page.locator(".request-brief + details > summary").click()
     preview=json.loads(page.locator(".json-view").first.inner_text())
     assert preview["target"]["channelLabel"]=="QA-A"
-    assert preview["referenceIds"]==["qa-ref-one","qa-ref-two"]
+    assert preview["referenceIds"]==["qa-ref-one","qa-ref-two",preview["selectionGuidance"]["guideId"]]
     assert preview["annotations"][0]["intent"]=="保留轮廓，匹配参考材质"
     page.keyboard.press("Escape")
     startup_posts=len(posts)
@@ -224,7 +224,7 @@ def exercise(browser, url, folder, width, height):
     for field in ("prompt","operation","sourceId","referenceIds","annotations"):
         assert body[field]==preview[field]
     assert body["model"]==a and body["routeRevision"]==preview["target"]["revision"]
-    assert len(body["imageAssets"])==3 and len(set(body["imageAssets"]))==3
+    assert len(body["imageAssets"])==4 and len(set(body["imageAssets"]))==4
     actual=ledger(folder)
     assert len(actual)==1 and actual[0]["routeSnapshot"]["bindingId"]==a and actual[0]["reserveMicros"]==200000
     assert [entry["account"] for entry in call_log(page,url)]==[0]
@@ -271,7 +271,8 @@ def exercise(browser, url, folder, width, height):
     assert not errors and not nonlocal_requests
     ctx.close()
     return {"viewport":[width,height],"probeOutcomes":probes,"staleIntent":rejected,
-            "defaultOnly":{"account":0,"references":2,"reservedMicros":200000,"protectedPixelsChanged":0},
+            "defaultOnly":{"account":0,"references":2,"selectionGuide":True,
+                           "reservedMicros":200000,"protectedPixelsChanged":0},
             "archive":{"bytes":len(package),"secretHits":0},"realExecutions":0}
 
 

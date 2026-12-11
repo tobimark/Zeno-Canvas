@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {clippedEditBoundary,featherEditBoundary} from '../src/local-edit-seam.js';
+import {clippedEditBoundary,featherEditBoundary,preserveEditLighting} from '../src/local-edit-seam.js';
 import {compositePixels,inspectPixels} from '../src/precision.js';
 import {buildOperationPlan} from '../src/operation.js';
 import {beginRevision} from '../src/edit-session.js';
@@ -41,6 +41,18 @@ test('a visible lighting seam is softened on its editable side and pixels outsid
   assert.ok(value(60)>value(59)&&value(59)>value(58));
   assert.equal(value(58),166);
   assert.equal(inspectPixels(source,blended,mask).protectedChanges,0);
+});
+
+test('a substantial local addition keeps its shape and discards a global exposure shift',()=>{
+  const source=image(()=>205);
+  const candidate=image(i=>i%w>28&&i%w<90&&i>w*16&&i<w*55&&Math.floor(i/w)!==37?25:192);
+  const coverage=featherEditBoundary(source,candidate,mask,w,h);
+  preserveEditLighting(source,candidate,mask,coverage,w,h);
+  const output=compositePixels(source,candidate,coverage);
+  assert.equal(output[(25*w+20)*4],205);
+  assert.equal(output[(25*w+60)*4],25);
+  assert.equal(coverage[(37*w+60)*4+3],255);
+  assert.equal(inspectPixels(source,output,mask).protectedChanges,0);
 });
 
 test('ordinary Seedream edits append guidance; previous files and explicit references retain their meaning',()=>{

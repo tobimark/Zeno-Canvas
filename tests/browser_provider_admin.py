@@ -377,7 +377,8 @@ def exercise(browser, url, directory, width, height):
     switched=json.loads(preview.locator(".json-view").first.inner_text())
     assert switched["operation"]==original_plan["operation"]
     assert switched["annotations"]==original_plan["annotations"]
-    assert switched["referenceIds"]==original_plan["referenceIds"]
+    assert switched["referenceIds"]==original_plan["referenceIds"][:-1]
+    assert original_plan["referenceIds"][-1]==original_plan["selectionGuidance"]["guideId"]
     page.keyboard.press("Escape")
     page.locator("#model").select_option(create_binding)
     click(page,"run")
