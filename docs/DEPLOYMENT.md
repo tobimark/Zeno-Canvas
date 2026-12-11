@@ -6,13 +6,16 @@
 
 更新项目文件后，在原终端按 Ctrl+C，再运行 `npm start`，然后刷新浏览器。每个网关进程启动时会加载同一份 HTML、前端代码和公开资源，运行中继续服务该版本。提示「当前网关不支持画布调用设置」时，重启正在监听该地址的服务即可加载相应的管理接口。
 
-## Vercel 前端
+## Vercel 托管版
 
-1. 在 Vercel 导入 GitHub 仓库，将 Production Branch 设为 `main`，Root Directory 使用仓库根目录。仓库里的 `vercel.mjs` 指定静态构建、`/docs/` 路由和同域 API 转发。可以在本机运行 `npm run build:web` 检查 `dist/` 产物。
-2. 在 Vercel 项目的环境变量中为 Production 填写 `ZENO_API_ORIGIN`，例如 `https://zeno-demo-api.example.com`。填写已完成云端部署的 **Zeno 网关** 的 HTTPS 来源，地址末尾无需加 `/api`。Preview 另配测试网关。每次更新变量后重新部署，使路由读取新的配置。
-3. 把 `ARK_API_KEY` 配在模型网关的服务端环境变量里。上线前在部署域名检查项目保存、刷新、素材上传、模型执行和结果下载，并验证试用会话及额度限制。
+独立的 `codex/vercel` 分支把画布和现有 Node 网关放在同一个 Vercel Sandbox 内。Vercel Project 的入口在验证访问口令后启动或恢复 Sandbox，并跳转到当次会话的 HTTPS 地址。项目、素材和任务账本仍由 SQLite 保存，随持久 Sandbox 快照恢复。浏览器直接与 Sandbox 中的应用交换图像数据，上传和下载无需经过启动用的 Function。[Sandbox 持久化说明](https://vercel.com/kb/guide/vercel-sandbox-duration-and-persistence)
 
-Vercel 配置仅部署前端。当前 Node 网关的本机入口仍限定回环地址。上线试用需要先部署支持 HTTPS 来源校验、会话鉴权、工作空间隔离和持久存储的网关。仅部署静态文件也需要网关提供工作空间接口，Canvas Mock 使用同一份项目存储。
+1. 在 Vercel 导入本仓库，根目录选择仓库根目录。先部署 `codex/vercel` 的 Preview。确认后，可在项目的 Settings → Environments → Production → Branch Tracking 中选 `codex/vercel`。[Vercel 分支部署](https://vercel.com/docs/git)
+2. 在 Vercel 项目的对应环境配置 `ZENO_HOSTED_WORKSPACE`，例如 `zeno-demo`，并把随机生成的独立登录口令保存为敏感变量 `ZENO_HOSTED_PASSWORD`。口令至少 24 个可打印 ASCII 字符，用户名是 `zeno`。启用 Vercel 系统环境变量和项目的 OIDC 认证。生产工作空间与各预览分支各有独立的 Sandbox。[Vercel Sandbox 认证](https://vercel.com/docs/sandbox/concepts/authentication)
+3. 首次访问 Vercel 项目主页，按提示登录。跳转到 Sandbox 地址后，浏览器可能再提示一次相同的登录。把 Vercel 项目主页作为长期入口。会话结束后从主页重新进入，启动器会恢复原 Sandbox。每个会话运行 30 分钟，恢复后会生成新的会话地址。更新代码或轮换口令、模型密钥后，在 Vercel 面板停止旧会话，再重新从主页进入。停止前请先保存项目并等待在途任务结束。
+4. Preview 默认只运行 Mock。若 Production 要启用 Seedream，在对应环境把 `ARK_API_KEY` 保存为敏感变量，并设置明确批准的 `ZENO_MAX_PAID_CALLS`，取值为 1–100。也可以使用 `OPENAI_API_KEY`，并按下文配置成本预留。省略调用上限或设为 0 会关闭外部模型执行。入口以受保护的启动输入把配置交给服务进程，浏览器构建、启动命令参数和工作空间文件里都没有这些环境密钥。[Vercel 敏感变量](https://vercel.com/docs/environment-variables/sensitive-environment-variables)
+
+托管版适用于单用户工作空间，通过访问口令的人员共用其中的项目。客户演示应分配单独的项目环境和工作空间标识。数据库快照不随源码发布，原阿里云项目可用现有的项目导出和导入流程迁移。应用会对未完成的供应商任务显示中断和费用未知，恢复后不会自动重新提交。Sandbox 的计算、流量和快照按账号的产品规则计量。[Sandbox 计费与限制](https://vercel.com/docs/sandbox/pricing)
 
 ## 网页管理与本机存储
 

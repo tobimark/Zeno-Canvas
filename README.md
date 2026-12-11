@@ -23,7 +23,7 @@
 
 ## 快速开始
 
-下载并解压仓库，或克隆后进入包含 `package.json` 的项目目录。使用 Node.js 22.16 或更高版本和桌面 Chrome。项目没有第三方运行时依赖，无需构建。
+下载并解压仓库，或克隆后进入包含 `package.json` 的项目目录。使用 Node.js 22.19 或更高版本和桌面 Chrome。本机运行无需构建。Vercel 入口使用 Sandbox SDK，部署配置见 [Vercel 托管版](docs/DEPLOYMENT.md#vercel-托管版)。
 
 ```sh
 npm start

@@ -40,7 +40,7 @@ function watchPublicFiles(publish) {
  for(const watcher of watchers)watcher.on('error',error=>console.warn(`前端监听中断（${error.code||error.message}）`));
  return ()=>{clearTimeout(timer);for(const watcher of watchers)watcher.close();};
 }
-export function createZenoServer({development=false,...options}={}) {
+export function createZenoServer({development=false,authorizeRequest,...options}={}) {
  // Keep the frontend files in step with the backend modules loaded by this process.
  let publicFiles = loadPublicFiles();
  let revision = development ? randomUUID() : null;
@@ -51,6 +51,7 @@ export function createZenoServer({development=false,...options}={}) {
  const server = createServer(async (req,res)=>{
   try {
     const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+    if (authorizeRequest && !authorizeRequest(req,res,pathname)) return;
     if (pathname.startsWith('/api/')) return gateway(req,res,pathname);
     if (!['GET','HEAD'].includes(req.method)) {res.writeHead(405);res.end();return;}
     if (development && pathname === '/__zeno-dev/revision') {
@@ -72,6 +73,7 @@ export function createZenoServer({development=false,...options}={}) {
  const stopWatching=development ? watchPublicFiles(files=>{publicFiles=files;revision=randomUUID();}) : null;
  server.on('close',()=>{stopWatching?.();void gateway.close().catch(()=>{});});
  server.closeGateway = gateway.close;
+ server.openWorkspace = service.open;
  return server;
 }
 if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
